@@ -3,6 +3,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { StackText } from './lane-candidates.ts'
 import { connectionEnv } from './landing-git-connection.ts'
 import type { PushTurnPort } from './landing-ledger-shared.ts'
+import { PullRequestMarks, type PullRequestRefusal } from './pull-request-mark.ts'
+import { readBranchCommits, readOwnAddresses } from './pull-request-check.ts'
 
 /**
  * Publication (integration-queue-step2 S4): the queue host's half of a landing, decision for decision as `landq.sh`
@@ -13,7 +15,16 @@ import type { PushTurnPort } from './landing-ledger-shared.ts'
  */
 
 /** Why a verified commit was not pushed: the shell's PUSH_WHY words, which the ledger and the requeue read. */
-type PushWhy = 'line-held' | 'no-push-repo' | 'cannot-fetch-origin' | 'main-moved' | 'push-refused' | 'fetch-failed' | 'token-mismatch' | 'lock-taken'
+type PushWhy =
+  | 'line-held'
+  | 'pull-request'
+  | 'no-push-repo'
+  | 'cannot-fetch-origin'
+  | 'main-moved'
+  | 'push-refused'
+  | 'fetch-failed'
+  | 'token-mismatch'
+  | 'lock-taken'
 
 interface VerifyResult {
   /** 0 every LANDED commit pushed, 1 some not (`why`), 2 nothing to push (the lander refused the batch). */
@@ -22,6 +33,8 @@ interface VerifyResult {
   readonly why: Option.Option<PushWhy>
   /** git's own error for that failure, one line, when it said one (a fetch the lander's clone refused names why). */
   readonly detail: Option.Option<string>
+  /** The pull request refusal that stopped the push, when that is why it failed. */
+  readonly refusal: Option.Option<PullRequestRefusal>
   /** The lander's output with each pushed commit's READY verdicts turned PUSHED (the shell's `$out.pushed`). */
   readonly output: string
 }
@@ -115,6 +128,13 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
    * pushed, and its batch is gated again without the line (`heldIn`).
    */
   readonly held: (output: string, sha: string) => Effect.Effect<boolean>
+  /**
+   * The pull request and author rules for one verified commit, asked right before its push: a refusal means nothing is
+   * pushed and the lane refuses the line that carries it. The callback fetches the base fresh and reads `origin/<base>..<sha>`.
+   */
+  readonly pullRequest: (sha: string) => Effect.Effect<Option.Option<PullRequestRefusal>>
+  /** Own author addresses, beside the push repository's own, for matching a branch to its refusal. */
+  readonly ownAuthors?: ReadonlyArray<string> | undefined
   /** Seconds between fetch attempts grow by this step (15 s: m1 drops ssh for seconds at a time). */
   readonly fetchBackoffSeconds?: number
   readonly pushWaitSeconds?: number
@@ -349,7 +369,9 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
       acquire('early', tries - 1),
       busy =>
         Effect.gen(function* () {
-          if (Option.isSome(busy) || !(yield* ours(token)) || (yield* heldBack(output, sha)) || Option.isSome(yield* pushVerified(sha, 0))) return false
+          if (Option.isSome(busy) || !(yield* ours(token)) || (yield* heldBack(output, sha))) return false
+          if (Option.isSome(yield* input.pullRequest(sha))) return false
+          if (Option.isSome(yield* pushVerified(sha, 0))) return false
           published.add(sha)
 
           return true
@@ -361,27 +383,60 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   /** `verify_landing`: every LANDED line under this lane's token, each commit fetched and pushed in order. */
   const verify = Effect.fn('landing push verify')(function* (output: string, token: string, remote: string): Effect.fn.Return<VerifyResult> {
     const shas = LandedOutput.shas(output)
-    if (Array.isReadonlyArrayEmpty(shas)) return { code: 2, pushed: [], why: Option.none(), detail: Option.none(), output }
-    if (LandedOutput.token(output) !== token) return { code: 1, pushed: [], why: Option.some('token-mismatch'), detail: Option.none(), output }
-    if (!(yield* ours(token))) return { code: 1, pushed: [], why: Option.some('lock-taken'), detail: Option.none(), output }
+    if (Array.isReadonlyArrayEmpty(shas)) return { code: 2, pushed: [], why: Option.none(), detail: Option.none(), refusal: Option.none(), output }
+    if (LandedOutput.token(output) !== token)
+      return { code: 1, pushed: [], why: Option.some('token-mismatch'), detail: Option.none(), refusal: Option.none(), output }
+    if (!(yield* ours(token))) return { code: 1, pushed: [], why: Option.some('lock-taken'), detail: Option.none(), refusal: Option.none(), output }
     const pushed: Array<string> = []
     // The first failure names the batch: a later half that pushed must not hide an earlier half it left unpushed.
     let failed: Option.Option<PushWhy> = Option.none()
     let detail: Option.Option<string> = Option.none()
+    let refusal: Option.Option<PullRequestRefusal> = Option.none()
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
       const fetchError = published.has(sha) ? Option.none<string>() : yield* fetchVerified(remote, sha)
       const off = Option.isNone(fetchError) ? yield* offItsBase(output, sha) : Option.some<PushWhy>('fetch-failed')
-      const why = Option.isSome(off) ? off : (yield* heldBack(output, sha)) ? Option.some<PushWhy>('line-held') : yield* pushVerified(sha)
+      const held = Option.isNone(off) ? yield* heldBack(output, sha) : false
+      const pulled = Option.isNone(off) && !held && !published.has(sha) ? yield* input.pullRequest(sha) : Option.none<PullRequestRefusal>()
+      const decide = Effect.gen(function* () {
+        if (Option.isSome(off)) return off
+        if (held) return Option.some<PushWhy>('line-held')
+        if (Option.isSome(pulled)) return Option.some<PushWhy>(pulled.value.fetchFailed === true ? 'cannot-fetch-origin' : 'pull-request')
+
+        return yield* pushVerified(sha)
+      })
+      const why = yield* decide
       if (Option.isNone(why)) pushed.push(sha)
       else if (Option.isNone(failed)) {
         failed = why
-        detail = fetchError
+        detail = Option.isSome(pulled) ? Option.some(pulled.value.message) : fetchError
+        refusal = Option.isSome(pulled) && pulled.value.fetchFailed !== true ? pulled : Option.none()
       }
     }
 
-    return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, output: LandedOutput.promote(output, pushed) }
+    return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, refusal, output: LandedOutput.promote(output, pushed) }
   })
 
-  return { begin, owns, ours, end, acquire, release, carry, fetchVerified, pushVerified, publish, verify }
+  /** The branches of a batch whose commits carry this refusal, read from the push repository after a fresh fetch of the base. */
+  const pullRequestLine = Effect.fn('landing push pull request line')(function* (branches: ReadonlyArray<string>, refusal: PullRequestRefusal) {
+    const matched: Array<string> = []
+    if (!(yield* ensureRepo())) return matched
+    const refspecs = [
+      `+refs/heads/${base}:refs/remotes/origin/${base}`,
+      ...branches.filter(branch => branch !== base).map(branch => `+refs/heads/${branch}:refs/remotes/origin/${branch}`),
+    ]
+    if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', ...refspecs])).ok) return matched
+    const own = yield* readOwnAddresses({ spawner, gitDir: input.repo, repo: input.repo, configured: input.ownAuthors })
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each branch is read in batch order and the matches keep that order
+    for (const branch of branches) {
+      const commits = yield* readBranchCommits({ spawner, gitDir: input.repo, base, branch })
+      if (Option.isNone(commits)) continue
+      const reading = PullRequestMarks.read({ commits: commits.value, own })
+      if (reading.refusals.length > 0 || reading.atMarks.some(mark => refusal.atNumbers.includes(mark.number))) matched.push(branch)
+    }
+
+    return matched
+  })
+
+  return { begin, owns, ours, end, acquire, release, carry, fetchVerified, pushVerified, publish, verify, pullRequestLine }
 })

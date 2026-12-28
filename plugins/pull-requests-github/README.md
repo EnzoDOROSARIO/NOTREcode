@@ -36,7 +36,7 @@ workspace plugin's exposure row, the operation's owner.
    of a git checkout, `.jj/repo/store/git_target` of a jj one (colocated or not).
 2. Pick the remote: the one named, else `origin`, else the only one. Its configured URL (not the `insteadOf`
    rewrite) must name a GitHub repository; `gh` gets it as `--repo owner/name` (or `host/owner/name` on Enterprise).
-3. `gh pr view <n> --repo … --json number,title,url,state,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner`,
+3. `gh pr view <n> --repo … --json number,title,url,state,isDraft,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner`,
    through the shared runner (`makeGithubGh` in `@notrecode/host/github-cli`), so every GitHub call shares one runner.
 4. The workspace plugin's fetch (`@notrecode/workspace/pull-request-fetch`): one `git fetch --no-tags --no-write-fetch-head <remote> +refs/pull/<n>/head:refs/pr/<n>/head +refs/heads/<base>:refs/pr/<n>/base`.
    No branch, bookmark, tag or working copy moves. A deleted base branch falls back to `baseRefOid` when that commit

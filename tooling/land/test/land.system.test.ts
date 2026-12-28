@@ -68,6 +68,8 @@ const scratch = () =>
     yield* run({ command: 'git', args: ['init', '--bare', '--initial-branch=main', bare], cwd: root, env }, 'git init --bare')
     // `-R` needs an existing repository: the one call that creates it runs unpinned, then every call is pinned twice.
     yield* run({ command: 'jj', args: ['--no-pager', '--color', 'never', 'git', 'init', '--colocate', repo], cwd: root, env }, 'jj git init')
+    yield* git(repo, ['config', 'user.name', 'Land Test'])
+    yield* git(repo, ['config', 'user.email', 'land@example.invalid'])
     yield* fs.makeDirectory(path.join(repo, 'src'), { recursive: true })
     yield* fs.makeDirectory(path.join(repo, 'docs/reference'), { recursive: true })
     yield* fs.writeFileString(path.join(repo, 'src/app.ts'), 'export const app = 1\n')
@@ -363,6 +365,34 @@ describe('land', () => {
   )
 
   it.live(
+    'reads own_authors from the host landq.conf and names it in a refusal',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const configFile = repository.env.JJ_CONFIG
+        const original = yield* fs.readFileString(configFile)
+        yield* fs.writeFileString(configFile, '[user]\nname = "Grace"\nemail = "grace@example.invalid"\n')
+        yield* repository.jj(repository.repo, ['new', trunk, '-m', 'feat: grace'])
+        yield* fs.writeFileString(path.join(repository.repo, 'grace.txt'), 'grace\n')
+        yield* repository.jj(repository.repo, ['describe', '-m', 'feat: grace'])
+        yield* fs.writeFileString(configFile, original)
+        yield* repository.jj(repository.repo, ['bookmark', 'set', 'main', '-r', '@'])
+
+        const refused = yield* Effect.flip(Land.pushBookmark(repository.context, 'main'))
+        assert.include(refused.hint, 'add their address to own_authors.')
+
+        const confDir = path.join(repository.repo, 'tooling/land-queue')
+        yield* fs.makeDirectory(confDir, { recursive: true })
+        yield* fs.writeFileString(path.join(confDir, 'landq.conf'), 'own_authors=grace@example.invalid\n')
+        const pushed = yield* Land.pushBookmark(repository.context, 'main')
+        assert.strictEqual(pushed.code, 0, pushed.stderr)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
     'refuses to fold regeneration that touched source or a generated-looking path',
     () =>
       Effect.gen(function* () {
@@ -549,6 +579,26 @@ describe('land', () => {
         yield* Land.verifyPushed(context, { tip: second.tip.changeId })
         const leftovers = yield* repository.jj(alpha, ['log', '--no-graph', '-r', 'all() ~ ::main@origin', '-T', 'description.first_line() ++ "\\n"'])
         assert.notInclude(leftovers, 'wip')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a refused push says why once and its next step only as the hint',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/copy.ts'), 'export const copy = 1\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: copy of PR #12'])
+        const prepared = yield* Land.prepareStack(repository.context, 'alpha')
+        yield* Land.setBookmark(repository.context, 'main', prepared.tip.changeId)
+        const refused = yield* Effect.flip(Land.pushBookmark(repository.context, 'main'))
+        assert.match(refused.message, /names pull request #12 but not the commit it was made from/u)
+        assert.notInclude(refused.message, 'Next step')
+        assert.include(refused.hint, 'Pull-Request: #12')
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

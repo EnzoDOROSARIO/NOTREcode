@@ -30,6 +30,12 @@ const copyRepository = readyFolder(
       yield* fs.writeFileString(path.join(root, 'jj-config.toml'), '')
       yield* fs.makeDirectory(repo)
       yield* run('jj', ['git', 'init'], repo)
+      const gitDir = yield* run('jj', ['git', 'root'], repo)
+      for (const [key, value] of [
+        ['user.name', 'Scratch'],
+        ['user.email', 'scratch@example.invalid'],
+      ] as const)
+        yield* run('git', ['--git-dir', gitDir, 'config', key, value], repo)
       const base = yield* commitFile('a.txt', 'one\n', 'base')
       const clean = yield* commitFile('b.txt', 'clean\n', 'clean line')
       yield* run('jj', ['new', base], repo)

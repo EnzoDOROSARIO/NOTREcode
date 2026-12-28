@@ -105,22 +105,36 @@ export const FleetSettings = Schema.Struct({
 })
 export type FleetSettings = typeof FleetSettings.Type
 
+/** The queue's own commit author addresses, beside the checkout's own `user.email`. */
+export const OwnAuthors = Schema.optionalKey(
+  Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)))
+    .check(Schema.isMaxLength(64))
+    .annotate({
+      description:
+        'E-mail addresses whose commits are the queue’s own, beside the queue checkout’s `git config user.email` and jj’s `user.email`; letter case is ignored. Empty by default.',
+    }),
+)
+
+const OwnAuthorsSetting = Schema.Struct({ ownAuthors: OwnAuthors })
+
 export type QueueSettings = FleetSettings & {
   /** The queue file (`queue=`), when the caller carries it (the plugin’s `fleet.queue`). */
   readonly queue?: string
+  /** The own commit author addresses set at the top level of the plugin options. */
+  readonly ownAuthors?: ReadonlyArray<string> | undefined
 }
 
 /** Format the first bad setting field, prefixed with the plugin option path a person can fix. */
-const settingProblem = (failure: Schema.SchemaError): ConfigProblem => {
+const settingProblem = (failure: Schema.SchemaError, pluginSetting = 'integration-queue.fleet'): ConfigProblem => {
   const issues = SchemaIssue.makeFormatterStandardSchemaV1()(failure.issue).issues
   const detail = issues
     .map(issue => {
-      const path = issue.path === undefined || issue.path.length === 0 ? 'fleet' : issue.path.map(segment => String(segment)).join('.')
+      const path = issue.path === undefined || issue.path.length === 0 ? pluginSetting : issue.path.map(segment => String(segment)).join('.')
       return `${path}: ${issue.message}`
     })
     .join('; ')
 
-  return { message: `landq: invalid integration-queue.fleet setting: ${detail}` }
+  return { message: `landq: invalid ${pluginSetting} setting: ${detail}` }
 }
 
 export interface QueueConfig {
@@ -257,6 +271,8 @@ export interface QueueConfig {
    * in. In force only once `landq.sh share` moved this ledger to it (`landing-shared-queue.ts`).
    */
   readonly sharedStore: Option.Option<{ readonly url: string; readonly tokenFile: Option.Option<string> }>
+  /** E-mail addresses whose commits are the queue’s own, beside `git config user.email`; letter case is ignored. */
+  readonly ownAuthors: ReadonlyArray<string>
 }
 
 /** Why the queue cannot start, with the setup step that fixes it. */
@@ -382,6 +398,7 @@ const confKeys = new Set([
   'queue',
   'landing_store',
   'landing_store_token',
+  'own_authors',
 ])
 
 /** One `printf %q` word back to its text: backslash escapes, '…', "…" and $'…'. */
@@ -538,6 +555,8 @@ export class QueueConfigRules {
     if (settings !== undefined) {
       const checked = Schema.decodeUnknownResult(FleetSettings)(settings)
       if (Result.isFailure(checked)) return settingProblem(checked.failure)
+      const ownChecked = Schema.decodeUnknownResult(OwnAuthorsSetting)(settings)
+      if (Result.isFailure(ownChecked)) return settingProblem(ownChecked.failure, 'integration-queue')
     }
     const { keys, lines } = readConf(text)
     const { value, positive, count, on } = confReader(keys, env)
@@ -717,6 +736,8 @@ export class QueueConfigRules {
           tokenFile: Option.filter(Option.fromNullishOr(keys.get('landing_store_token')), found => found !== ''),
         }),
       ),
+      ownAuthors:
+        settings?.ownAuthors !== undefined ? [...settings.ownAuthors] : words(Option.getOrElse(Option.fromNullishOr(keys.get('own_authors')), () => '')),
     }
   }
 

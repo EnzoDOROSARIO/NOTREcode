@@ -9,7 +9,7 @@ import { withoutMaintenance } from './ready-folder.ts'
  * case of one is added there first. A command nobody answers fails the test: it never reads as an ordinary failure.
  */
 
-interface Asked {
+export interface Asked {
   readonly program: string
   readonly args: ReadonlyArray<string>
   readonly cwd: string | undefined
@@ -17,7 +17,7 @@ interface Asked {
   readonly env: Readonly<Record<string, string | undefined>>
 }
 
-interface Answer {
+export interface Answer {
   readonly code?: number
   readonly stdout?: string
   readonly stderr?: string
@@ -86,11 +86,15 @@ interface CommitInput {
   /** The files it adds or rewrites. */
   readonly files: Readonly<Record<string, string>>
   readonly message: string
+  /** Who wrote it; default the repository's own test identity. */
+  readonly author?: { readonly name: string; readonly email: string }
 }
 
 /** A queue repo a test fills, in real git and jj or in memory: `<branch>@origin` is what a push or a fetch leaves in it. */
 export interface History {
   readonly repo: string
+  /** The jj config file both worlds read `user.email` from. */
+  readonly jjConfig: string
   /** Answers the commit's full id. */
   readonly commit: (input: CommitInput) => Effect.Effect<string>
   /** Puts `branch` at `id` on origin, and `refs/remotes/origin/<branch>` with it. */
@@ -104,30 +108,40 @@ interface HistoryInput {
   readonly root: string
   /** Whether the repo has an `origin` remote to ask. */
   readonly origin: boolean
+  /** `git config user.email` in this repository, and the default author of its commits. */
+  readonly email?: string
+  /** `jj config get user.email` in this repository; defaults to `email`. */
+  readonly jjEmail?: string
+  /** `origin`'s URL when the repo has one. */
+  readonly originUrl?: string
 }
 
 /** The queue repo made by git, with a jj repo over it. */
-export const realHistory = Effect.fn('real history')(function* ({ root, origin }: HistoryInput) {
+export const realHistory = Effect.fn('real history')(function* ({ root, origin, email = 't@t', jjEmail }: HistoryInput) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const repo = path.join(yield* fs.realPath(root), 'git')
+  const jjConfig = path.join(path.dirname(repo), 'jj-config.toml')
   const env = {
     GIT_AUTHOR_NAME: 't',
-    GIT_AUTHOR_EMAIL: 't@example.invalid',
+    GIT_AUTHOR_EMAIL: email,
     GIT_COMMITTER_NAME: 't',
-    GIT_COMMITTER_EMAIL: 't@example.invalid',
-    JJ_CONFIG: path.join(root, 'jj-config.toml'),
+    GIT_COMMITTER_EMAIL: email,
+    JJ_CONFIG: jjConfig,
   }
-  const run = (command: string, ...args: ReadonlyArray<string>) =>
-    captureProcess({ command, args, cwd: repo, env, timeout: '30 seconds', maxBytes: 64 * 1024 }).pipe(
+  const runIn = (extra: Readonly<Record<string, string>>, command: string, ...args: ReadonlyArray<string>) =>
+    captureProcess({ command, args, cwd: repo, env: { ...env, ...extra }, timeout: '30 seconds', maxBytes: 64 * 1024 }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.orDie,
       Effect.flatMap(ran => (ran.exitCode === 0 ? Effect.succeed(ran.stdout.trim()) : Effect.die(new Error(`${command} ${args.join(' ')}: ${ran.stderr}`)))),
     )
+  const run = (command: string, ...args: ReadonlyArray<string>) => runIn({}, command, ...args)
   yield* fs.makeDirectory(repo, { recursive: true })
-  yield* fs.writeFileString(env.JJ_CONFIG, '')
+  yield* fs.writeFileString(env.JJ_CONFIG, `[user]\nemail = "${jjEmail ?? email}"\n`)
   yield* run('git', 'init', '-q', '--template=', '-b', 'main')
+  yield* run('git', 'config', 'user.email', email)
+  yield* run('git', 'config', 'user.name', 't')
   yield* withoutMaintenance(path.join(repo, '.git', 'config'))
   yield* run('jj', 'git', 'init', '--colocate')
   if (origin) {
@@ -138,11 +152,16 @@ export const realHistory = Effect.fn('real history')(function* ({ root, origin }
 
   return {
     repo,
-    commit: Effect.fn('real history commit')(function* ({ parent, files, message }: CommitInput) {
+    jjConfig,
+    commit: Effect.fn('real history commit')(function* ({ parent, files, message, author }: CommitInput) {
       if (parent !== undefined) yield* run('git', 'checkout', '-q', '--detach', parent)
       for (const [file, text] of Object.entries(files)) yield* Effect.orDie(fs.writeFileString(path.join(repo, file), text))
       yield* run('git', 'add', '--', ...Object.keys(files))
-      yield* run('git', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message)
+      const identity =
+        author === undefined
+          ? {}
+          : { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email }
+      yield* runIn(identity, 'git', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', message)
 
       return yield* run('git', 'rev-parse', 'HEAD')
     }),
@@ -163,14 +182,25 @@ const treeIdOf = (files: Files) => idOf('tree', JSON.stringify(Object.entries(fi
 const fatal = (stderr: string): Answer => ({ code: 128, stderr: `fatal: ${stderr}\n` })
 
 /** The same queue repo in memory, with the git and jj that answer for it. `repo` is a real folder: a stamp is written there. */
-export const memoryHistory = Effect.fn('memory history')(function* ({ root, origin }: HistoryInput) {
+export const memoryHistory = Effect.fn('memory history')(function* ({
+  root,
+  origin,
+  email = 't@t',
+  jjEmail,
+  originUrl = 'https://github.com/acme/widget.git',
+}: HistoryInput) {
+  const jjAddress = jjEmail ?? email
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const repo = path.join(yield* fs.realPath(root), 'git')
+  const jjConfig = path.join(path.dirname(repo), 'jj-config.toml')
   yield* fs.makeDirectory(repo, { recursive: true })
-  const commits = new Map<string, { readonly parent: string | undefined; readonly files: Files; readonly message: string }>()
+  const commits = new Map<
+    string,
+    { readonly parent: string | undefined; readonly files: Files; readonly message: string; readonly author: { readonly name: string; readonly email: string } }
+  >()
   const branches = new Map<string, string>()
-  const known = (id: string) => commits.get(id) ?? { parent: undefined, files: {}, message: '' }
+  const known = (id: string) => commits.get(id) ?? { parent: undefined, files: {}, message: '', author: { name: 't', email } }
 
   /** The commit and everything below it, newest first. */
   const lineOf = (id: string): ReadonlyArray<string> => {
@@ -220,6 +250,17 @@ export const memoryHistory = Effect.fn('memory history')(function* ({ root, orig
     const [command = '', ...args] = at === asked.cwd ? asked.args : asked.args.slice(2)
     if (at !== repo && at !== path.join(repo, '.git')) return Effect.succeed(fatal(`not a git repository: '${at ?? ''}'`))
     if (command === 'merge-tree') return mergeTree(asked, args)
+    if (command === 'config' && args[0] === '--get' && args[1] === 'user.email') return Effect.succeed({ stdout: `${email}\n` })
+    if (command === 'config' && args[0] === '--get' && args[1] === 'remote.origin.url')
+      return Effect.succeed(origin ? { stdout: `${originUrl}\n` } : fatal('No such key'))
+    if (command === 'fetch' && args[0] === '-q') return Effect.succeed(origin ? {} : fatal("'origin' does not appear to be a git repository"))
+    if (command === 'merge-base' && args[0] === '--is-ancestor' && args.length === 3) {
+      const ancestor = resolve(args[1] ?? '')
+      const descendant = resolve(args[2] ?? '')
+      if (ancestor === undefined || descendant === undefined) return Effect.succeed({ code: 1 })
+      return Effect.succeed({ code: lineOf(descendant).includes(ancestor) ? 0 : 1 })
+    }
+    if (command === 'rev-parse' && args.length === 1 && args[0] === '--absolute-git-dir') return Effect.succeed({ stdout: `${repo}/.git\n` })
     const [flag = '', name = ''] = args
     if (command === 'rev-parse' && args.length === 2 && (flag === '--verify' || flag === '--short=12')) {
       const id = resolve(name)
@@ -254,35 +295,68 @@ export const memoryHistory = Effect.fn('memory history')(function* ({ root, orig
           .join(''),
       })
     }
-    if (command === 'log' && args.length === 2 && flag === '--format=%B%x00') {
-      const [from, to] = name.split('..').map(resolve)
-      if (from === undefined || to === undefined)
-        return Effect.succeed(fatal(`ambiguous argument '${name}': unknown revision or path not in the working tree.`))
-      const below = new Set(lineOf(from))
-
-      return Effect.succeed({
-        stdout: lineOf(to)
-          .filter(id => !below.has(id))
-          .map(id => `${known(id).message.trimEnd()}\n\0\n`)
-          .join(''),
-      })
+    if (command === 'log') {
+      const formatArg = args.find(arg => arg.startsWith('--format='))
+      const format = formatArg?.slice('--format='.length) ?? ''
+      const noWalk = args.includes('--no-walk=unsorted')
+      const positionalArgs = args.filter(arg => !arg.startsWith('--'))
+      const ids = noWalk
+        ? positionalArgs.flatMap(arg => {
+            const id = resolve(arg)
+            return id === undefined ? [] : [id]
+          })
+        : (() => {
+            const range = positionalArgs[0] ?? ''
+            const [fromName, toName] = range.split('..')
+            const from = resolve(fromName ?? '')
+            const to = resolve(toName ?? '')
+            if (from === undefined || to === undefined) return undefined
+            const below = new Set(lineOf(from))
+            return lineOf(to).filter(id => !below.has(id))
+          })()
+      if (ids === undefined) return Effect.succeed(fatal(`ambiguous argument '${positionalArgs[0] ?? ''}': unknown revision or path not in the working tree.`))
+      if (format === '%B%x00') return Effect.succeed({ stdout: ids.map(id => `${known(id).message.trimEnd()}\n\0\n`).join('') })
+      if (format === '%H%x00%P%x00%an%x00%ae%x00%B%x00')
+        return Effect.succeed({
+          stdout: ids
+            .map(id => {
+              const { parent, message, author } = known(id)
+              return `${id}\0${parent ?? ''}\0${author.name}\0${author.email}\0${message.trimEnd()}\n\0\n`
+            })
+            .join(''),
+        })
+      return unanswered(asked, 'only the log formats workOf and the pull request rules read')
     }
 
     return unanswered(asked, 'no answer for this git command')
   }
 
-  const jj: Answering = asked =>
-    asked.args.join(' ') === '--no-pager --color=never git root --ignore-working-copy'
-      ? Effect.succeed(asked.cwd === repo ? { stdout: `${path.join(repo, '.git')}\n` } : { code: 1, stderr: 'Error: There is no jj repo in "."\n' })
-      : unanswered(asked, 'no answer for this jj command')
+  const jj: Answering = asked => {
+    if (asked.args.join(' ') === '--no-pager --color=never git root --ignore-working-copy')
+      return Effect.succeed(asked.cwd === repo ? { stdout: `${path.join(repo, '.git')}\n` } : { code: 1, stderr: 'Error: There is no jj repo in "."\n' })
+    if (
+      asked.args.length === 8 &&
+      asked.args[0] === '--no-pager' &&
+      asked.args[1] === '--color=never' &&
+      asked.args[2] === '-R' &&
+      asked.args[4] === '--ignore-working-copy' &&
+      asked.args[5] === 'config' &&
+      asked.args[6] === 'get' &&
+      asked.args[7] === 'user.email'
+    )
+      return Effect.succeed(asked.args[3] === repo ? { stdout: `${jjAddress}\n` } : { code: 1, stderr: 'Error: There is no jj repo in that folder\n' })
+    return unanswered(asked, 'no answer for this jj command')
+  }
 
   return {
     repo,
-    commit: ({ parent, files, message }) =>
+    jjConfig,
+    commit: ({ parent, files, message, author }) =>
       Effect.sync(() => {
         const all = { ...(parent === undefined ? {} : known(parent).files), ...files }
-        const id = idOf('commit', JSON.stringify([parent ?? '', treeIdOf(all), message]))
-        commits.set(id, { parent, files: all, message })
+        const who = author ?? { name: 't', email }
+        const id = idOf('commit', JSON.stringify([parent ?? '', treeIdOf(all), message, who.name, who.email]))
+        commits.set(id, { parent, files: all, message, author: who })
 
         return id
       }),

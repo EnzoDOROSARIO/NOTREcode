@@ -22,7 +22,7 @@ import { makeGh } from '../src/gh.ts'
  */
 
 /** The `--json` field list `src/gh.ts` asks for; a document of any other list is not a document of this code. */
-const fields = 'state,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews'
+const fields = 'state,isDraft,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews'
 
 /** The conclusions the steward counts as failing (`src/decide.ts`); a `StatusContext` reports the same words in `state`. */
 const failing = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR'])

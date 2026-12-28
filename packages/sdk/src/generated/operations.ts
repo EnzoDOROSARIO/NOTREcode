@@ -233,6 +233,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "keepAwake.release",
   "keepAwake.status",
   "landing.claim",
+  "landing.closePullRequest",
   "landing.drop",
   "landing.enqueue",
   "landing.entry",
@@ -1438,6 +1439,7 @@ export interface ExposedOperations {
   readonly "keepAwake.release": { readonly kind: "mutation"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
   readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: KeepAwakeReleaseOutput }
   readonly "landing.claim": { readonly kind: "mutation"; readonly input: { readonly host: string; readonly max: number; readonly leaseMillis: number; readonly seqs?: ReadonlyArray<number> }; readonly output: { readonly _tag: "Claimed"; readonly lease: string; readonly lines: ReadonlyArray<{ readonly seq: number; readonly branch: string; readonly state: "queued" | "held" | "running" | "pushed" | "refused" | "cancelled"; readonly detail: string }>; readonly expiresAt: number } | { readonly _tag: "Empty" } }
+  readonly "landing.closePullRequest": { readonly kind: "mutation"; readonly input: { readonly number: number; readonly landedAs?: ReadonlyArray<{ readonly commit: string; readonly as: string }>; readonly leftOut?: ReadonlyArray<{ readonly commit: string; readonly reason: string }>; readonly confirm?: boolean }; readonly output: { readonly number: number; readonly head: string; readonly action: "preview" | "closed"; readonly commits: ReadonlyArray<{ readonly commit: string; readonly coveredBy: "same-patch" | "merge" | "landedAs" | "leftOut"; readonly as?: string; readonly reason?: string }> } }
   readonly "landing.drop": { readonly kind: "mutation"; readonly input: { readonly queue?: string; readonly bookmark: string; readonly reason?: string; readonly commit?: string; readonly withdraw?: "hold" | "replaced" }; readonly output: ReadonlyArray<LandingDropOutputItem> }
   readonly "landing.enqueue": { readonly kind: "mutation"; readonly input: { readonly source?: "thread" | "revision"; readonly thread?: string; readonly description?: string; readonly expectedSourceCommit?: string; readonly id?: string; readonly bookmark?: string; readonly queue?: string }; readonly output: { readonly integration: IntegrationsCancelOutput | null; readonly entry: LandingDropOutputItem | null; readonly queueLength: number | null; readonly workItems: ReadonlyArray<string>; readonly warning: string | null } }
   readonly "landing.entry": { readonly kind: "query"; readonly input: { readonly queue?: string; readonly n: number }; readonly output: { readonly n: number; readonly bookmark: string; readonly status: "queued" | "held" | "running" | "pushed" | "refused" | "host-failed" | "cancelled"; readonly at: string; readonly by: string | null; readonly verdict: Verdict | null } | null }

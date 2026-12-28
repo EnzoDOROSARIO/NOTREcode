@@ -1,7 +1,9 @@
 import { Duration, Effect, Option, Stream } from 'effect'
-import { type IntegrationStatus, LandingQueueUnavailable, type LandingWait, LandingWriteFailed } from './contracts.ts'
-import { fleetOf, type LandingDeps, ledgerOf, waitNow } from './landing.ts'
-import { gitDirOf, run } from './mergeability.ts'
+import { type IntegrationStatus, LandingPullRequestRefused, LandingQueueUnavailable, type LandingWait, LandingWriteFailed } from './contracts.ts'
+import { baseOf, fleetOf, type LandingDeps, ledgerOf, waitNow } from './landing.ts'
+import { run } from './checkout-git.ts'
+import { gitDirOf } from './mergeability.ts'
+import { checkWorkspacePullRequests } from './pull-request-check.ts'
 
 /**
  * R5a: a thread of the fleet's own repository lands through the fleet. Its tip is pushed to `t-<thread8>` and queued in
@@ -183,6 +185,18 @@ const handOver = Effect.fn('thread landing hand over')(function* (
   if (mine !== undefined) return { _tag: 'Queued', seq: mine } satisfies HandOver
   const busy = (yield* ledger.latest.pipe(Effect.mapError(unreadable(fleet.ledger)))).find(row => row.branch === input.bookmark && openStates.has(row.state))
   if (busy !== undefined) return { _tag: 'Busy', seq: busy.seq } satisfies HandOver
+  const base = yield* Effect.option(baseOf(deps))
+  if (Option.isSome(base)) {
+    const pulled = yield* checkWorkspacePullRequests({
+      spawner: deps.spawner,
+      path: input.path,
+      vcs: 'jj',
+      base: base.value,
+      ownAuthors: deps.ownAuthors,
+      remote: deps.remote,
+    })
+    if (Option.isSome(pulled)) return yield* Effect.fail(new LandingPullRequestRefused({ message: pulled.value.message, hint: pulled.value.hint }))
+  }
   const gitDir = yield* gitDirOf({ spawner: deps.spawner, repo: input.path })
   const pushed = yield* run({
     spawner: deps.spawner,

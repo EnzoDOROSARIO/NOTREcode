@@ -1,6 +1,7 @@
 import { type Context, Deferred, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { gitDirOf, run } from './mergeability.ts'
+import { run } from './checkout-git.ts'
+import { gitDirOf } from './mergeability.ts'
 
 /**
  * The lander re-creates a batch's commits on main instead of moving them, so a line refused once and landed later

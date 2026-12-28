@@ -1,6 +1,6 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Context, Effect } from 'effect'
+import { Context, Effect, Option } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { gitStoreOf, run } from './checkout-git.ts'
 import { LandingQueueUnavailable, LandingWriteFailed } from './contracts.ts'
 
 /**
@@ -9,28 +9,13 @@ import { LandingQueueUnavailable, LandingWriteFailed } from './contracts.ts'
  * writes nothing to any working copy, bookmark or operation log.
  */
 
-export const run = (input: {
-  readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
-  readonly command: string
-  readonly args: ReadonlyArray<string>
-  readonly cwd?: string
-}) =>
-  captureProcess({ command: input.command, args: input.args, cwd: input.cwd, timeout: '1 minute', maxBytes: 64 * 1024 }).pipe(
-    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
-  )
-
 /** The git store behind the jj checkout `repo`: a colocated `.git` or the store inside `.jj`. */
 export const gitDirOf = Effect.fn('mergeability git dir')(function* (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   readonly repo: string
 }) {
-  const ran = yield* run({
-    spawner: input.spawner,
-    command: 'jj',
-    args: ['--no-pager', '--color=never', 'git', 'root', '--ignore-working-copy'],
-    cwd: input.repo,
-  }).pipe(Effect.orElseSucceed(() => null))
-  if (ran === null || ran.exitCode !== 0 || ran.stdout.trim() === '')
+  const store = yield* gitStoreOf({ spawner: input.spawner, repo: input.repo })
+  if (Option.isNone(store))
     return yield* Effect.fail(
       new LandingQueueUnavailable({
         message: `the queue repo ${input.repo} has no git store jj can name`,
@@ -38,7 +23,7 @@ export const gitDirOf = Effect.fn('mergeability git dir')(function* (input: {
       }),
     )
 
-  return ran.stdout.trim()
+  return store.value
 })
 
 /** Answers when `id` merges cleanly onto the base branch on origin (`main` unless the queue names another); otherwise refuses with the conflicted files and the fix. */

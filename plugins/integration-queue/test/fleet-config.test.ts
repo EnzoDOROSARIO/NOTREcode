@@ -184,6 +184,32 @@ describe('fleet queue plugin settings', () => {
     assert.strictEqual(options.success.fleet?.budgets?.maxSelected, 240)
   })
 
+  it('reads ownAuthors at the top level of the plugin options, never under fleet', () => {
+    const top = Schema.decodeUnknownResult(IntegrationQueueOptions)({ ownAuthors: ['ada@example.com'] })
+    assert.isTrue(Result.isSuccess(top))
+    if (Result.isSuccess(top)) assert.deepStrictEqual(top.success.ownAuthors, ['ada@example.com'])
+
+    const old = Schema.decodeUnknownResult(IntegrationQueueOptions)({
+      fleet: { queue: '/q/land-queue.txt', ledger: '/q/ledger.tsv', ownAuthors: ['ada@example.com'] },
+    })
+    assert.isTrue(Result.isSuccess(old))
+    if (Result.isSuccess(old)) assert.notProperty(old.success.fleet, 'ownAuthors')
+  })
+
+  it.effect('reads ownAuthors from the top-level setting beside landq.conf own_authors', () =>
+    withScratch(context =>
+      Effect.gen(function* () {
+        const { conf, text } = yield* writeConf(context, confOf(context.path, context.root))
+        const fromSetting = QueueConfigRules.decode(conf, text, envOf(), { ownAuthors: ['ada@example.com'] })
+        if (QueueConfigRules.problem(fromSetting)) return assert.fail(fromSetting.message)
+        assert.deepStrictEqual(fromSetting.ownAuthors, ['ada@example.com'])
+        const fromConf = QueueConfigRules.decode(conf, `${text}\nown_authors=grace@example.com\n`, envOf())
+        if (QueueConfigRules.problem(fromConf)) return assert.fail(fromConf.message)
+        assert.deepStrictEqual(fromConf.ownAuthors, ['grace@example.com'])
+      }),
+    ),
+  )
+
   it.effect('refuses an invalid setting with the offending field named', () =>
     withScratch(context =>
       Effect.gen(function* () {

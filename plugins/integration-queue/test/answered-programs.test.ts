@@ -189,6 +189,10 @@ describe.each(worlds)('git, jj and sh: $name', ({ make }) => {
         const root = (cwd: string) => ask('jj', ['--no-pager', '--color=never', 'git', 'root', '--ignore-working-copy'], { cwd })
         assert.deepInclude(yield* root(history.repo), { exitCode: 0, stdout: `${history.repo}/.git\n` })
         assert.deepInclude(yield* root('/'), { exitCode: 1, stdout: '' })
+        const email = yield* ask('jj', ['--no-pager', '--color=never', '-R', history.repo, '--ignore-working-copy', 'config', 'get', 'user.email'], {
+          env: { JJ_CONFIG: history.jjConfig },
+        })
+        assert.deepInclude(email, { exitCode: 0, stdout: 't@t\n' })
       }),
     ),
   )

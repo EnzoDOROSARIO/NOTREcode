@@ -26,6 +26,7 @@ const sameRepository = {
   title: 'feat: widgets',
   url: 'https://github.com/acme/widget/pull/7',
   state: 'OPEN',
+  isDraft: false,
   author: { login: 'mona', id: 'U_1', is_bot: false },
   isCrossRepository: false,
   headRefName: 'feature',

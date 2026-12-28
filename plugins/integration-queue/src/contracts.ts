@@ -3,7 +3,7 @@ import { ParticipantRef } from '@notrecode/threads/contracts'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
-import { FleetSettings } from './landing-config.ts'
+import { FleetSettings, OwnAuthors } from './landing-config.ts'
 import * as Store from './landing-store-model.ts'
 import { RefusalAdvice } from './refusal-advice.ts'
 
@@ -177,6 +177,12 @@ export class IntegrationNotActionable extends Schema.TaggedError<IntegrationNotA
   hint: Schema.String,
 }) {}
 
+/** A pull request a landing line names is not ready to land, or a close cannot be done safely. */
+export class LandingPullRequestRefused extends Schema.TaggedError<LandingPullRequestRefused>()('LandingPullRequestRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const IntegrationError = Schema.Union([
   IntegrationNotFound,
   IntegrationStorageFailure,
@@ -185,6 +191,7 @@ const IntegrationError = Schema.Union([
   IntegrationIdInvalid,
   IntegrationSourcePinConflict,
   IntegrationNotActionable,
+  LandingPullRequestRefused,
 ])
 
 /**
@@ -445,7 +452,14 @@ export class LandingSourceInvalid extends Schema.TaggedError<LandingSourceInvali
   hint: Schema.String,
 }) {}
 
-const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, LandingNotFound, LandingWriteFailed, LandingSourceInvalid])
+const LandingError = Schema.Union([
+  LandingQueueUnavailable,
+  LandingQueueBusy,
+  LandingNotFound,
+  LandingWriteFailed,
+  LandingSourceInvalid,
+  LandingPullRequestRefused,
+])
 
 /**
  * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
@@ -533,6 +547,8 @@ export type LandingRepository = typeof LandingRepository.Type
 
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
 export const IntegrationQueueOptions = Schema.Struct({
+  /** E-mail addresses whose commits are the queue’s own, beside the checkout’s own address; letter case is ignored. */
+  ownAuthors: OwnAuthors,
   /** Default false: with no declared checks the queue lands with a note instead of refusing every entry. */
   requireChecks: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: refuse to land a thread whose project declares no checks. Default false.' })),
   /** Check ids passed to `checks.run`; default every declared check. */
@@ -1011,6 +1027,53 @@ export const landingDrop = defineOperation({
   error: LandingError,
 })
 
+const CloseCommit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/u)).annotate({
+  description: 'A commit id of the pull request, or of the commit on the base that holds it: 7 to 40 lowercase hex characters.',
+})
+
+/** How one commit of a pull request is covered when it is closed. */
+const LandingCloseCommit = Schema.Struct({
+  commit: Schema.String,
+  coveredBy: Schema.Literals(['same-patch', 'merge', 'landedAs', 'leftOut']),
+  as: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+})
+
+/** What `landing.closePullRequest` answers: the preview or the close, with each commit of the pull request and its coverage. */
+const LandingClosePullRequestAnswer = Schema.Struct({
+  number: Schema.Int,
+  head: Schema.String,
+  /** `preview` changes nothing; `closed` closed the pull request. */
+  action: Schema.Literals(['preview', 'closed']),
+  commits: Schema.Array(LandingCloseCommit),
+})
+export type LandingClosePullRequestAnswer = typeof LandingClosePullRequestAnswer.Type
+
+export const landingClosePullRequest = defineOperation({
+  id: 'landing.closePullRequest',
+  kind: 'mutation',
+  asksAs: 'closes a pull request',
+  exposure: ['admin'],
+  description:
+    'Closes a GitHub pull request only once nothing of it can be lost: it reads the pull request, fetches `refs/pull/<number>/head` into a private ref of the queue repository and reads its commits with `git log`, and requires every commit to be on the base (itself or the same patch), to be named in `landedAs` with a commit on the base that carries the mark of this pull request, or to be named in `leftOut` with a non-blank reason. A merge of the base into the branch counts as covered only when `git merge-tree --write-tree` of its parents gives the same tree. It refuses a draft, one already closed or merged, one GitHub does not answer for, a `landedAs` or `leftOut` commit that is not in the pull request, a `landedAs` commit not on the base or without the mark, and a pull request with a commit in none of the three, which it names. Without `confirm: true` it answers what it would do (a preview) and changes nothing. With it, the pull request is read once more and, still ready with the same head, closed with `gh pr close`; it writes no comment. Runs only when the user asked.',
+  input: Schema.Struct({
+    number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The GitHub pull request number.' }),
+    landedAs: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ commit: CloseCommit, as: CloseCommit }))
+        .check(Schema.isMaxLength(200))
+        .annotate({ description: 'Commits of the pull request that landed as another commit on the base, which carries this pull request’s mark.' }),
+    ),
+    leftOut: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ commit: CloseCommit, reason: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(400)) }))
+        .check(Schema.isMaxLength(200))
+        .annotate({ description: 'Commits of the pull request left out on purpose, each with a non-blank reason.' }),
+    ),
+    confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Must be true to close it; without it the answer is a preview and nothing changes.' })),
+  }),
+  output: LandingClosePullRequestAnswer,
+  error: LandingError,
+})
+
 export const landingRequeue = defineOperation({
   id: 'landing.requeue',
   kind: 'mutation',
@@ -1257,6 +1320,7 @@ export const operations = [
   landingEnqueue,
   landingReorder,
   landingDrop,
+  landingClosePullRequest,
   landingRequeue,
   landingFleetSetup,
   landingLog,

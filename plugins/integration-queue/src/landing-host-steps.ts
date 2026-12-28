@@ -18,6 +18,7 @@ import { OpenLinesRules } from './open-lines.ts'
 import type { SharedLeases } from './landing-ledger-shared.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
+import { checkGitPullRequests } from './pull-request-check.ts'
 import { makeLaneCandidates } from './lane-candidates.ts'
 import { deployScript, installLauncher, LandingScripts, noDeployScript, readLauncherCopy, type ScriptDrift } from './landing-scripts.ts'
 import { PostMergeRules } from './post-merge.ts'
@@ -240,6 +241,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const { config, ledger } = input
   const local = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>) =>
     Effect.provideContext(effect, context)
@@ -816,6 +818,18 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           alive: pid => local(Effect.map(capture('kill', ['-0', pid]), answer => answer.ok)),
           pushWaitSeconds: config.limits.pushWait,
           held: heldIn(ledger),
+          ownAuthors: config.ownAuthors,
+          pullRequest: sha =>
+            checkGitPullRequests({
+              spawner,
+              gitDir: config.repo,
+              repo: config.repo,
+              base: config.base,
+              target: sha,
+              ownAuthors: config.ownAuthors,
+              fetchBase: true,
+              skipIfAncestor: true,
+            }),
           turn: Option.getOrUndefined(Option.map(input.leases ?? Option.none(), leases => leases.turn(number))),
         })
         const landing = yield* makeLandingLane({

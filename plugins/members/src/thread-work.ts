@@ -165,7 +165,7 @@ export const makeThreadWork = (options: ThreadGuardsOptions): ReadonlyArray<Each
       inRepository(`vcs.${verb}`, 'steer'),
     ),
     inRepository('vcs.push', 'approve'),
-    ...['landing.reorder', 'leftovers.abandon', 'leftovers.land', 'leftovers.remove', 'leftovers.rescue'].map(operation =>
+    ...['landing.closePullRequest', 'landing.reorder', 'leftovers.abandon', 'leftovers.land', 'leftovers.remove', 'leftovers.rescue'].map(operation =>
       guarded(operation, Schema.Unknown, (_input, who) => Effect.succeed(only(who, beyondThread))),
     ),
   ]

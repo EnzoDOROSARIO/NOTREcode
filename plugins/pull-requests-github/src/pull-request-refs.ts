@@ -3,13 +3,21 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { GitCommandFailed, vcsLog } from '@notrecode/workspace/contracts'
+import {
+  decodeGhPullRequest,
+  type GhPullRequest,
+  type GithubRepository,
+  ghViewArgs,
+  parseGithubRemote,
+  repoArgument,
+  stateOf,
+} from '@notrecode/workspace/github-pull-request'
 import { type ForgePullRequest, makePullRequestFetch, type PullRequestFetchDependencies, type PullRequestForge } from '@notrecode/workspace/pull-request-fetch'
 import {
   PullRequestForgeFailed,
   type PullRequestListItem,
   type PullRequestListState,
   PullRequestNotFound,
-  type PullRequestRefs,
   vcsPullRequestList,
   vcsPullRequestRefs,
 } from '@notrecode/workspace/vcs-source-contracts'
@@ -22,32 +30,6 @@ import { Cache, Clock, Effect, Exit, Schema } from 'effect'
  * and sweeps the refs. Every other remote goes on to the workspace plugin's own answer. `vcs.pullRequest.list` answers the
  * owner's Pull requests page through the same runner.
  */
-
-/** The fields `gh pr view --json` is asked for; `headRepositoryOwner` names a fork's owner, `headRepository` only its name. */
-const ghFields = 'number,title,url,state,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner'
-
-const GhPullRequest = Schema.Struct({
-  number: Schema.Int,
-  title: Schema.String,
-  url: Schema.String,
-  state: Schema.String,
-  author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-  isCrossRepository: Schema.Boolean,
-  headRefName: Schema.String,
-  baseRefName: Schema.String,
-  headRefOid: Schema.String,
-  baseRefOid: Schema.String,
-  headRepository: Schema.NullOr(Schema.Struct({ name: Schema.String })),
-  headRepositoryOwner: Schema.NullOr(Schema.Struct({ login: Schema.String })),
-})
-type GhPullRequest = typeof GhPullRequest.Type
-const decodeGhPullRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(GhPullRequest))
-
-/** `OPEN`, `CLOSED` and `MERGED` as gh prints them; anything else reads as closed, which only makes the refs sweepable. */
-const stateOf = (state: string): PullRequestRefs['state'] => {
-  const upper = state.toUpperCase()
-  return upper === 'OPEN' ? 'open' : upper === 'MERGED' ? 'merged' : 'closed'
-}
 
 /** The fields `gh pr list --json` is asked for: what one row shows, so a list costs GitHub one small query. */
 const ghListFields = 'number,title,url,state,isDraft,author,headRefName,reviewDecision,updatedAt'
@@ -125,40 +107,6 @@ const toForgePullRequest = (pull: GhPullRequest): ForgePullRequest => ({
   headCommit: pull.headRefOid,
   baseCommit: pull.baseRefOid,
 })
-
-/** A GitHub repository a remote URL names: `git@host:o/n.git`, `ssh://git@host/o/n`, `https://host/o/n.git`. */
-export interface GithubRepository {
-  readonly host: string
-  readonly owner: string
-  readonly name: string
-}
-
-const parseGithubRemote = (url: string): GithubRepository | undefined => {
-  const trimmed = url.trim()
-  const match = /^(?:[a-z+]+:\/\/)?(?:[^@/\s]+@)?(?<host>[^:/\s]+)(?::\d+)?[:/](?<owner>[^/\s]+)\/(?<name>[^/\s]+?)(?:\.git)?\/?$/iu.exec(trimmed)
-  const groups = match?.groups
-  if (groups === undefined) return undefined
-  const host = groups['host']?.toLowerCase() ?? ''
-  const owner = groups['owner'] ?? ''
-  const name = groups['name'] ?? ''
-  // gh speaks to github.com and GitHub Enterprise hosts only; a GitLab or a local path is not a forge it can read.
-  if (!host.includes('github') || owner === '' || name === '') return undefined
-  return { host, owner, name }
-}
-
-/** The `--repo` argument gh takes: `owner/name` on github.com, `host/owner/name` on an Enterprise host. */
-const repoArgument = (repository: GithubRepository) =>
-  repository.host === 'github.com' ? `${repository.owner}/${repository.name}` : `${repository.host}/${repository.owner}/${repository.name}`
-
-const ghViewArgs = (number: number, repository: GithubRepository): ReadonlyArray<string> => [
-  'pr',
-  'view',
-  String(number),
-  '--repo',
-  repoArgument(repository),
-  '--json',
-  ghFields,
-]
 
 /** Why a list could not be read, with the one next step in its hint. */
 const ghListFailure = (repo: string, failure: GithubCliFailed): PullRequestForgeFailed =>

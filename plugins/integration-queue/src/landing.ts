@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- one landing seam: the queue operations, its readers and the thread hand-over share these entry points. */
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -38,9 +39,11 @@ import {
   landingPushTurn,
   landingRenew,
   landingSettle,
+  LandingPullRequestRefused,
   LandingQueueBusy,
   LandingQueueUnavailable,
   LandingWriteFailed,
+  landingClosePullRequest,
 } from './contracts.ts'
 import { BaseStatusRules, makeBaseStatusStore } from './base-status.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
@@ -61,7 +64,10 @@ import { makeLocalLandingStore } from './landing-store-local.ts'
 import { makePlaceReader } from './change-place.ts'
 import { makeRefusalFacts, type RefusalFacts } from './landed-elsewhere.ts'
 import { Refusals } from './landing-refusals.ts'
-import { gitDirOf, requireMergeable, run } from './mergeability.ts'
+import { run } from './checkout-git.ts'
+import { gitDirOf, requireMergeable } from './mergeability.ts'
+import { checkGitPullRequests, gitDirAt } from './pull-request-check.ts'
+import { closePullRequest } from './landing-close.ts'
 import { type DropNote, OpenLinesRules, readOpenLines } from './open-lines.ts'
 import { preflightIntake } from './landing-preflight.ts'
 import { RefusedNote, makeRefusedNotes } from './refused.ts'
@@ -79,6 +85,10 @@ export interface LandingDeps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   readonly fleet: LandingFleet | undefined
+  /** E-mail addresses whose commits are the queue's own, beside the checkout's own address. */
+  readonly ownAuthors?: ReadonlyArray<string> | undefined
+  /** The remote the queue fetches from and pushes to; `origin` when unset. */
+  readonly remote?: string | undefined
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   /**
    * R3a: the ledger mirrored into plugin storage, built only when `fleet` is set. Every reader answers from it, so an
@@ -112,7 +122,7 @@ export class NamedQueues {
    * kept beside it.
    */
   static of(
-    services: Pick<LandingDeps, 'fs' | 'path' | 'spawner'>,
+    services: Pick<LandingDeps, 'fs' | 'path' | 'spawner' | 'ownAuthors' | 'remote'>,
     repositories: Readonly<Record<string, LandingRepository>> | undefined,
   ): ReadonlyMap<string, LandingDeps> {
     return new Map(
@@ -348,7 +358,8 @@ export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function*
         hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the commit lives in.',
       }),
     )
-  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id, base: yield* baseOf(deps) })
+  const base = yield* baseOf(deps)
+  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id, base })
   const unpushed = yield* unpushedBranches({ repo: fleet.repo, branches: [input.bookmark] }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
   )
@@ -359,6 +370,14 @@ export const enqueueLandingRevision = Effect.fn('fleet queue enqueue')(function*
         hint: `Push first, then enqueue again: \`jj git push -b ${input.bookmark}\`.`,
       }),
     )
+  yield* requireGitPullRequests({
+    spawner: deps.spawner,
+    repo: fleet.repo,
+    base,
+    target: input.id,
+    ownAuthors: deps.ownAuthors,
+    remote: deps.remote,
+  })
   // The preflight stamp is this repository's own check; another one is gated by the checks its lander names.
   if (deps.name === undefined)
     yield* preflightIntake({
@@ -457,9 +476,52 @@ const workOf = Effect.fn('fleet queue work stamp')(function* (
   }).pipe(Effect.provideService(FileSystem.FileSystem, deps.fs), Effect.provideService(Path.Path, deps.path), Effect.mapError(ioFailure(file)))
 })
 
+/**
+ * The pull request and author checks of one revision or branch: read the commits in the queue repository's git store,
+ * refuse before anything is written, and never turn an unreadable or cut log into an empty list.
+ */
+const requireGitPullRequests = Effect.fn('fleet queue pull requests')(function* (input: {
+  readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
+  readonly repo: string
+  readonly base: string
+  readonly target: string
+  readonly ownAuthors?: ReadonlyArray<string> | undefined
+  readonly remote?: string | undefined
+  readonly fetchBase?: boolean | undefined
+  readonly skipIfAncestor?: boolean | undefined
+}) {
+  const gitDir = yield* gitDirAt({ spawner: input.spawner, repo: input.repo })
+  if (Option.isNone(gitDir))
+    return yield* Effect.fail(
+      new LandingPullRequestRefused({
+        message: `The commits of ${input.target} could not be read, so nothing of it lands: ${input.repo} has no git store this host can read.`,
+        hint: `Check that git answers in ${input.repo}, then enqueue again.`,
+      }),
+    )
+  const refused = yield* checkGitPullRequests({
+    spawner: input.spawner,
+    gitDir: gitDir.value,
+    repo: input.repo,
+    base: input.base,
+    target: input.target,
+    ownAuthors: input.ownAuthors,
+    remote: input.remote,
+    fetchBase: input.fetchBase,
+    skipIfAncestor: input.skipIfAncestor,
+  })
+  if (Option.isSome(refused)) return yield* Effect.fail(new LandingPullRequestRefused({ message: refused.value.message, hint: refused.value.hint }))
+})
+
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
 const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDeps, bookmark: string) {
   const fleet = yield* fleetOf(deps)
+  if (fleet.repo === undefined)
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: 'enqueueing needs the checkout that holds the commit',
+        hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the commit lives in.',
+      }),
+    )
   const ledger = yield* ledgerOf(deps)
   const { events } = yield* ledgerNow(deps)
   const owner = events.findLast(event => event.bookmark === bookmark && event.state === 'queued' && event.detail.startsWith('by='))
@@ -471,6 +533,14 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
         hint: 'Queue a new branch with `landq.sh enqueue <branch> --by <thread>`; requeue only takes a line the ledger already knows.',
       }),
     )
+  yield* requireGitPullRequests({
+    spawner: deps.spawner,
+    repo: fleet.repo,
+    base: yield* baseOf(deps),
+    target: `refs/remotes/${deps.remote ?? 'origin'}/${bookmark}`,
+    ownAuthors: deps.ownAuthors,
+    remote: deps.remote,
+  })
   yield* ledger.enqueue(bookmark, owner.detail.slice('by='.length).split(/\s/u)[0] ?? 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
 
   return yield* entriesNow(deps)
@@ -846,7 +916,7 @@ const statsLimitDefault = 120
  * The branch this queue lands on, as its landq.conf names it. The fleet's own is `main` where this host has no landq.conf
  * to read; another repository's is never guessed, since its base decides what counts as landed there.
  */
-const baseOf = (deps: LandingDeps) => {
+export const baseOf = (deps: LandingDeps) => {
   const named = queueConfigOf(deps).pipe(Effect.map(found => found.config.base))
 
   return deps.name === undefined ? named.pipe(Effect.orElseSucceed(() => 'main')) : named
@@ -1157,6 +1227,21 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     }),
     contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => on(input, queue => reorderLine(queue, input)) }),
     contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => on(input, queue => dropLine(queue, input)) }),
+    contribute(landingClosePullRequest).impl({
+      name: 'fleet-close',
+      run: input =>
+        Effect.gen(function* () {
+          const fleet = yield* fleetOf(deps)
+          if (fleet.repo === undefined)
+            return yield* Effect.fail(
+              new LandingQueueUnavailable({
+                message: 'closing a pull request needs the queue repository checkout',
+                hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the queue lands from.',
+              }),
+            )
+          return yield* closePullRequest({ spawner: deps.spawner, repo: fleet.repo, base: yield* baseOf(deps), remote: deps.remote, request: input })
+        }),
+    }),
     contribute(landingRequeue).impl({ name: 'ledger', run: input => on(input, queue => requeueLine(queue, input.bookmark)) }),
     contribute(landingClaim).impl({ name: 'leases', run: input => onStore(deps, store => store.claim(input)) }),
     contribute(landingRenew).impl({ name: 'leases', run: input => onStore(deps, store => store.renew(input)) }),

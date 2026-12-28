@@ -4,6 +4,8 @@
  * shell-quoted path, a comma in `cmd=` or a comment is read the same way everywhere.
  */
 
+import { Config, Effect, FileSystem, Option, Path } from 'effect'
+
 export interface QueueConf {
   /** One decoded key, or undefined when the file does not set it. */
   readonly get: (key: string) => string | undefined
@@ -75,6 +77,9 @@ export class QueueConfRules {
     return out
   }
 
+  /** One `own_authors` value as its space-separated addresses, empty when the file sets none. */
+  static ownAuthors = (text: string): ReadonlyArray<string> => (QueueConfRules.parse(text).get('own_authors') ?? '').split(/\s+/u).filter(word => word !== '')
+
   /** A value as a POSIX shell word: bare when every character is safe, single-quoted otherwise. */
   static quote = (value: string): string => (value !== '' && /^[A-Za-z0-9_@%+=:,./-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`)
 
@@ -128,3 +133,17 @@ export class QueueConfRules {
   /** A file on a host as scp names it; on this host (`ssh=local`) a plain path, which scp copies without a connection. */
   static place = (ssh: string, file: string): string => (ssh === 'local' ? file : `${ssh}:${file}`)
 }
+
+/** The own author addresses of this host's `landq.conf`, or none when it has none. */
+export const hostOwnAuthors = Effect.fnUntraced(function* (repo: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const configured = yield* Config.String('LANDQ_CONFIG').pipe(
+    Config.withDefault(''),
+    Effect.orElseSucceed(() => ''),
+  )
+  const conf = configured.trim() !== '' ? configured.trim() : path.join(repo, 'tooling', 'land-queue', 'landq.conf')
+  const text = yield* fs.readFileString(conf).pipe(Effect.option)
+
+  return Option.match(text, { onNone: () => [], onSome: found => QueueConfRules.ownAuthors(found) })
+})

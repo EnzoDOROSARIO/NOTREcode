@@ -41,6 +41,8 @@ const fixture = Effect.gen(function* () {
   // `master` clones an unchecked-out origin whose `main` cannot receive the fixture's commits (non-fast-forward).
   yield* run(root, ['init', '-q', '--bare', '-b', 'main', origin])
   yield* run(root, ['init', '-q', '-b', 'main', writer])
+  yield* run(writer, ['config', 'user.email', 't@t'])
+  yield* run(writer, ['config', 'user.name', 't'])
   yield* fs.writeFileString(path.join(writer, 'a.txt'), 'a\n')
   yield* run(writer, ['add', '-A'])
   yield* run(writer, ['commit', '-qm', 'base'])
@@ -164,6 +166,31 @@ describe('land-queue publish', () => {
         const outcome = yield* publish({ expected, candidate: sha })
         assert.strictEqual(outcome.verdict, 'push-refused')
         assert.strictEqual(yield* originMain(), expected)
+      }),
+    ),
+  )
+
+  it.effect('reads own_authors from the host landq.conf and names it in a refusal', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, run, writer, originMain, publish } = yield* fixture
+        const expected = yield* originMain()
+        yield* run(writer, ['checkout', '-qB', 'main'])
+        yield* fs.writeFileString(path.join(writer, 'grace.txt'), 'grace\n')
+        yield* run(writer, ['add', '-A'])
+        yield* run(writer, ['commit', '-qm', 'feat: grace', '--author', 'Grace <grace@example.com>'])
+        const sha = yield* run(writer, ['rev-parse', 'HEAD'])
+
+        const refused = yield* publish({ expected, candidate: sha })
+        assert.strictEqual(refused.verdict, 'pull-request')
+        assert.include(refused.detail, 'add their address to own_authors.')
+
+        const confDir = path.join(writer, 'tooling/land-queue')
+        yield* fs.makeDirectory(confDir, { recursive: true })
+        yield* fs.writeFileString(path.join(confDir, 'landq.conf'), 'own_authors=grace@example.com\n')
+        const ok = yield* publish({ expected, candidate: sha })
+        assert.strictEqual(ok.verdict, 'published')
+        assert.strictEqual(yield* originMain(), sha)
       }),
     ),
   )

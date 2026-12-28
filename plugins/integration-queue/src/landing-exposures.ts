@@ -1,6 +1,7 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import {
   landingClaim,
+  landingClosePullRequest,
   landingDrop,
   landingEnqueue,
   landingEntry,
@@ -234,6 +235,18 @@ const placeLines = {
   lines: ['{commit|head:12|default:no such change here}[[\t{title}]][[\ton main as {main|head:12}]]', { each: 'lines', lines: ['  in the landing line {.}'] }],
 } as const
 
+const closePullRequestLines = {
+  _tag: 'Text',
+  lines: [
+    '{action|map:preview=would close,closed=closed} pull request #{number} at {head|head:12}',
+    {
+      each: 'commits',
+      lines: ['  {commit|head:12}\t{coveredBy}[[\tas {as|head:12}]][[\t{reason|brief:120}]]'],
+      empty: 'its commits are none above the base',
+    },
+  ],
+} as const
+
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, cli: { server: { orHere: true } }, render: queueViewLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, cli: { server: { orHere: true } }, render: historyLines },
@@ -247,6 +260,7 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
+  { _tag: 'Tool', operation: landingClosePullRequest.id, cli: { positional: ['number'] }, render: closePullRequestLines },
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
   { _tag: 'Tool', operation: landingScripts.id, render: scriptsLines },

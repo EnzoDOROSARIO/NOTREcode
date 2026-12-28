@@ -13,7 +13,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { decide, prStewardCheck, prStewardList, prStewardMerge, prStewardPlugin, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
 import { summarize } from '../src/decide.ts'
-import type { PrView } from '../src/gh.ts'
+import { PrView } from '../src/gh.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -74,6 +74,7 @@ esac
 
 const basePr: PrView = {
   state: 'OPEN',
+  isDraft: false,
   title: 'Add durable sagas',
   url: 'https://github.com/acme/app/pull/12',
   reviewDecision: 'REVIEW_REQUIRED',
@@ -92,6 +93,13 @@ const textOf = (message: Message) => message.parts.flatMap(part => (part._tag ==
 const config = { repo: 'acme/app', number: 12 }
 
 describe('pr-steward decisions', () => {
+  it('requires isDraft in a gh pr view document', () => {
+    const decode = Schema.decodeUnknownOption(Schema.fromJsonString(PrView))
+    const { isDraft: _omitted, ...withoutDraft } = basePr
+    assert.isTrue(Option.isNone(decode(JSON.stringify(withoutDraft))))
+    assert.isTrue(Option.isSome(decode(JSON.stringify(basePr))))
+  })
+
   it('wakes once per fact: failing checks per head, new feedback, a behind branch per head; merged stops; never merges', () => {
     const steward = { ...config, threadId: 't1' }
     const first = decide({ previous: null, view: basePr, config: steward })
@@ -238,6 +246,14 @@ describe('pr-steward', () => {
             assert.strictEqual(refused._tag, 'MergeRefused')
             assert.notInclude((yield* ghLog).join('\n'), 'pr merge')
 
+            yield* setPr({ ...basePr, isDraft: true })
+            const draft = yield* Effect.flip(kernel.invoke(prStewardMerge, { id: 'acme/app#12', approved: true }))
+            assert.strictEqual(draft._tag, 'MergeRefused')
+            assert.strictEqual(draft.message, 'Pull request #12 is still a draft, so it was not merged.')
+            assert.strictEqual(draft.hint, 'Wait until its author marks it ready for review, then merge it again.')
+            assert.notInclude((yield* ghLog).join('\n'), 'pr merge')
+            yield* setPr(basePr)
+
             const stopped = yield* kernel.invoke(prStewardStop, { id: 'acme/app#12' })
             assert.strictEqual(stopped.phase, 'stopped')
             assert.isFalse((yield* kernel.invoke(triggersGet, { id: 'pr-steward-acme-app-12' })).enabled)
@@ -259,6 +275,7 @@ describe('pr-steward', () => {
               'woke-agent',
               'updated-branch',
               'woke-agent',
+              'merge-refused',
               'merge-refused',
               'stopped',
               'watched',

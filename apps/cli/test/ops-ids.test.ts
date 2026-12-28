@@ -274,6 +274,7 @@ integrations.retry
 integrations.watch
 kit.catalog
 landing.claim
+landing.closePullRequest
 landing.drop
 landing.enqueue
 landing.entry

@@ -395,6 +395,7 @@ export const builtinContributors: Contributors = {
   "invites.revoke": ["mcp","self-improve"],
   "keepAwake.release": ["mcp","self-improve"],
   "landing.claim": ["mcp","self-improve"],
+  "landing.closePullRequest": ["mcp","members","self-improve","tools"],
   "landing.drop": ["mcp","members","self-improve"],
   "landing.enqueue": ["mcp","members","self-improve","tools"],
   "landing.installScripts": ["mcp","members","self-improve","tools"],

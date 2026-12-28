@@ -50,6 +50,7 @@ esac
 
 const basePr: PrView = {
   state: 'OPEN',
+  isDraft: false,
   title: 'Add durable sagas',
   url: 'https://github.com/acme/app/pull/12',
   reviewDecision: 'REVIEW_REQUIRED',

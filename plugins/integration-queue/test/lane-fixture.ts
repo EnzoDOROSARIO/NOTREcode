@@ -32,6 +32,10 @@ const copyRepositories = readyFolder(root =>
     yield* fs.writeFileString(path.join(lander, '.git', 'objects', 'info', 'alternates'), '../../../origin.git/objects\n')
     yield* git(root, ['init', '-q', '--bare', '--template=', 'q/git'])
     yield* git(root, ['--git-dir', 'q/git', 'remote', 'add', 'origin', origin])
+    yield* git(root, ['--git-dir', 'q/git', 'remote', 'set-url', 'origin', 'https://github.com/acme/widget.git'])
+    yield* git(root, ['--git-dir', 'q/git', 'config', `url.${origin}.insteadOf`, 'https://github.com/acme/widget.git'])
+    yield* git(root, ['--git-dir', 'q/git', 'config', 'user.name', 't'])
+    yield* git(root, ['--git-dir', 'q/git', 'config', 'user.email', 't@t'])
     yield* withoutMaintenance(path.join(root, 'q', 'git', 'config'))
   }),
 )
@@ -97,6 +101,10 @@ export const fixture = Effect.gen(function* () {
       readonly records?: Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
       readonly beside?: { readonly lane: number; readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } }
+      /** The pull request and author rules asked right before a push; none passes every commit. */
+      readonly pullRequest?: Parameters<typeof makeLandingPush>[0]['pullRequest']
+      /** Own author addresses for the branch readings. */
+      readonly ownAuthors?: ReadonlyArray<string>
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -109,6 +117,8 @@ export const fixture = Effect.gen(function* () {
         consumerPid: consumer,
         alive: () => Effect.succeed(true),
         held: heldIn(ledger),
+        pullRequest: options.pullRequest ?? (() => Effect.succeed(Option.none())),
+        ...(options.ownAuthors === undefined ? {} : { ownAuthors: options.ownAuthors }),
       })
 
       return yield* makeLandingLane({

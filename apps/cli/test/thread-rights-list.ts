@@ -81,6 +81,7 @@ export const exceptions = {
 export const reachesThrough: ReadonlyArray<string> = [
   'approvals.takeBack',
   'integrations.move',
+  'landing.closePullRequest',
   'landing.drop',
   'landing.reorder',
   'landing.requeue',

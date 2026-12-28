@@ -9,6 +9,7 @@ import { LandingQueueFiles } from './landing-fleet.ts'
 import type { WithdrawWord } from './contracts.ts'
 import { type HostLedger, LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
+import { refusalDetail } from './pull-request-check.ts'
 import { settledLines } from './open-lines.ts'
 import { type makeLandingVerdicts, outOfMemory, VerdictRules } from './landing-verdicts.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -1232,6 +1233,41 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* appendRecords(output, false)
         const why = Option.getOrElse(verified.why, () => 'push-failed')
         const said = Option.match(verified.detail, { onNone: () => why, onSome: error => `${why} (git: ${error})` })
+        if (why === 'pull-request') {
+          const refusal = Option.getOrUndefined(verified.refusal)
+          const pushedBranches = pushedIn(verified.output)
+          if (pushedBranches.length > 0) {
+            carried = pushedBranches
+            yield* input.verdicts.record({
+              output: verified.output,
+              lines: lines.filter(line => pushedBranches.includes(line.branch)),
+              pushWhy: '',
+              over,
+              lander: host.name,
+            })
+          }
+          const rest = lines.filter(line => !pushedBranches.includes(line.branch))
+          const matched =
+            refusal === undefined
+              ? []
+              : yield* input.pusher.pullRequestLine(
+                  rest.map(line => line.branch),
+                  refusal,
+                )
+          const detail = refusal === undefined ? said : refusalDetail(refusal)
+          const refusedBranches = refusal === undefined || matched.length === 0 ? rest.map(line => line.branch) : matched
+          yield* each(rest, line =>
+            ledger.append(
+              line.seq,
+              line.branch,
+              refusedBranches.includes(line.branch) ? 'refused' : 'queued',
+              refusedBranches.includes(line.branch) ? detail : 'verified commit not pushed: pull-request; re-gating',
+            ),
+          )
+          yield* appendLog(verified.output)
+          result = yield* leaveTrailer(verified.output, trailer)
+          break
+        }
         if (why === 'fetch-failed' || why === 'token-mismatch') yield* forget
         yield* appendLog(out)
         // A bisected batch whose later half pushed: the pushed lines are on main, the rest requeue without a retry spent.

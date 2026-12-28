@@ -160,6 +160,14 @@ rerun" (or "does not merge cleanly"), with the one command to run: `node --run t
 | `enforce`       | refuses the line; nothing is appended                                           |
 | `0`             | skips the check: the lead's bypass, not for helpers                             |
 
+## Pull request landing checks
+
+A revision made from a pull request carries one line in its commit text, on its own line: `Pull-Request: #<number> at <40 hex>` (made from that pull request, at that head), or `Pull-Request: #<number> not taken: <why>` when the text only talks about it. A text that names a pull request (`pull request 12`, `pull request #12`, `PR 12`, `PR #12`, `PRs #12`, `pull requests 12`, a `github.com/<owner>/<name>/pull/12` link; any letter case) with no mark for that number is refused; so is a mark that cannot be read, and two marks of one line that give one number different heads. A bare `#12` is not enough to name one.
+
+Every way into the queue (`landing.enqueue` for a revision and a thread, `integrations.enqueue`, `landq.sh enqueue`, `landq.sh stage`, `landing.requeue`) and each verified commit right before its push check the texts over the commits the push would add to the base. The queue asks `gh pr view --json` through the process service three times, 5 s apart and 20 s at most each; a draft, a closed unmerged pull request, a moved head or no answer is a refusal, and the line carrying the mark ends `refused` while the other lines of its batch requeue. A commit whose author e-mail is not the queue checkout's `git config user.email`, its `jj config get user.email`, or an address in `integration-queue.ownAuthors` (`own_authors` in `landq.conf` for `landq.sh`, letter case ignored) is refused unless its own text carries an `at` mark or another commit of the line marks a head that reaches it (a pull request taken whole as a merge); a name never counts, `not taken` does not cover it, and no own address at all refuses the line. An own commit with no mark and no named pull request costs no `gh` call.
+
+`landing.closePullRequest { number, landedAs?, leftOut?, confirm? }` closes a pull request only when every commit of `refs/pull/<number>/head` (fetched into a private ref of the queue repository and read with `git log`) is on the base, the same patch (`git patch-id`), a merge whose `git merge-tree --write-tree` tree equals its own, named in `landedAs` with a commit on the base carrying this pull request's mark, or named in `leftOut` with a non-blank reason. It refuses a draft, one already closed or merged, one GitHub does not answer for, a `landedAs`/`leftOut` commit not in the pull request, and a commit in none of the three; without `confirm: true` it is a preview and changes nothing, and with it the pull request is read once more and closed only at the same ready head, with no comment.
+
 ## When a refused line stops asking for attention
 
 A refusal asks for attention only while somebody could still act on it (`src/landing-refusals.ts`). It leaves Needs
@@ -293,6 +301,8 @@ copy of the ledger in its own `landq/`, so `status`, `wait` and the panel read a
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `landing_store`       | `https://<worker>/queues/<name>`, or `file:///<folder>` for hosts that share a disk (no server, nothing to pay).                  |
 | `landing_store_token` | The file holding the store's bearer token, readable by the queue's user only. Never the token itself. A `file://` store has none. |
+
+`own_authors` (space-separated e-mail addresses, empty by default) lists the queue's own commit authors beside the checkout's `git config user.email` and `jj config get user.email`; the plugin setting is `integration-queue.ownAuthors`.
 
 The keys alone change nothing: `landq.sh share` does, and `landq.sh unshare` undoes it. A `host` line with `ssh=local`
 is the host the worker runs on: it is asked in its own shell, without ssh.

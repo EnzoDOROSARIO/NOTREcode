@@ -2,7 +2,8 @@ import { type Context, Deferred, Effect, Exit, type PlatformError, Result, Schem
 import { ChildProcessSpawner } from 'effect/process'
 import type { LandingQueueUnavailable } from './contracts.ts'
 import { heldByMain } from './landed-elsewhere.ts'
-import { gitDirOf, run } from './mergeability.ts'
+import { run } from './checkout-git.ts'
+import { gitDirOf } from './mergeability.ts'
 
 /**
  * Where each of the first $1 commits is: `main <commit>`, or `line <name>` for each of the open lines (the other

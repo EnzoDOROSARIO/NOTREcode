@@ -225,13 +225,21 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const row = yield* load(input.id)
-          const refuse = (message: string) =>
-            Effect.andThen(store.record(input.id, 'merge-refused', message), Effect.fail(new MergeRefused({ id: input.id, message })))
+          const refuse = (message: string, hint?: string) =>
+            Effect.andThen(
+              store.record(input.id, 'merge-refused', message),
+              Effect.fail(new MergeRefused({ id: input.id, message, ...(hint === undefined ? {} : { hint }) })),
+            )
           if (!Participants.actsAsPerson(invocation.participant))
             return yield* refuse(`${invocation.participant.kind} ${invocation.participant.id} may not merge ${input.id}: only a person merges a stewarded PR`)
           const gh = ghOf(row.config)
           const view = yield* gh.view
           if (view.state !== 'OPEN') return yield* refuse(`${input.id} is ${view.state}, not open`)
+          if (view.isDraft)
+            return yield* refuse(
+              `Pull request #${String(row.config.number)} is still a draft, so it was not merged.`,
+              `Wait until its author marks it ready for review, then merge it again.`,
+            )
           const method = input.method ?? 'merge'
           yield* gh.merge(method)
           yield* store.record(input.id, 'merged', `${invocation.participant.id} merged ${input.id} (${method})`)

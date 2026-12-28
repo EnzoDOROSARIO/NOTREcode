@@ -1,0 +1,29 @@
+$ notre config set integration-queue.ownAuthors, integrations enqueue on a line whose pull request gh cannot read (one session)
+$ notre plugins enable integration-queue
+enabled integration-queue
+  <home>/config.json: plugins.builtin.integration-queue.enabled = true
+  generation 3 (no plugin changed)
+
+$ notre config set integration-queue.ownAuthors ["test@notrecode.local"]
+integration-queue.ownAuthors = ["test@notrecode.local"]  [installation: <home>/config.json]
+A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
+
+$ notre threads new 'land pull request twelve'
+<id1>
+land pull request twelve
+
+$ notre workspaces create <id1>
+<project>-threads/thread-<id1>
+workspace thread-<id1> from main; `notre workspaces remove <id1> --yes` undoes it.
+
+$ notre workspaces snapshot <id1> --message 'land pull request twelve
+
+Pull-Request: #12 at <change>'
+<change>	land pull request twelve
+
+Pull-Request: #12 at <change>
+
+$ notre integrations enqueue <id1>
+
+error: GitHub did not say whether pull request #12 is ready, so nothing of it lands: gh could not start: NotFound: ChildProcess.spawn (gh pr view 12 --repo example/notrecode --json number,title,url,state,isDraft,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner).
+hint: Run `gh pr view 12 --repo example/notrecode` on this host until it answers, then enqueue again.

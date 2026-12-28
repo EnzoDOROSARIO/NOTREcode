@@ -16,6 +16,8 @@
     "./landing-store-model": "./src/landing-store-model.ts",
     "./landing-store-wire": "./src/landing-store-wire.ts",
     "./notification": "./src/notification.ts",
+    "./pull-request-check": "./src/pull-request-check.ts",
+    "./pull-request-mark": "./src/pull-request-mark.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./asked-operations": "./src/asked-operations.ts",
     "./ui/queue": "./src/ui/queue.ts",

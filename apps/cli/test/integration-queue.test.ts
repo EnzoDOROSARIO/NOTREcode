@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, type Scope, Stream } from 'effect'
+import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CliResult, runCliIn, startCli } from '@notrecode/cli-testing'
 import { recordOutput } from '@notrecode/cli-testing/recording'
@@ -104,6 +104,10 @@ const projectRepo = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     yield* git(['init', '-q', '-b', 'main', '.'], dirs.project)
+    // The queue repository's own address: a line's commit by this address is the queue's own, not another author's. The
+    // identity above is in the environment only, which the queue does not read, so the repository states it itself.
+    yield* git(['config', 'user.name', identity.GIT_AUTHOR_NAME], dirs.project)
+    yield* git(['config', 'user.email', identity.GIT_AUTHOR_EMAIL], dirs.project)
     yield* fs.writeFileString(`${dirs.project}/README.md`, 'base\n')
     yield* git(['add', '.'], dirs.project)
     yield* git(['commit', '-qm', 'base'], dirs.project)
@@ -263,4 +267,81 @@ describe('notre integrations: one landing at a time, and queue control', () => {
     // A git repository, one jj workspace and eight CLI boots with the queue paused.
     180_000,
   )
+
+  live(
+    'a pull request this host cannot read refuses to enqueue, and names the next step',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* projectRepo(dirs)
+        // The queue reads GitHub through this remote: an invented repository, so `gh` is asked and cannot answer.
+        yield* git(['remote', 'add', 'origin', 'https://github.com/example/notrecode.git'], dirs.project)
+        const transcript = session(dirs)
+        yield* transcript.run(['plugins', 'enable', 'integration-queue'])
+        // The commit's author is this host's own address, so its mark is read and the queue asks GitHub about it.
+        const owned = yield* transcript.run(['config', 'set', 'integration-queue.ownAuthors', JSON.stringify(['test@notrecode.local'])])
+        assert.strictEqual(owned.success, true, `config set ownAuthors failed: ${owned.failure?.message ?? ''}`)
+        const head = '0123456789abcdef0123456789abcdef01234567'
+        const prepared = yield* preparedThread(dirs, transcript, {
+          title: 'land pull request twelve',
+          file: 'twelve.txt',
+          message: `land pull request twelve\n\nPull-Request: #12 at ${head}`,
+        })
+
+        // The PATH holds only `git` and `jj`, so `gh` cannot start: a real missing program, not a stand-in answer.
+        const bin = path.join(dirs.home, 'bin')
+        yield* fs.makeDirectory(bin, { recursive: true })
+        for (const tool of ['git', 'jj']) {
+          const found = yield* toolOnPath(tool)
+          assert.isDefined(found, `${tool} is on PATH`)
+          yield* fs.symlink(found ?? tool, path.join(bin, tool))
+        }
+        const queued = yield* withPath(bin, transcript.run(['integrations', 'enqueue', prepared.thread]))
+        assert.isFalse(queued.success, 'a pull request gh cannot read does not enqueue')
+        assert.include(queued.failure?.message ?? '', 'did not say whether pull request #12 is ready')
+        assert.include(queued.failure?.hint ?? '', 'gh pr view 12')
+
+        const text = transcript.text()
+        yield* recordOutput({
+          directory: 'plugins/integration-queue/artifacts',
+          name: 'integration-queue-pull-request-landing',
+          command: 'notre config set integration-queue.ownAuthors, integrations enqueue on a line whose pull request gh cannot read (one session)',
+          text,
+          replace: placeholders(text, dirs),
+        })
+      }),
+    // A git repository, one jj workspace and a few CLI boots; the refusal runs `gh` three times and gives up.
+    180_000,
+  )
 })
+
+/** The first `name` on this process's PATH, if any: the real program, linked into a PATH that lacks the others. */
+const toolOnPath = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (const dir of (process.env.PATH ?? '').split(':')) {
+      const candidate = path.join(dir, name)
+      if (dir !== '' && (yield* fs.exists(candidate))) return candidate
+    }
+
+    return undefined
+  })
+
+/** `self` with `PATH` set to `value`, restored after it whatever it does. */
+const withPath = <A, E, R>(value: string, self: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const before = process.env.PATH
+      process.env.PATH = value
+      return before
+    }),
+    () => self,
+    before =>
+      Effect.sync(() => {
+        if (before === undefined) delete process.env.PATH
+        else process.env.PATH = before
+      }),
+  )

@@ -1,6 +1,8 @@
-import { Console, Duration, Effect, FileSystem, Path, Schema, Schedule, Stream } from 'effect'
+import { Console, Duration, Effect, FileSystem, Option, Path, Schema, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { checkGitPullRequests, gitDirAt } from '@notrecode/integration-queue/pull-request-check'
 import { GeneratedPaths } from '@notrecode/runtime-contracts/generated-paths'
+import { hostOwnAuthors } from '../land-queue/conf.ts'
 
 /**
  * Every jj write the land pipeline makes goes through `write`: it fails on a non-zero exit, on an error line on stderr,
@@ -705,8 +707,43 @@ const setBookmark = Effect.fn('bookmark set')(function* (context: Context, name:
 })
 
 /** Push the bookmark; a rejected push is not a success, so the caller verifies what the remote now holds. */
-const pushBookmark = (context: Context, name: string) =>
-  Effect.flatMap(jjRun(context, ['git', 'push', '--bookmark', name]), result => Effect.succeed({ code: result.code, stderr: result.stderr }))
+const pushBookmark = Effect.fn('push bookmark')(function* (context: Context, name: string) {
+  const tip = yield* commitIdOf(context, name)
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const gitDir = yield* gitDirAt({ spawner, repo: repositoryOf(context) })
+  if (Option.isNone(gitDir))
+    return yield* Effect.fail(
+      new StepRefused({
+        step: 'push',
+        code: exitCodes.push,
+        message: `The commits of ${tip.slice(0, 12) || name} could not be read, so nothing was pushed: ${repositoryOf(context)} has no git store this host can read.`,
+        hint: `Check that git answers in ${repositoryOf(context)}, then land again.`,
+      }),
+    )
+  const refused = yield* checkGitPullRequests({
+    spawner,
+    gitDir: gitDir.value,
+    repo: repositoryOf(context),
+    base: trunkBookmark,
+    target: tip,
+    ownAuthors: yield* hostOwnAuthors(repositoryOf(context)),
+    setting: 'own_authors',
+    fetchBase: true,
+    skipIfAncestor: true,
+  })
+  if (Option.isSome(refused))
+    return yield* Effect.fail(
+      new StepRefused({
+        step: 'push',
+        code: exitCodes.push,
+        message: refused.value.message,
+        hint: refused.value.hint,
+      }),
+    )
+  const result = yield* jjRun(context, ['git', 'push', '--bookmark', name])
+
+  return { code: result.code, stderr: result.stderr }
+})
 
 /**
  * Verify a push: a fresh fetch must show `main@origin` at the tip, and `git ls-remote` must agree. Any mismatch is

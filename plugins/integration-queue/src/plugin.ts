@@ -16,6 +16,7 @@ import { migrate } from '@notrecode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
 import {
   baseBookmarkName,
+  workspaceRepos,
   workspacesGet,
   workspacesIntegrate,
   workspacesPaths,
@@ -47,6 +48,7 @@ import {
   integrationsRetry,
   integrationsWatch,
   isSettled,
+  LandingPullRequestRefused,
   landingEnqueue,
   LandingRequest,
   LandingSourceInvalid,
@@ -56,6 +58,8 @@ import { exposures } from './exposures.ts'
 import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { type LandingDeps, enqueueLandingRevision, landingContributions, ledgerOf, NamedQueues, waitNow } from './landing.ts'
+import { type PullRequestRefusal } from './pull-request-mark.ts'
+import { checkGitPullRequests, checkWorkspacePullRequests, gitDirAt, refusalDetail } from './pull-request-check.ts'
 import { makeLedgerMirror } from './landing-ledger-mirror.ts'
 import { makeStoredQueueState } from './landing-queue-state.ts'
 import { startServerConsumer } from './landing-server-consumer.ts'
@@ -332,7 +336,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       // R3b-3: with the fleet in plugin storage, the lanes and the local lease book are rows too, their files the export.
       const queueState =
         settings.fleet?.state === 'storage' ? yield* makeStoredQueueState({ directory: pathService.dirname(settings.fleet.ledger) }) : undefined
-      const services = { fs: fileSystem, path: pathService, spawner }
+      const services = { fs: fileSystem, path: pathService, spawner, ownAuthors: settings.ownAuthors, remote: settings.remote?.name ?? 'origin' }
       const landingDeps: LandingDeps = { ...services, fleet: settings.fleet, mirror, queueState, queues: NamedQueues.of(services, settings.queues) }
       // R5a: one hand-over or verdict read of the fleet's entries at a time, whichever trigger asked.
       const fleetSettle = yield* Semaphore.make(1)
@@ -863,6 +867,26 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           )
         })
 
+      /** The pull request and author rules over every member repository of a thread workspace. */
+      const checkPulledWorkspace = (workspace: Parameters<typeof workspaceRepos>[0], description: string) =>
+        Effect.gen(function* () {
+          for (const repo of workspaceRepos(workspace)) {
+            if (repo.role !== 'member') continue
+            const pulled = yield* checkWorkspacePullRequests({
+              spawner: landingDeps.spawner,
+              path: repo.path,
+              vcs: repo.vcs,
+              base: baseBookmarkName(repo.base),
+              description,
+              ownAuthors: settings.ownAuthors,
+              remote: remoteName,
+            })
+            if (Option.isSome(pulled)) return pulled
+          }
+
+          return Option.none<PullRequestRefusal>()
+        })
+
       /** One line to the thread a fleet entry belongs to; best effort, like `notifyEntry`. */
       const tellThread = (kernel: KernelShape, entry: IntegrationEntry, text: string) =>
         Effect.gen(function* () {
@@ -903,10 +927,12 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           return running
         }).pipe(
           Effect.catch(error =>
-            noteWait(
-              line.entry,
-              `not handed to the fleet yet: ${error.message}; the next settle tries again, or cancel it with \`notre integrations cancel ${line.entry.id.slice(0, 8)}\``,
-            ),
+            error._tag === 'LandingPullRequestRefused'
+              ? settle(line.entry, { status: 'refused', note: refusalDetail({ message: error.message, hint: error.hint, atNumbers: [], numbers: [] }) })
+              : noteWait(
+                  line.entry,
+                  `not handed to the fleet yet: ${error.message}; the next settle tries again, or cancel it with \`notre integrations cancel ${line.entry.id.slice(0, 8)}\``,
+                ),
           ),
         )
 
@@ -1101,6 +1127,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             const tip = yield* ThreadLanding.tipOf({ deps: route.value, path: workspace.path, pin: entry.expectedSourceCommit ?? null, description }).pipe(
               Effect.mapError(unavailable),
             )
+            const pulled = yield* checkPulledWorkspace(workspace, description)
+            if (Option.isSome(pulled)) return yield* new LandingPullRequestRefused({ message: pulled.value.message, hint: pulled.value.hint })
             // A new landing of the thread supersedes what its last one left on the Landing card; a refusal above keeps it.
             yield* store.dismiss(input.thread, entry.enqueuedAt)
             if (tip._tag === 'Moved') {
@@ -1118,6 +1146,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
 
             return (yield* store.get(entry.id)) ?? entry
           }
+          const pulledLocal = yield* checkPulledWorkspace(workspace, description)
+          if (Option.isSome(pulledLocal)) return yield* new LandingPullRequestRefused({ message: pulledLocal.value.message, hint: pulledLocal.value.hint })
           yield* store.dismiss(input.thread, entry.enqueuedAt)
           yield* store.insert(entry)
           yield* PubSub.publish(changes, entry)
@@ -1696,6 +1726,59 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                             : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected }
                         // One push: the base lands only if the commit the gate accepted reaches the remote unchanged. A remote
                         // that moved sends the entries back to the queue, which stacks and gates them again.
+                        if (pushBase) {
+                          const pulled = yield* Effect.result(
+                            Effect.gen(function* () {
+                              const workspace = yield* workspaceOf(kernel, tip.thread)
+                              const gitDir = yield* gitDirAt({ spawner, repo: workspace.path })
+                              if (Option.isNone(gitDir))
+                                return Option.some<PullRequestRefusal>({
+                                  message: `The commits of ${tip.commitId.slice(0, 12)} could not be read, so nothing of it lands: ${workspace.path} has no git store this host can read.`,
+                                  hint: `Check that git answers in ${workspace.path}, then enqueue again.`,
+                                  atNumbers: [],
+                                  numbers: [],
+                                })
+                              return yield* checkGitPullRequests({
+                                spawner,
+                                gitDir: gitDir.value,
+                                repo: workspace.path,
+                                remote: remoteName,
+                                base: tip.entry.base,
+                                target: tip.commitId,
+                                ownAuthors: settings.ownAuthors,
+                                fetchBase: true,
+                                skipIfAncestor: true,
+                              })
+                            }),
+                          )
+                          const refused =
+                            pulled._tag === 'Failure'
+                              ? Option.some<PullRequestRefusal>({
+                                  message: `The commits of ${tip.commitId.slice(0, 12)} could not be read, so nothing of it lands: ${pulled.failure.message}`,
+                                  hint: pulled.failure.hint,
+                                  atNumbers: [],
+                                  numbers: [],
+                                })
+                              : pulled.success
+                          if (Option.isSome(refused)) {
+                            if (refused.value.fetchFailed === true)
+                              return {
+                                advanced: false,
+                                baseMoved: true,
+                                landedCommit: '',
+                                note: `cannot-fetch-origin: \`${tip.entry.base}\` could not be fetched before the push; nothing was landed.`,
+                                error: null,
+                              } satisfies LandOutput
+
+                            return {
+                              advanced: false,
+                              baseMoved: false,
+                              landedCommit: '',
+                              note: null,
+                              error: refusalDetail(refused.value),
+                            } satisfies LandOutput
+                          }
+                        }
                         const landInput = pushBase ? { ...bounded, push: { remote: remoteName } } : bounded
                         const called = yield* Effect.result(kernel.invoke(workspacesStackLand, landInput).pipe(asQueue(tip.thread)))
 

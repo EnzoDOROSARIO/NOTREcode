@@ -10,6 +10,7 @@
     "./bookmark-removal": "./src/bookmark-removal.ts",
     "./contracts": "./src/contracts.ts",
     "./git": "./src/git.ts",
+    "./github-pull-request": "./src/github-pull-request.ts",
     "./jj": "./src/jj.ts",
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -60,6 +61,7 @@
     "extends": [
       "./bookmark-removal",
       "./git",
+      "./github-pull-request",
       "./repository-pull-request-contracts"
     ],
     "cli": [

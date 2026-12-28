@@ -20,6 +20,7 @@ import { makeLandingStaging } from './landing-staging.ts'
 import { readRedLog } from './landing-red-log.ts'
 import { WorkStamp } from './work-stamp.ts'
 import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
+import { checkGitPullRequests, gitDirAt } from './pull-request-check.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
 /**
@@ -222,6 +223,26 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   // Every branch before the first ledger write: a refused line must not hold a place in the queue, nor leave half a batch in it.
+  const gitDir = yield* gitDirAt({ spawner, repo: input.config.repo })
+  for (const branch of input.branches) {
+    if (Option.isNone(gitDir)) {
+      yield* Console.log(`landq: The commits of ${branch} could not be read, so nothing of it lands: ${input.config.repo} has no git store this host can read.`)
+      return yield* new LedgerRefused({ hint: `Check that git answers in ${input.config.repo}, then enqueue again.` })
+    }
+    const refused = yield* checkGitPullRequests({
+      spawner,
+      gitDir: gitDir.value,
+      repo: input.config.repo,
+      base: input.config.base,
+      target: `refs/remotes/origin/${branch}`,
+      ownAuthors: input.config.ownAuthors,
+    })
+    if (Option.isSome(refused)) {
+      yield* Console.log(`landq: ${refused.value.message}`)
+      yield* Console.log(`landq: ${refused.value.hint}`)
+      return yield* new LedgerRefused({ hint: refused.value.hint })
+    }
+  }
   if (Option.isSome(input.config.queue))
     for (const branch of input.branches) {
       const notices = yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })

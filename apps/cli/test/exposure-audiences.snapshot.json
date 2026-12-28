@@ -754,6 +754,7 @@
     "integrations.move",
     "integrations.retry",
     "invites.audit",
+    "landing.closePullRequest",
     "landing.enqueue",
     "leftovers.known",
     "leftovers.lastCleanup",

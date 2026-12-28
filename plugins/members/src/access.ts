@@ -181,6 +181,7 @@ const lookedUpWrites = [
   'threads.subscribe',
   'threads.purge',
   'runs.prune',
+  'landing.closePullRequest',
   'landing.drop',
   'landing.requeue',
   'chatBridge.pause',

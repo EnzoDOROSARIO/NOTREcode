@@ -97,6 +97,7 @@ const pullJson = (number: number, head: string, base: string, state = 'OPEN') =>
   title: `Pull request ${number}`,
   url: `https://github.com/acme/widget/pull/${number}`,
   state,
+  isDraft: false,
   author: { login: 'mona' },
   isCrossRepository: false,
   headRefName: `feature-${number}`,

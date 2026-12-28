@@ -244,6 +244,7 @@ export const unasked = {
     'improve.review',
     'improve.verdict',
     'landing.claim',
+    'landing.closePullRequest',
     'landing.drop',
     'landing.pushTurn',
     'landing.renew',

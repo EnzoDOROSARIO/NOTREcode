@@ -67,6 +67,7 @@ const fixture = Effect.gen(function* () {
       consumerPid: pid,
       alive: holder => Effect.succeed(alive(holder)),
       held: (output, sha) => Effect.sync(() => LandedOutput.mayCarry(output, sha, [...holds])),
+      pullRequest: () => Effect.succeed(Option.none()),
       turn,
     })
 

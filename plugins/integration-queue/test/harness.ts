@@ -1,4 +1,5 @@
 import { layerSqlite } from '@notrecode/events-bus'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeInboxPlugin } from '@notrecode/inbox'
@@ -261,6 +262,19 @@ const copyRepository = readyFolder(
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       yield* jj(command, ['git', 'init'], root)
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const gitDir = yield* jj(command, ['git', 'root'], root)
+      for (const [key, value] of [
+        ['user.name', 'Notrecode Test'],
+        ['user.email', 'test@notrecode.local'],
+      ] as const)
+        yield* captureProcess({
+          command: 'git',
+          args: ['--git-dir', gitDir, 'config', key, value],
+          cwd: root,
+          timeout: '30 seconds',
+          maxBytes: 16 * 1024,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.orDie)
       yield* withoutMaintenance(path.join(root, '.git', 'config'))
       yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
       yield* jj(command, ['describe', '-m', 'base'], root)

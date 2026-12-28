@@ -3,7 +3,7 @@
 `plugins/pr-steward/src/gh.ts` asks the GitHub CLI for exactly these fields:
 
 ```
-state,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews
+state,isDraft,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews
 ```
 
 `closed-pr.json` is one PR's output of that call, verbatim. Pick a **closed** (or merged) PR: its `state` never changes
@@ -17,7 +17,7 @@ legacy `StatusContext` (`context`/`state`), and that carries at least one entry 
 gh auth status                       # must show a login
 gh --version                         # 2.102.0 (2026-09-30) on the machine that wrote this file
 gh pr view <closed PR number> --repo cli/cli \
-  --json state,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews \
+  --json state,isDraft,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews \
   > plugins/pr-steward/test/fixtures/gh-recorded/closed-pr.json
 ```
 

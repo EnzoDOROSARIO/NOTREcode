@@ -342,6 +342,7 @@ export const defaultOperationRights = {
   'prSteward.merge': 'approve',
   'vcs.pullRequest.merge': 'approve',
   'swarm.land': 'approve',
+  'landing.closePullRequest': 'approve',
   'landing.drop': 'approve',
   'landing.requeue': 'approve',
   'vcs.push': 'approve',

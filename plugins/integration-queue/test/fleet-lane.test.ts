@@ -129,6 +129,7 @@ const fixture = Effect.gen(function* () {
         pushWaitSeconds: 1,
         fetchBackoffSeconds: 0,
         held: heldIn(ledger),
+        pullRequest: () => Effect.succeed(Option.none()),
       })
 
       return yield* makeLandingLane({

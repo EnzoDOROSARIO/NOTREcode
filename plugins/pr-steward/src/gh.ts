@@ -22,6 +22,7 @@ const Feedback = Schema.Struct({
 /** The fields of `gh pr view --json …` the steward reads; anything else gh prints is ignored. */
 export const PrView = Schema.Struct({
   state: Schema.String,
+  isDraft: Schema.Boolean,
   title: Schema.optionalKey(Schema.String),
   url: Schema.optionalKey(Schema.String),
   reviewDecision: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -35,7 +36,7 @@ export type PrView = typeof PrView.Type
 
 const decodeView = Schema.decodeUnknownEffect(Schema.fromJsonString(PrView))
 
-const viewFields = 'state,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews'
+const viewFields = 'state,isDraft,title,url,reviewDecision,mergeStateStatus,headRefOid,statusCheckRollup,comments,reviews'
 
 /** The shared `gh` runner, bound once per plugin (`@notrecode/host/github-cli`). */
 export type GithubGh = Effect.Success<ReturnType<typeof makeGithubGh>>

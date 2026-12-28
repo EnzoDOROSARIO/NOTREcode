@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -18,29 +19,30 @@ const alice = human('alice', { correlationId: 'test' })
 const revisionId = '0123456789ab'
 const bookmark = 'l-r121-new'
 
-/** Every thread has a workspace on `/repo` at `main`: enough for an enqueue, nothing lands while the queue is paused. */
-const workspaces = definePlugin({
-  id: 'workspaces-fixture',
-  version: '1.0.0',
-  operations: [workspacesGet],
-  setup: Effect.succeed([
-    contribute(workspacesGet).impl({
-      name: 'fixture',
-      strength: 'default',
-      run: input =>
-        Effect.succeed({
-          thread: input.thread,
-          project: '/repo',
-          name: `thread-${input.thread}`,
-          path: `/repo/.ws/${input.thread}`,
-          base: 'main',
-          vcs: 'jj' as const,
-          createdAt: 0,
-          repos: [],
-        }),
-    }),
-  ]),
-})
+/** Every thread has a workspace at `repo` on `main`: enough for an enqueue, nothing lands while the queue is paused. */
+const workspacesAt = (repo: string) =>
+  definePlugin({
+    id: 'workspaces-fixture',
+    version: '1.0.0',
+    operations: [workspacesGet],
+    setup: Effect.succeed([
+      contribute(workspacesGet).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: input =>
+          Effect.succeed({
+            thread: input.thread,
+            project: repo,
+            name: `thread-${input.thread}`,
+            path: repo,
+            base: 'main',
+            vcs: 'git' as const,
+            createdAt: 0,
+            repos: [],
+          }),
+      }),
+    ]),
+  })
 
 const validInputs: ReadonlyArray<unknown> = [
   { thread: 't-1' },
@@ -103,8 +105,19 @@ describe('landing.enqueue sources', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-enqueue-source-' })
+        const repo = path.join(directory, 'workspace')
+        yield* fs.makeDirectory(repo, { recursive: true })
+        const env = { GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'ada@example.com', GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'ada@example.com' }
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const git = (args: ReadonlyArray<string>) =>
+          captureProcess({ command: 'git', args, cwd: repo, env, timeout: '30 seconds', maxBytes: 16 * 1024 }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.orDie,
+          )
+        yield* git(['init', '-q', '-b', 'main'])
+        yield* git(['-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'base'])
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernel([runsPlugin(), workspaces, integrationQueuePlugin({ paused: true })])
+          const kernel = yield* makeKernel([runsPlugin(), workspacesAt(repo), integrationQueuePlugin({ paused: true })])
           const bySource = yield* kernel.invoke(landingEnqueue, { source: 'thread', thread: 't-source' }).pipe(withInvocation(alice))
           assert.strictEqual(bySource.integration?.thread, 't-source')
           assert.strictEqual(bySource.integration?.status, 'queued')

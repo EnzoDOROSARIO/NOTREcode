@@ -58,8 +58,12 @@ const makeProject = Effect.fn('fleet test project')(function* (input: {
   yield* sh('git', ['init', '-q', '--bare', '--template=', origin], input.directory)
   yield* withoutMaintenance(path.join(origin, 'config'))
   yield* sh('jj', ['git', 'init', repo], input.directory)
+  const gitDir = yield* sh('jj', ['git', 'root'], repo)
+  yield* sh('git', ['--git-dir', gitDir, 'config', 'user.name', 'Fleet Test'], input.directory)
+  yield* sh('git', ['--git-dir', gitDir, 'config', 'user.email', 'fleet@example.invalid'], input.directory)
   yield* fs.writeFileString(path.join(repo, 'base.txt'), 'base\n')
   yield* sh('jj', ['commit', '-m', 'base'], repo)
+  yield* sh('jj', ['bookmark', 'create', 'main', '-r', '@-'], repo)
   yield* sh('jj', ['git', 'remote', 'add', 'origin', origin], repo)
   for (const thread of input.threads) {
     const workspace = path.join(input.directory, `${input.name}-${thread}`)

@@ -279,6 +279,47 @@
       }
     },
     {
+      "id": "pull-request-landing",
+      "title": "A pull request lands only once it is ready and unchanged",
+      "summary": "A revision made from a pull request carries `Pull-Request: #<number> at <head>` (or `not taken: <why>`). Every enqueue path and each push asks `gh pr view` (three tries, 5 s apart, 20 s at most each) and refuses a draft, a closed unmerged pull request, a moved head, no answer, an unmarked mention, an unreadable mark or two heads for one number; a commit by another author is refused unless its text carries the mark or a marked head reaches it. `landing.closePullRequest` previews or closes only once every commit of `refs/pull/<n>/head` is on the base, the same patch, a clean merge-tree, marked in landedAs or named in leftOut with a reason.",
+      "surfaces": ["agent", "server", "cli"],
+      "operations": ["landing.enqueue", "integrations.enqueue", "landing.closePullRequest"],
+      "settings": ["integration-queue.ownAuthors"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/pull-request-mark.test.ts",
+          "test": "decides own commits by e-mail, letter case ignored, never by name, and refuses with no address to compare"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/pull-request-enqueue.test.ts",
+          "test": "refuses the no-answer cases: gh missing, non-zero exit and unreadable JSON"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/pull-request-push.test.ts",
+          "test": "does not push a line ready at enqueue that turned draft before its push"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/landing-close.test.ts",
+          "test": "previews a same-patch pull request, runs no gh pr close and changes nothing"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/integration-queue/artifacts/integration-queue-pull-request-landing.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/integration-queue/artifacts/integration-queue-pull-request-landing.txt"]
+        }
+      }
+    },
+    {
       "id": "default-on",
       "title": "On by default, and cheap while nothing lands",
       "summary": "A fresh installation loads the queue, because every Land arrives through landing.enqueue and this plugin implements it; `notre plugins disable integration-queue` turns it off and every surface still boots, with landing.enqueue answering that it has no implementation. Its own defaults need nothing configured: a plain jj project with no declared checks and no fleet lands locally and pushes nothing, and a queue with no entry and no fleet does no recurring work and starts no child process.",
