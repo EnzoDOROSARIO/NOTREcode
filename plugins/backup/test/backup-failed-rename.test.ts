@@ -25,7 +25,7 @@ const fixture = Effect.gen(function* () {
 
 describe('installation backup staging', () => {
   it.live(
-    'a refused rename fails typed, keeps the destination and leaves no staged copy beside it',
+    'a name taken by a directory fails typed, keeps the destination and leaves no staged copy beside it',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -42,7 +42,10 @@ describe('installation backup staging', () => {
         }).pipe(Effect.flip)
 
         if (!Schema.is(BackupFailed)(failure)) assert.fail(`expected a typed BackupFailed, got ${String(failure)}`)
-        assert.include(failure.message, 'could not write the archive')
+        // Since the name check runs first (`--out` that exists is refused before anything is written), a directory at the
+        // archive path is refused up front with "exists already", not by the rename. The rename path is no longer reachable
+        // this way; the refusal keeps what is there (`backup-existing-out.test.ts`).
+        assert.include(failure.message, `${archive} exists already`)
         assert.deepStrictEqual(yield* fs.readFileString(path.join(archive, 'kept.txt')), 'the destination is untouched')
         assert.deepStrictEqual(
           [...(yield* fs.readDirectory(destination))].sort(),

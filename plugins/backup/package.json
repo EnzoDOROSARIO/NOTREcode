@@ -10,6 +10,7 @@
     "./contracts": "./src/backup-contracts.ts",
     "./backup-main": "./src/backup-main.ts",
     "./check-archive-main": "./src/check-archive-main.ts",
+    "./database-copy-main": "./src/database-copy-main.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/backup": "./src/ui/backup.ts"
   },
@@ -33,7 +34,8 @@
     "id": "backup",
     "entries": {
       "backup": "./backup-main",
-      "check-archive": "./check-archive-main"
+      "check-archive": "./check-archive-main",
+      "database-copy": "./database-copy-main"
     },
     "cliGroups": [
       {

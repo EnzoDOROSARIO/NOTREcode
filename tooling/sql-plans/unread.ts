@@ -110,6 +110,11 @@ export const unread: ReadonlyArray<Unread> = [
   { file: 'plugins/usage/src/usage-import-dsh.ts', why: dsh },
   { file: 'packages/outside-sync/src/store.ts', why: 'Each connected service brings its own table names. Nobody checks these statements here.' },
   { file: 'packages/runtime/src/sharing.ts', why: sharing },
+  {
+    file: 'plugins/backup/src/copy-verify.ts',
+    begins: 'SELECT count(*) AS rows FROM main',
+    why: 'The table names come from the copy it opens. It counts every row there to prove the copy whole, in a process of its own, never on the live database.',
+  },
   { file: 'packages/storage/src/index.ts', begins: 'SELECT max(rowid) AS end FROM ?', why: 'The last row of a table comes off the end of its key.' },
   { file: 'plugins/ai-accounts/src/account-id-sweep.ts', begins: 'UPDATE "?" SET', why: 'It renames an account everywhere, once per renamed account.' },
   { file: 'plugins/members/src/requests.ts', begins: 'SELECT id, org, participant, NULL AS installation', why: moved },

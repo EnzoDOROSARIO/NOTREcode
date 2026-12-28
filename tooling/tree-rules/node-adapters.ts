@@ -336,11 +336,12 @@ export const processReaders: ReadonlyArray<string> = [
   'plugins/processes/src/supervisor/daemon.ts',
   // The agent runtimes' keeper runs itself the same way when started as `node keeper-main.ts` from a checkout.
   'plugins/agent-runtimes/src/keeper/keeper-main.ts',
-  // The backup plugin's two child entry points (gate backup, full archive check) are that same shape: each runs itself when
+  // The backup plugin's child entry points (gate backup, full archive check, database copy) are that same shape: each runs itself when
   // started as `node backup-main.ts` / `check-archive-main.ts`, names its pid and working copies from `process`, and a
   // bundle re-enters them as `notre __backup` / `notre __check-archive`.
   'plugins/backup/src/backup-main.ts',
   'plugins/backup/src/check-archive-main.ts',
+  'plugins/backup/src/database-copy-main.ts',
   // The search child of `fs.grep`, the same shape: it runs itself as `node grep-main.ts`, a bundle as `notre __grep`.
   'plugins/tools-core/src/grep-main.ts',
   // The disk scan's child, the same shape: `node walk-main.ts`, a bundle as `notre __disk-walk`.

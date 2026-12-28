@@ -143,6 +143,24 @@ const node = (options: StorageOpenOptions) =>
   )
 
 /**
+ * A file on Node with no pragma of ours and no change of its journal mode, so opening it writes nothing by itself: for a
+ * copy, an archive's database, a lock file, or a read held on a live one. `filename` may be a `file:` name with options.
+ */
+const plain = (options: { readonly filename: string; readonly readonly: boolean; readonly busyTimeout?: Duration.Input }) =>
+  Layer.unwrap(
+    Effect.promise(() => import('@effect/sql-sqlite-node')).pipe(
+      Effect.map(module =>
+        module.SqliteClient.layer({
+          filename: options.filename,
+          readonly: options.readonly,
+          disableWAL: true,
+          busyTimeout: options.busyTimeout ?? '5 seconds',
+        }),
+      ),
+    ),
+  )
+
+/**
  * The SQLite driver this process opens, imported on demand so neither platform loads the other's: `bun:sqlite` under Bun,
  * `node:sqlite` under Node. Bun's `node:sqlite` is built with `SQLITE_OMIT_LOAD_EXTENSION` and refuses the `allowExtension`
  * option the Node driver always passes, so a Bun process that opened through the Node driver died with `Failed to open
@@ -161,6 +179,7 @@ export class SqlitePlatform {
   static readonly open = platformSqlite
   static readonly bun = bun
   static readonly node = node
+  static readonly plain = plain
 }
 
 /**

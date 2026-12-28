@@ -34,6 +34,7 @@ export const backupBuiltin = {
             sqlite: paths.sqlite,
             // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
             expose: active.builtin.includes('mcp'),
+            daily: settings.daily !== false,
             gate: backupOptionsOf(settings),
           }).setup
         }),

@@ -6,10 +6,14 @@ import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type B
 import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
 import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { freeDiskBytes } from '@notrecode/storage/free-disk'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type ChildCommand, Child } from './child-command.ts'
 import { defaultLevel } from './compression.ts'
+import { identityOf } from './copy-folder.ts'
+import { aloneName } from './copy-verify.ts'
+import { type ChildStarter, databaseCopy } from './database-copy.ts'
 import { defaultRetry, Gate, type GateAttempt, type GateRetry, type GateState, recordName } from './gate-backup.ts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -28,7 +32,9 @@ const excluded = [
   'lkg, cache, backups, processes, logs: rebuilt or machine-local',
 ]
 
-const failed = (message: string, hint: string) => new BackupFailed({ message, hint })
+const failed = (message: string, hint: string, reason?: string) => new BackupFailed({ message, hint, ...(reason === undefined ? {} : { reason }) })
+
+const gigabyte = 1024 ** 3
 
 const timestamp = (millis: number) =>
   new Date(millis)
@@ -78,10 +84,18 @@ const readError = (what: string) => (reason: ArchiveInvalid | PlatformError.Plat
     : failed(`could not ${what}: ${reason.message}`, 'Check the permissions and free space of the target directory, then retry.')
 
 /**
- * What `<archive>.verified.json` holds: the sha256 of the archive as it was written or last checked in full, and the
- * size and mtime it had then. A gate trusts an archive whose stat still matches instead of rereading gigabytes.
+ * What a check of an archive answers: when it was made, its sha256, and SQLite's own check of the database inside.
+ * Without `check` nobody ever opened that database, and the archive never counts as a verified backup.
  */
-const ArchiveRecord = Schema.Struct({ sha256: Schema.String, bytes: Schema.Number, mtime: Schema.Number, createdAt: Schema.Number })
+const Checked = Schema.Struct({ createdAt: Schema.Number, sha256: Schema.String, check: Schema.optionalKey(Schema.Literals(['quick', 'full'])) })
+type Checked = typeof Checked.Type
+const decodeChecked = Schema.decodeUnknownEffect(Schema.fromJsonString(Checked))
+
+/**
+ * What `<archive>.verified.json` holds: that answer, and the size and mtime the archive had then. A gate trusts an
+ * archive whose stat still matches instead of rereading gigabytes.
+ */
+const ArchiveRecord = Schema.Struct({ ...Checked.fields, bytes: Schema.Number, mtime: Schema.Number })
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(ArchiveRecord))
 const recordOf = (archive: string) => `${archive}.verified.json`
 
@@ -92,23 +106,23 @@ const statOf = Effect.fn('archive stat')(function* (archive: string) {
   return { bytes: Number(info.size), mtime: Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() }) }
 })
 
-const record = Effect.fn('archive record')(function* (options: { readonly archive: string; readonly sha256: string; readonly createdAt: number }) {
+const record = Effect.fn('archive record')(function* (options: { readonly archive: string; readonly checked: Checked }) {
   const fs = yield* FileSystem.FileSystem
   const stat = yield* statOf(options.archive)
-  const value: typeof ArchiveRecord.Type = { sha256: options.sha256, bytes: stat.bytes, mtime: stat.mtime, createdAt: options.createdAt }
-  yield* fs.writeFileString(recordOf(options.archive), `${JSON.stringify(value)}\n`)
+  const value: typeof ArchiveRecord.Type = { ...options.checked, bytes: stat.bytes, mtime: stat.mtime }
+  yield* fs.writeFileString(recordOf(options.archive), `${JSON.stringify(value)}\n`, { mode: 0o600 })
 })
 
-/** The recorded creation time, when the archive's size and mtime still match its record. */
+/** The recorded check, when the archive's size and mtime still match its record. */
 const trusted = Effect.fn('archive trusted')(function* (archive: string) {
   const fs = yield* FileSystem.FileSystem
   const recorded = yield* fs.readFileString(recordOf(archive)).pipe(Effect.flatMap(decodeRecord), Effect.option)
-  if (Option.isNone(recorded)) return Option.none<number>()
+  if (Option.isNone(recorded)) return Option.none<Checked>()
   const stat = yield* statOf(archive).pipe(Effect.option)
 
   return Option.isSome(stat) && stat.value.bytes === recorded.value.bytes && stat.value.mtime === recorded.value.mtime
-    ? Option.some(recorded.value.createdAt)
-    : Option.none<number>()
+    ? Option.some<Checked>(recorded.value)
+    : Option.none<Checked>()
 })
 
 /**
@@ -124,15 +138,168 @@ const ownedDirectory = Effect.fn('owned working directory')(function* (input: {
   const fs = yield* FileSystem.FileSystem
   if (input.given === undefined) return yield* fs.makeTempDirectoryScoped({ directory: input.directory, prefix: input.prefix })
   const owned = input.given
-  yield* fs.makeDirectory(owned, { recursive: true })
+  yield* fs.makeDirectory(owned, { recursive: true, mode: 0o700 })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(owned, { recursive: true, force: true })))
 
   return owned
 })
 
+/** A clock may be a little ahead of the one a time came from. Anything later than this was written by a clock that was wrong. */
+const clockSlackMillis = 5 * 60_000
+
+/** Free bytes on the file system holding `directory`, or its nearest existing parent. */
+const freeBytes = (directory: string) =>
+  Effect.mapError(freeDiskBytes(directory), error =>
+    failed(`could not read the free space of ${directory}: ${String(error.cause)}`, 'Check that the backups directory is readable, then retry.'),
+  )
+
+/** Fails once less than `minFreeBytes` is free, and never ends otherwise. One reading that fails is read again first. */
+const spaceRunsOut = (directory: string, minFreeBytes: number) =>
+  freeBytes(directory).pipe(
+    Effect.retry({ times: 1 }),
+    Effect.flatMap(free =>
+      free < minFreeBytes
+        ? Effect.fail(
+            failed(
+              `only ${free} bytes are left on the disk while the archive is written; ${minFreeBytes} always stay free`,
+              'Free disk space, then retry. The unfinished archive was removed.',
+              'low-space',
+            ),
+          )
+        : Effect.sleep('2 seconds'),
+    ),
+    Effect.forever,
+  )
+
 /**
- * Writes the archive. `VACUUM INTO` runs on the runtime's own connection, so the snapshot is consistent even while
- * runs write, and the live file is never copied byte by byte. Every file is read twice — once to hash it for the
+ * Reads the whole archive once and writes nothing: every file against the manifest, and the archive's own sha256. The
+ * database inside is not opened again: the manifest's sha256 of it was taken right before SQLite checked that file, so
+ * the same sha256 here means that the bytes in the archive are the ones that passed (`snapshotOf`).
+ */
+const check = Effect.fn('installation check')(function* (options: { readonly archive: string }) {
+  const found = yield* BackupArchive.read(options.archive).pipe(
+    Effect.mapError(error => (error._tag === 'ArchiveInvalid' ? error : failed(`could not read ${options.archive}: ${error.message}`, 'Retry.'))),
+  )
+  const invalid = (message: string) =>
+    new ArchiveInvalid({ message: `${options.archive}: ${message}`, hint: 'Take a new backup with `notre backup create`, or restore from another copy.' })
+  if (found.manifest === undefined) return yield* invalid('it has no manifest.json')
+  const manifest = yield* decodeManifest(new TextDecoder().decode(found.manifest)).pipe(
+    Effect.mapError(error => invalid(`the manifest is not readable: ${error.message}`)),
+  )
+  const expected = [{ path: 'database.sqlite', sha256: manifest.database.sha256 }, ...manifest.files]
+  const wrong = expected.filter(file => found.digests.get(file.path) !== file.sha256).map(file => file.path)
+  if (wrong.length > 0)
+    return yield* invalid(`checksums do not match for ${wrong.length} entr${wrong.length === 1 ? 'y' : 'ies'}: ${wrong.slice(0, 5).join(', ')}`)
+
+  return {
+    createdAt: manifest.createdAt,
+    sha256: found.sha256,
+    ...(manifest.database.checked === undefined ? {} : { check: manifest.database.checked }),
+  } satisfies Checked
+})
+
+/** `check` in a child under `nice -n 19`, so a full reread never competes with the server for CPU. */
+const nicedCheck = Effect.fn('installation niced check')(function* (options: { readonly archive: string; readonly starter: ChildStarter }) {
+  const { starter } = options
+  const child = yield* Child.of({ entry: Child.check, execPath: starter.execPath, script: starter.script })
+  if (child === undefined)
+    return yield* failed(
+      `this build cannot check ${options.archive} in a child: it ships neither check-archive-main.ts beside its modules nor a bundle to re-enter`,
+      'Reinstall NOTREcode, then retry.',
+    )
+  const run = yield* captureProcess({
+    command: 'nice',
+    args: ['-n', '19', child.execPath, '--no-warnings', ...child.args, options.archive],
+    timeout: '2 hours',
+    maxBytes: 16_384,
+  }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, starter.service),
+    Effect.mapError(error => failed(`could not start the check of ${options.archive}: ${error.message}`, 'Check that `nice` is on PATH, then retry.')),
+  )
+  if (run.exitCode !== 0)
+    return yield* new ArchiveInvalid({
+      message: `${options.archive} failed its full check: ${run.stderr.trim().split('\n').at(-1) ?? `exit ${String(run.exitCode)}`}`,
+      hint: 'A new backup is taken in its place; restore from another copy if this one was the only one.',
+    })
+
+  return yield* decodeChecked(run.stdout.trim()).pipe(
+    Effect.mapError(error => failed(`the check of ${options.archive} answered unreadably: ${error.message}`, 'Retry.')),
+  )
+})
+
+/** Room the archive may take beside the copy, as a share of the database: it measured under a quarter at the default level. */
+const archiveShare = 0.25
+
+/** Whether the copy comes from a child: Bun's SQLite client cannot leave a file's journal alone, so it keeps `VACUUM INTO`. */
+const copies = (starter: ChildStarter | undefined): starter is ChildStarter => starter !== undefined && !('Bun' in globalThis)
+
+/** Asks a file nobody writes to, on a connection of its own that writes nothing beside it. */
+const onFile = <A, E>(file: string, ask: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+  Effect.flatMap(SqlClient.SqlClient, ask).pipe(
+    Effect.provide(
+      'Bun' in globalThis ? SqlitePlatform.open({ filename: file, readonly: true }) : SqlitePlatform.plain({ filename: aloneName(file), readonly: true }),
+    ),
+  )
+
+/**
+ * The database as of one moment, in a file nobody else uses, after SQLite's own check of that file, with the sha256 it
+ * had right before that check. The manifest takes this sha256, so a file changed afterwards fails the archive's check.
+ *
+ * With a starter, `databaseCopy` makes it: the live database is held for one short read and never written. Without one
+ * (a bare kernel, a worker, Bun), `VACUUM INTO` on the connection in the context writes it, which holds a read for as
+ * long as it takes and needs the database's size free.
+ */
+const snapshotOf = Effect.fn('installation snapshot')(function* (options: {
+  readonly home: string
+  readonly sqlite: string
+  readonly scratch: string
+  readonly name: string
+  readonly starter: ChildStarter | undefined
+  readonly minFreeBytes: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const hint = 'Check the permissions and free space of the target directory, then retry.'
+  if (copies(options.starter)) {
+    const databaseBytes = yield* databaseSize(options.sqlite).pipe(
+      Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')),
+    )
+
+    return yield* databaseCopy({
+      home: options.home,
+      sqlite: options.sqlite,
+      databaseBytes,
+      name: options.name,
+      starter: options.starter,
+      minFreeBytes: options.minFreeBytes,
+      reserveBytes: Math.ceil(archiveShare * databaseBytes),
+    })
+  }
+  const sql = yield* SqlClient.SqlClient
+  const file = path.join(options.scratch, 'database.sqlite')
+  yield* sql
+    .unsafe(`VACUUM INTO '${file.replaceAll("'", "''")}'`)
+    .pipe(Effect.mapError(error => failed(`the database snapshot failed: ${error.message}`, hint)))
+  const sha256 = yield* BackupArchive.hash(fs.stream(file, { chunkSize: BackupArchive.chunkSize })).pipe(
+    Effect.mapError(error => failed(`the database snapshot could not be read: ${error.message}`, hint)),
+  )
+  const said = yield* onFile(file, own => own.unsafe<Record<string, string>>('PRAGMA quick_check')).pipe(
+    Effect.mapError(error => failed(`the database snapshot could not be checked: ${error.message}`, hint)),
+  )
+  const answer = said.map(row => String(Object.values(row)[0])).join('; ')
+  if (answer !== 'ok')
+    return yield* failed(
+      `SQLite's check of the snapshot says: ${answer.slice(0, 400)}`,
+      'Keep the backups you have and check the live database.',
+      'check-failed',
+    )
+
+  return { file, sha256, check: 'quick' as const, lowSpaceSeen: false }
+})
+
+/**
+ * Writes the archive from a checked copy of the database (`snapshotOf`), reads it back in full, and only then gives it
+ * its name: a file called `notrecode-….tar.gz` is a finished one. Every file is read twice — once to hash it for the
  * manifest, once to write it — and never held: the archive is a stream, so a home of hundreds of MB costs one chunk.
  */
 const backup = Effect.fn('installation backup')(function* (options: {
@@ -150,23 +317,52 @@ const backup = Effect.fn('installation backup')(function* (options: {
   readonly paths?: { readonly scratch: string; readonly stage: string } | undefined
   /** Reads the snapshot before it is archived. Only a backup in a process of its own passes one: the read holds the process. */
   readonly measure?: ((snapshot: string) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>) | undefined
+  /** Starts the child that copies the live database (`snapshotOf`). */
+  readonly starter?: ChildStarter | undefined
+  /** Free bytes the backup leaves on the disk; it stops before it takes them. */
+  readonly minFreeBytes?: number | undefined
+  /** Reads the archive back in a niced child, for a caller that is the server. Needs `starter`. */
+  readonly checkInChild?: boolean | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const sql = yield* SqlClient.SqlClient
   const createdAt = yield* Clock.currentTimeMillis
+  const minFreeBytes = options.minFreeBytes ?? 0
   const io = (what: string) => (error: { readonly message: string }) =>
     failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target directory, then retry.')
   const hashOf = (file: string) => BackupArchive.hash(fs.stream(file, { chunkSize: BackupArchive.chunkSize }))
   const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `notrecode-${timestamp(createdAt)}.tar.gz`))
   const destination = path.dirname(archive)
-  yield* fs.makeDirectory(destination, { recursive: true }).pipe(Effect.mapError(io('could not create the backup directory')))
+  // A backup never takes the place of a file that is there: that file may be the last good backup.
+  const nameIsFree = Effect.gen(function* () {
+    if (yield* fs.exists(archive).pipe(Effect.mapError(io('could not look at the archive name'))))
+      return yield* failed(`${archive} exists already; nothing was changed`, 'Pass a file name that does not exist yet.')
+  })
+  yield* nameIsFree
+  yield* fs.makeDirectory(destination, { recursive: true, mode: 0o700 }).pipe(Effect.mapError(io('could not create the backup directory')))
+  // Older archives in the gate's folder are removed by age. One a person asked for must not lie among them.
+  const idOf = (folder: string) => Effect.option(identityOf(folder))
+  const [here, gate] = yield* Effect.all([idOf(destination), idOf(path.join(options.home, 'backups', 'gate'))])
+  if (options.paths === undefined && Option.isSome(gate) && Option.getOrNull(here) === gate.value)
+    return yield* failed(
+      `${destination} is where NOTREcode keeps its own daily backups and removes the older ones; nothing was written`,
+      'Pass a file in another folder, or leave the file name out.',
+    )
   const scratch = yield* ownedDirectory({ directory: destination, prefix: 'notrecode-backup-', given: options.paths?.scratch }).pipe(
     Effect.mapError(io('could not create a scratch directory')),
   )
-  const snapshot = path.join(scratch, 'database.sqlite')
-  yield* sql.unsafe(`VACUUM INTO '${snapshot.replaceAll("'", "''")}'`).pipe(Effect.mapError(io('the database snapshot failed')))
-  const migrationRows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`.pipe(Effect.orElseSucceed(() => []))
+  const copy = yield* snapshotOf({
+    home: options.home,
+    sqlite: options.sqlite,
+    scratch,
+    name: `${timestamp(createdAt)}-${WallClock.randomId().slice(0, 8)}`,
+    starter: options.starter,
+    minFreeBytes,
+  })
+  if (copy.lowSpaceSeen) yield* Effect.logWarning('backup: free space fell under the limit while the copy was checked; the check went on and passed')
+  const snapshot = copy.file
+  // From the copy, not the live database: the two may already differ by a migration.
+  const migrationRows = yield* onFile(snapshot, sql => sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`).pipe(Effect.orElseSucceed(() => []))
   const migrations = yield* decodeMigrations(migrationRows).pipe(Effect.orElseSucceed(() => []))
   const databaseBytes = Number((yield* fs.stat(snapshot).pipe(Effect.mapError(io('could not read the snapshot')))).size)
 
@@ -204,7 +400,12 @@ const backup = Effect.fn('installation backup')(function* (options: {
     version: 1,
     createdAt,
     source: { home: options.home, dataDir: options.dataDir, sqlite: options.sqlite },
-    database: { bytes: databaseBytes, sha256: yield* hashOf(snapshot).pipe(Effect.mapError(io('could not read the snapshot'))), migrations },
+    database: {
+      bytes: databaseBytes,
+      sha256: copy.sha256,
+      migrations,
+      checked: copy.check,
+    },
     files,
     artifacts: options.input.artifacts === true,
     skipped,
@@ -220,14 +421,28 @@ const backup = Effect.fn('installation backup')(function* (options: {
     Effect.mapError(io('could not create a staging directory')),
   )
   const staged = path.join(stage, path.basename(archive))
-  const written = yield* BackupArchive.write({
+  const writing = BackupArchive.write({
     target: staged,
     mtime: Math.floor(createdAt / 1000),
     level: options.level ?? defaultLevel,
     entries: [{ path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) }, ...sources],
   }).pipe(Effect.mapError(readError('write the archive')))
+  const written = yield* minFreeBytes > 0 ? Effect.raceFirst(writing, spaceRunsOut(destination, minFreeBytes)) : writing
+  // Read back before it gets its name, and before anything older may go.
+  const checked = yield* options.checkInChild === true && options.starter !== undefined
+    ? nicedCheck({ archive: staged, starter: options.starter })
+    : check({ archive: staged })
+  if (checked.sha256 !== written.sha256)
+    return yield* new ArchiveInvalid({
+      message: `the archive reads back differently from what was written to ${staged}`,
+      hint: 'Check the disk, then retry. The archive was removed; the backups you have are untouched.',
+    })
+  // Asked again: the copy and the archive take minutes.
+  yield* nameIsFree
   yield* fs.rename(staged, archive).pipe(Effect.mapError(io('could not write the archive')))
-  yield* record({ archive, sha256: written.sha256, createdAt }).pipe(Effect.mapError(io('could not record the archive checksum')))
+  // The new name itself, on the disk too. Not every file system can do this for a folder, and the archive's bytes are safe.
+  yield* Effect.ignore(Effect.scoped(Effect.flatMap(fs.open(destination, { flag: 'r' }), folder => folder.sync)))
+  yield* record({ archive, checked }).pipe(Effect.mapError(io('could not record the archive checksum')))
   yield* Effect.annotateCurrentSpan({ files: files.length, bytes: written.bytes })
 
   return {
@@ -435,57 +650,7 @@ const restore = Effect.fn('installation restore')(function* (options: {
   } satisfies RestorePlan
 }, Effect.scoped)
 
-const archiveName = /^notrecode-\d{8}T\d{6}Z\.tar\.gz$/u
-/** Gate backups kept once a new one verifies: the new one and the one before it. */
-const gateKept = 2
-
-/** Free bytes on the file system holding `directory`, or its nearest existing parent. */
-const freeBytes = (directory: string) =>
-  Effect.mapError(freeDiskBytes(directory), error =>
-    failed(`could not read the free space of ${directory}: ${String(error.cause)}`, 'Check that the backups directory is readable, then retry.'),
-  )
-
-/** Every entry checked against the manifest, and the archive's own sha256: the full check behind a missing or stale record. */
-const check = Effect.fn('installation check')(function* (options: { readonly archive: string; readonly home: string; readonly sqlite: string }) {
-  const fs = yield* FileSystem.FileSystem
-  const checked = yield* preview({ archive: options.archive, home: options.home, current: { home: options.home, sqlite: options.sqlite } })
-  const sha256 = yield* BackupArchive.hash(fs.stream(options.archive, { chunkSize: BackupArchive.chunkSize })).pipe(
-    Effect.mapError(error => failed(`could not read ${options.archive}: ${error.message}`, 'Retry.')),
-  )
-
-  return { createdAt: checked.createdAt, sha256 }
-})
-
-const Checked = Schema.Struct({ createdAt: Schema.Number, sha256: Schema.String })
-const decodeChecked = Schema.decodeUnknownEffect(Schema.fromJsonString(Checked))
-
-/** `check` in a child under `nice -n 19`, so a full reread never competes with the server for CPU. */
-const nicedCheck = Effect.fn('installation niced check')(function* (options: {
-  readonly archive: string
-  readonly home: string
-  readonly sqlite: string
-  readonly child: ChildCommand
-}) {
-  const run = yield* captureProcess({
-    command: 'nice',
-    args: ['-n', '19', options.child.execPath, '--no-warnings', ...options.child.args, options.archive, options.home, options.sqlite],
-    timeout: '2 hours',
-    maxBytes: 16_384,
-  }).pipe(Effect.mapError(error => failed(`could not start the check of ${options.archive}: ${error.message}`, 'Check that `nice` is on PATH, then retry.')))
-  if (run.exitCode !== 0)
-    return yield* new ArchiveInvalid({
-      message: `${options.archive} failed its full check: ${run.stderr.trim().split('\n').at(-1) ?? `exit ${String(run.exitCode)}`}`,
-      hint: 'A new backup is taken in its place; restore from another copy if this one was the only one.',
-    })
-
-  return yield* decodeChecked(run.stdout.trim()).pipe(
-    Effect.mapError(error => failed(`the check of ${options.archive} answered unreadably: ${error.message}`, 'Retry.')),
-  )
-})
-
-/** A gate backup needs room for the snapshot, the staged archive and the backups kept beside it. */
-const roomFactor = 3
-
+const archiveName = /^notrecode-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.tar\.gz$/u
 /** How often a join looks at the record, and how long it waits before answering with its own next step. */
 export const gateWait = { every: '5 seconds', waitFor: '2 hours' } as const
 
@@ -538,6 +703,10 @@ export interface GatePacing {
   readonly every: Duration.Input
   readonly waitFor: Duration.Input
   readonly level: number
+  /** Verified gate backups that stay once a new one passed its check, the new one included. */
+  readonly keep: number
+  /** Free bytes a backup never takes. */
+  readonly minFreeBytes: number
 }
 
 /** What a caller may override; every field it leaves unset keeps `gateDefaults`. */
@@ -546,17 +715,66 @@ export interface GateOptions {
   readonly every?: Duration.Input | undefined
   readonly waitFor?: Duration.Input | undefined
   readonly level?: number | undefined
+  readonly keep?: number | undefined
+  readonly minFreeBytes?: number | undefined
 }
 
-/** Panic-free defaults: ten minutes after a cut and doubling, a join that looks every 5 s for two hours, level 3. */
-export const gateDefaults: GatePacing = { retry: defaultRetry, every: gateWait.every, waitFor: gateWait.waitFor, level: defaultLevel }
+/** Ten minutes after a cut and doubling, a join that looks every 5 s for two hours, level 3, two backups, 3 GB left free. */
+export const gateDefaults: GatePacing = {
+  retry: defaultRetry,
+  every: gateWait.every,
+  waitFor: gateWait.waitFor,
+  level: defaultLevel,
+  keep: 2,
+  minFreeBytes: 3 * gigabyte,
+}
+
+/** The archives in `folder`, with the time their name says. */
+const archivesIn = Effect.fnUntraced(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = yield* fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => []))
+
+  return names.flatMap(name => {
+    const [, year, month, date, hour, minute, second] = archiveName.exec(name) ?? []
+    return year === undefined ? [] : [{ file: path.join(folder, name), at: Date.parse(`${year}-${month}-${date}T${hour}:${minute}:${second}Z`) }]
+  })
+})
 
 /**
- * The newest `notrecode-*.tar.gz` in `<home>/backups` or the gate's own `<home>/backups/gate`, when it verifies and was
- * created within `maxAgeMillis`; else a gate backup into `backups/gate`, after which only the newest `gateKept` gate
- * backups stay. A backup a person took is never removed. An archive whose size and mtime match its record is trusted:
- * checking a 1.7 GB archive costs minutes, and the daily passes ask once each. The rest get `check`, in a niced
- * child when the plugin can spawn one.
+ * The archives in `folder` whose record still matches and names SQLite's check, newest first. Reads no archive. One dated
+ * in the future was made while the clock was wrong: it is a good backup of an unknown day, so it comes last.
+ */
+const verifiedIn = Effect.fnUntraced(function* (folder: string) {
+  const latest = (yield* Clock.currentTimeMillis) + clockSlackMillis
+  const found = yield* Effect.forEach(yield* archivesIn(folder), each =>
+    Effect.map(trusted(each.file), known =>
+      Option.isSome(known) && known.value.check !== undefined
+        ? [{ file: each.file, createdAt: known.value.createdAt, dated: known.value.createdAt <= latest }]
+        : [],
+    ),
+  )
+
+  return found.flat().toSorted((a, b) => Number(b.dated) - Number(a.dated) || b.createdAt - a.createdAt)
+})
+
+/** When the newest verified backup of this home was made, a person's or the gate's, without one dated in the future. Reads records only. */
+const newestVerified = Effect.fn('installation newest verified backup')(function* (home: string) {
+  const path = yield* Path.Path
+  const directory = path.join(home, 'backups')
+  const found = [...(yield* verifiedIn(directory)), ...(yield* verifiedIn(path.join(directory, 'gate')))].filter(each => each.dated)
+
+  return found.reduce<number | undefined>((newest, each) => (newest === undefined || each.createdAt > newest ? each.createdAt : newest), undefined)
+})
+
+/**
+ * The newest verified `notrecode-*.tar.gz` in `<home>/backups` or the gate's own `<home>/backups/gate`, when it was
+ * created within `maxAgeMillis`; else a gate backup into `backups/gate`. Verified: its checksums hold and its database
+ * passed SQLite's check. An archive whose size and mtime match its record is trusted: checking a 1.7 GB archive costs
+ * minutes, and the daily passes ask once each. The rest get `check`, in a niced child when the plugin can spawn one.
+ *
+ * Once a new gate backup is verified, only the newest `keep` verified gate backups stay. A backup a person took, and an
+ * archive nobody could verify, are never counted and never removed.
  *
  * The attempt itself runs in a child that outlives this server (`backup-main.ts`, `gate-backup.ts`): a restart lands on a
  * backup that is still running and joins it instead of killing it and starting over, an attempt whose owner is dead is
@@ -569,13 +787,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
   readonly maxAgeMillis: number
   /** Fails instead of taking a backup when none is young enough. */
   readonly reuseOnly?: boolean | undefined
-  /**
-   * Runs the full check and the backup in niced children; without it both run in this process. `script` is the script this
-   * runtime was started with (`Host.script`), which is how a shipped bundle re-enters itself (`child-command.ts`).
-   */
-  readonly spawner?:
-    | { readonly service: ChildProcessSpawner.ChildProcessSpawner['Service']; readonly execPath: string; readonly script?: string | undefined }
-    | undefined
+  /** Runs the full check and the backup in niced children; without it both run in this process. */
+  readonly spawner?: ChildStarter | undefined
   readonly gate?: GateOptions | undefined
   /** Starts the attempt's child; the spawner's own `nice` child unless a test names one. */
   readonly launcher?: GateLaunch<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient> | undefined
@@ -594,50 +807,38 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     every: options.gate?.every ?? gateDefaults.every,
     waitFor: options.gate?.waitFor ?? gateDefaults.waitFor,
     level: options.gate?.level ?? gateDefaults.level,
+    keep: options.gate?.keep ?? gateDefaults.keep,
+    minFreeBytes: options.gate?.minFreeBytes ?? gateDefaults.minFreeBytes,
   }
   const directory = path.join(options.home, 'backups')
   const gate = path.join(directory, 'gate')
   const stateFile = path.join(gate, recordName)
   const freeBytesOf = options.freeBytes ?? freeBytes
   const spawner = options.spawner
-  // Where this build can start its two children from: the source files in a checkout, the running bundle re-entered
-  // otherwise (`child-command.ts`). A spawner that can reach neither is answered out loud, never by silently working here.
-  const checkChild = spawner === undefined ? undefined : yield* Child.of({ entry: Child.check, execPath: spawner.execPath, script: spawner.script })
+  // Where this build can start the backup from: the source file in a checkout, the running bundle re-entered otherwise
+  // (`child-command.ts`). A spawner that can reach neither is answered out loud, never by silently working here.
   const backupChild = spawner === undefined ? undefined : yield* Child.of({ entry: Child.backup, execPath: spawner.execPath, script: spawner.script })
   const aliveOf = options.alive ?? (spawner === undefined ? undefined : Gate.ownedBy(spawner.service))
   const launcher = options.launcher ?? (spawner === undefined || backupChild === undefined ? undefined : nodeLauncher(spawner.service, backupChild))
-  const archivesIn = (folder: string) =>
-    Effect.map(fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => [])), names =>
-      names.filter(name => archiveName.test(name)).map(name => ({ name, file: path.join(folder, name) })),
-    )
-  const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name)
-  /** The full check, in a child where this build can start one and here where there is none (a bare kernel). */
-  const checkArchive = Effect.fn('installation archive check')(function* (archive: string) {
-    if (spawner !== undefined && checkChild !== undefined)
-      return yield* nicedCheck({ archive, home: options.home, sqlite: options.sqlite, child: checkChild }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.service),
-      )
-    if (spawner === undefined) return yield* check({ archive, home: options.home, sqlite: options.sqlite })
-
-    return yield* failed(
-      `this build cannot check ${archive} in a child: it ships neither check-archive-main.ts beside its modules nor a bundle to re-enter`,
-      'Reinstall NOTREcode, then retry.',
-    )
-  })
+  /** The recorded check of an archive, else a full one, which is then recorded. */
   const verify = (archive: string) =>
     Effect.gen(function* () {
       const known = yield* trusted(archive)
       if (Option.isSome(known)) return known.value
-      const checked = yield* checkArchive(archive)
-      yield* Effect.ignore(record({ archive, sha256: checked.sha256, createdAt: checked.createdAt }))
+      const checked = yield* spawner === undefined ? check({ archive }) : nicedCheck({ archive, starter: spawner })
+      yield* Effect.ignore(record({ archive, checked }))
 
-      return checked.createdAt
+      return checked
     })
-  const newest = [...(yield* archivesIn(directory)), ...(yield* archivesIn(gate))].toSorted(byName).at(-1)
   const now = yield* Clock.currentTimeMillis
-  if (newest !== undefined) {
-    const createdAt = yield* Effect.option(verify(newest.file))
-    if (Option.isSome(createdAt) && now - createdAt.value < options.maxAgeMillis) return { archive: newest.file, createdAt: createdAt.value, taken: false }
+  // A date in the future is not young: a clock set back would otherwise stop every backup until it caught up.
+  const young = (createdAt: number) => createdAt <= now + clockSlackMillis && now - createdAt < options.maxAgeMillis
+  // By the time in its name first, so an old archive is never read to learn that it is old.
+  const candidates = [...(yield* archivesIn(directory)), ...(yield* archivesIn(gate))].filter(each => young(each.at)).toSorted((a, b) => b.at - a.at)
+  for (const each of candidates) {
+    const known = yield* Effect.option(verify(each.file))
+    if (Option.isSome(known) && known.value.check !== undefined && young(known.value.createdAt))
+      return { archive: each.file, createdAt: known.value.createdAt, taken: false }
   }
   if (options.reuseOnly === true)
     return yield* failed('there is none, and this ask takes none', 'Run `notre backup create`, or wait for the next pass that takes one.')
@@ -645,20 +846,22 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')),
   )
   yield* fs
-    .makeDirectory(gate, { recursive: true })
+    .makeDirectory(gate, { recursive: true, mode: 0o700 })
     .pipe(Effect.mapError(error => failed(`could not create ${gate}: ${error.message}`, 'Check the permissions of the home directory.')))
   // An archive that verifies ends the gate's pacing: the next ask wants its own archive, not this one's cut.
   const finished = (archive: string, taken: boolean) =>
     Effect.gen(function* () {
-      const createdAt = yield* verify(archive)
-      const kept = (yield* archivesIn(gate)).toSorted(byName)
-      const stale = kept.filter(each => each.file !== archive).slice(0, Math.max(0, kept.length - gateKept))
-      yield* Effect.forEach(stale, each => Effect.ignore(Effect.andThen(fs.remove(each.file), fs.remove(recordOf(each.file), { force: true }))), {
+      const checked = yield* verify(archive)
+      if (checked.check === undefined)
+        return yield* failed(`${archive} holds a database nobody checked`, 'Nothing older was removed. Run `notre backup create` to take a checked one.')
+      // Only now may an older one go, and only one this feature made, recorded and checked. Each is removed by its name.
+      const older = (yield* verifiedIn(gate)).filter(each => each.file !== archive).slice(pacing.keep - 1)
+      yield* Effect.forEach(older, each => Effect.ignore(Effect.andThen(fs.remove(each.file), fs.remove(recordOf(each.file), { force: true }))), {
         discard: true,
       })
       yield* Effect.ignore(Gate.removeState(stateFile))
 
-      return { archive, createdAt, taken }
+      return { archive, createdAt: checked.createdAt, taken }
     })
   const cut = (state: GateState, removed: number, at: number) =>
     Effect.gen(function* () {
@@ -680,13 +883,25 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     alive,
     now,
     freeBytes: yield* freeBytesOf(gate),
-    needBytes: roomFactor * databaseBytes,
+    // A file clone takes no room at first; every other copy takes the database's size. The copy looks again by itself.
+    needBytes: pacing.minFreeBytes + Math.ceil((archiveShare + (copies(spawner) && spawner.platform === 'darwin' ? 0 : 1)) * databaseBytes),
     retry: pacing.retry,
   })
   if (decided._tag === 'Reap') {
     // The cut is dated when the dead owner was found, not when this ask began: a wait measured from the wrong end is short.
     const at = yield* Clock.currentTimeMillis
     const reaped = yield* Gate.reap({ gate, record: stateFile, state: { ...current, attempt: decided.attempt }, now: at }).pipe(Effect.mapError(unrecorded))
+    // It said why before it ended, and nobody was there to hear it: this is the first caller who can.
+    if (decided.attempt.phase === 'failed') {
+      yield* Effect.logInfo(Gate.cutLine({ state: reaped.state, retry: pacing.retry, now: at, removed: reaped.removed.length }))
+
+      return yield* failed(
+        decided.attempt.message ?? 'the gate backup failed without saying why',
+        decided.attempt.hint ?? 'Run `notre backup create` to see the failure.',
+        decided.attempt.reason,
+      )
+    }
+
     return yield* cut(reaped.state, reaped.removed.length, at)
   }
   if (decided._tag === 'Wait')
@@ -694,7 +909,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
   if (decided._tag === 'Full')
     return yield* failed(
       `only ${decided.freeBytes} bytes are free beside ${gate}; a backup of the ${databaseBytes}-byte database needs ${decided.needBytes}`,
-      'Free disk space or remove old archives under backups/, then retry.',
+      'Free disk space, then retry.',
+      'low-space',
     )
   if (decided._tag === 'Join') {
     const joined = yield* Gate.waitForAttempt({
@@ -718,7 +934,7 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     if (joined._tag === 'Lost') return yield* cut(reaped.state, reaped.removed.length, at)
     yield* Effect.logInfo(Gate.cutLine({ state: reaped.state, retry: pacing.retry, now: at, removed: reaped.removed.length }))
 
-    return yield* failed(joined.message, joined.hint)
+    return yield* failed(joined.message, joined.hint, joined.reason)
   }
   const archive = path.join(gate, `notrecode-${timestamp(now)}.tar.gz`)
   // A spawner that cannot reach its own entry would have to back up inside a server a restart kills: refuse out loud.
@@ -742,7 +958,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
       input: { out: archive },
       paths: { scratch, stage },
       level: pacing.level,
-    }).pipe(Effect.tapError(error => Effect.ignore(Gate.writeAttempt(stateFile, { ...attempt, phase: 'failed', message: error.message, hint: error.hint }))))
+      minFreeBytes: pacing.minFreeBytes,
+    }).pipe(Effect.tapError(error => Effect.ignore(Gate.writeAttempt(stateFile, { ...attempt, phase: 'failed', ...Gate.why(error) }))))
     yield* Gate.removeState(stateFile)
 
     return yield* finished(written.archive, true)
@@ -753,7 +970,7 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
   yield* Gate.writeAttempt(stateFile, { phase: 'claiming', pid: process.pid, startedAt: now, archive, scratch: [] }).pipe(Effect.mapError(unrecorded))
   // Not this server's to kill: the child finishes its archive even when this server goes, which is the whole point.
   const started = yield* launcher
-    .launch({ args: [options.home, options.dataDir, options.sqlite, archive, gate, stateFile, String(pacing.level)] })
+    .launch({ args: [options.home, options.dataDir, options.sqlite, archive, gate, stateFile, String(pacing.level), String(pacing.minFreeBytes)] })
     .pipe(
       Effect.mapError(error =>
         'hint' in error
@@ -761,7 +978,13 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
           : failed(`the backup child could not start: ${error.message}`, 'Check that `nice` is on PATH and that NOTREcode may spawn processes, then retry.'),
       ),
     )
-  const exitCode = yield* started.exitCode
+  const ended = yield* Effect.timeoutOption(started.exitCode, pacing.waitFor)
+  if (Option.isNone(ended))
+    return yield* failed(
+      `${archive} is still being written by the gate backup pid ${started.pid}`,
+      'It keeps running on its own; `notre backup recent` answers once it finishes. If this repeats, end that process, then retry.',
+    )
+  const exitCode = ended.value
   if (exitCode !== 0) {
     const failedState = yield* Gate.readState(stateFile)
     const at = yield* Clock.currentTimeMillis
@@ -770,6 +993,7 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     return yield* failed(
       failedState?.attempt?.message ?? `the gate backup exited with ${exitCode} without saying why`,
       failedState?.attempt?.hint ?? 'Run `notre backup create` to see the failure.',
+      failedState?.attempt?.reason,
     )
   }
 
@@ -796,4 +1020,6 @@ export class InstallationBackup {
   static readonly restore = restore
   static readonly recent = recent
   static readonly check = check
+  static readonly newestVerified = newestVerified
+  static readonly defaults = gateDefaults
 }

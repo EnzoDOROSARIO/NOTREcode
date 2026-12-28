@@ -1,9 +1,9 @@
 /**
  * The full check of one archive, in a child the gate starts under `nice -n 19`: rereading gigabytes stays off the
- * server's event loop and yields the CPU to everything else. Prints `{ createdAt, sha256 }` as one JSON line; any
+ * server's event loop and yields the CPU to everything else. Prints `{ createdAt, sha256, check }` as one JSON line; any
  * failure exits non-zero with the reason on stderr.
  *
- *   node --no-warnings check-archive-main.ts <archive> <home> <sqlite>
+ *   node --no-warnings check-archive-main.ts <archive>
  *   notre __check-archive <same arguments>      (a shipped bundle, re-entering itself)
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -13,9 +13,9 @@ import { InstallationBackup } from './backup.ts'
 import { Child } from './child-command.ts'
 
 const program = Effect.gen(function* () {
-  const [archive = '', home = '', sqlite = ''] = Child.args({ args: yield* (yield* Stdio.Stdio).args, entry: Child.check })
+  const [archive = ''] = Child.args({ args: yield* (yield* Stdio.Stdio).args, entry: Child.check })
 
-  return yield* InstallationBackup.check({ archive, home, sqlite })
+  return yield* InstallationBackup.check({ archive })
 }).pipe(Effect.flatMap(checked => Console.log(JSON.stringify(checked))))
 
 /** Runs this child in the process it is the entry of. Exported, so a bundle re-enters it as `notre __check-archive`. */

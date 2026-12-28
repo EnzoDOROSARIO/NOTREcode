@@ -34,6 +34,8 @@ export const GateAttempt = Schema.Struct({
   scratch: Schema.Array(Schema.String),
   message: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
+  /** `BackupFailed.reason`, for a caller that answers one failure differently from the others. */
+  reason: Schema.optionalKey(Schema.String),
 })
 export type GateAttempt = typeof GateAttempt.Type
 
@@ -82,7 +84,7 @@ const readState = Effect.fn('gate state read')(function* (record: string) {
 const writeState = Effect.fn('gate state write')(function* (record: string, state: GateState) {
   const fs = yield* FileSystem.FileSystem
 
-  return yield* fs.writeFileString(record, `${JSON.stringify(state)}\n`)
+  return yield* fs.writeFileString(record, `${JSON.stringify(state)}\n`, { mode: 0o600 })
 })
 
 const removeState = Effect.fn('gate state remove')(function* (record: string) {
@@ -102,10 +104,10 @@ const writeAttempt = Effect.fn('gate attempt write')(function* (record: string, 
 
 /**
  * Whether the record's owner is proven gone: its pid is not the attempt (a reused number, or none), and a claim is given
- * `claimGraceMillis` for the child it promised to take it over first.
+ * `claimGraceMillis` for the child it promised to take it over first. A claim from the future (a clock set back) gets none.
  */
 const ownerGone = (input: { readonly attempt: GateAttempt; readonly now: number; readonly alive: boolean }) =>
-  !input.alive && !(input.attempt.phase === 'claiming' && input.now - input.attempt.startedAt < claimGraceMillis)
+  !input.alive && !(input.attempt.phase === 'claiming' && Math.abs(input.now - input.attempt.startedAt) < claimGraceMillis)
 
 /**
  * Whether `pid` is the gate backup this record names: `ps` prints the command line of a live pid, so a number the system
@@ -160,7 +162,8 @@ const decide = (input: {
   const cut = input.state?.cut
   if (cut !== undefined) {
     const until = cut.at + backoffMillis(input.retry, cut.attempts)
-    if (input.now < until) return { _tag: 'Wait', until, attempts: cut.attempts }
+    // A cut in the future was written before the clock was set back: it paces nothing.
+    if (cut.at <= input.now + claimGraceMillis && input.now < until) return { _tag: 'Wait', until, attempts: cut.attempts }
   }
   if (input.freeBytes < input.needBytes) return { _tag: 'Full', freeBytes: input.freeBytes, needBytes: input.needBytes }
 
@@ -170,7 +173,7 @@ const decide = (input: {
 /**
  * Removes the working copies a dead attempt recorded, and nothing else: each path must be a direct child of the gate
  * directory (the recorded allow-list), so a record that was edited cannot name a file outside it. Answers the state that
- * follows the cut, with the cut counting this one.
+ * follows the cut, with the cut counting this one, unless another backup was simply running.
  */
 const reap = Effect.fn('gate attempt reap')(function* (input: {
   readonly gate: string
@@ -184,7 +187,9 @@ const reap = Effect.fn('gate attempt reap')(function* (input: {
   // An allow-list, not a pattern: only what the record names, and only a direct child of the gate directory.
   const removed = (attempt?.scratch ?? []).filter(owned => path.dirname(path.resolve(owned)) === path.resolve(input.gate))
   yield* Effect.forEach(removed, owned => Effect.ignore(fs.remove(owned, { recursive: true, force: true })), { discard: true })
-  const state: GateState = { cut: { at: input.now, attempts: (input.state.cut?.attempts ?? 0) + 1 } }
+  // An attempt that found another backup running did no work: it keeps the wait it had, and earns no longer one.
+  const earned = attempt?.reason === 'another-backup-running' ? input.state.cut : { at: input.now, attempts: (input.state.cut?.attempts ?? 0) + 1 }
+  const state: GateState = earned === undefined ? {} : { cut: earned }
   yield* writeState(input.record, state)
 
   return { state, removed, attempt }
@@ -193,8 +198,9 @@ const reap = Effect.fn('gate attempt reap')(function* (input: {
 /** One log line for a cut attempt: what happened, and the one next step. */
 const cutLine = (input: { readonly state: GateState; readonly retry: GateRetry; readonly now: number; readonly removed: number }) => {
   const cut = input.state.cut
-  const attempts = cut?.attempts ?? 1
-  const wait = cut === undefined ? 0 : Math.max(0, cut.at + backoffMillis(input.retry, attempts) - input.now)
+  if (cut === undefined) return 'backup: another backup was running, so the gate made none. The next ask tries again.'
+  const attempts = cut.attempts
+  const wait = Math.max(0, cut.at + backoffMillis(input.retry, attempts) - input.now)
   const minutes = Math.ceil(wait / 60_000)
 
   return `backup: the gate backup was cut ${attempts === 1 ? 'once' : `${attempts} times`}${
@@ -202,10 +208,17 @@ const cutLine = (input: { readonly state: GateState; readonly retry: GateRetry; 
   }. The next attempt is in ${minutes} min; \`notre backup create\` takes one now.`
 }
 
+/** What a failed attempt leaves in its record. */
+const why = (error: { readonly message: string; readonly hint?: string; readonly reason?: unknown }) => ({
+  message: error.message,
+  hint: error.hint ?? 'Run `notre backup create` to see the failure.',
+  ...(typeof error.reason === 'string' ? { reason: error.reason } : {}),
+})
+
 /** What a join saw: the archive the attempt finished, the failure it recorded, or the owner it watched die. */
 type Joined =
   | { readonly _tag: 'Finished'; readonly archive: string }
-  | { readonly _tag: 'Failed'; readonly message: string; readonly hint: string }
+  | { readonly _tag: 'Failed'; readonly message: string; readonly hint: string; readonly reason: string | undefined }
   | { readonly _tag: 'Lost'; readonly attempt: GateAttempt }
   | { readonly _tag: 'TimedOut'; readonly attempt: GateAttempt }
 
@@ -218,6 +231,7 @@ const lookAtAttempt = (input: { readonly record: string; readonly attempt: GateA
         _tag: 'Failed',
         message: state.attempt.message ?? 'the gate backup failed without saying why',
         hint: state.attempt.hint ?? 'Run `notre backup create` to see the failure.',
+        reason: state.attempt.reason,
       })
 
     return Option.none()
@@ -283,4 +297,5 @@ export class Gate {
   static readonly cutLine = cutLine
   static readonly waitForAttempt = waitForAttempt
   static readonly ownedBy = ownedBy
+  static readonly why = why
 }

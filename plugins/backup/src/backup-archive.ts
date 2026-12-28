@@ -174,6 +174,109 @@ const coalesce = () => {
   })
 }
 
+/** One tar header, or `undefined` for the zero block that closes the archive. */
+const headOf = (head: Uint8Array) => {
+  if (head.every(byte => byte === 0)) return undefined
+  const prefix = text(head.subarray(345, 500))
+  const short = text(head.subarray(0, 100))
+  const type = String.fromCharCode(head[156] ?? 0)
+
+  return {
+    size: Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8),
+    kind: type === 'L' ? ('long name' as const) : type === '0' || type === '\0' ? ('file' as const) : ('other' as const),
+    name: prefix === '' ? short : `${prefix}/${short}`,
+  }
+}
+
+/** The largest entry `read` holds in memory: the manifest, some 200 bytes per file. */
+const heldLimit = 64 * 1024 * 1024
+
+/**
+ * Reads a tar as its chunks pass: the SHA-256 of every file, and the bytes of the entry named `held`. `push` answers what
+ * is wrong with the archive, if anything. A path that comes twice counts once, by its last entry, as `open` reads it.
+ */
+const tarDigests = (held: string) => {
+  const digests = new Map<string, string>()
+  const head = new Uint8Array(block)
+  let headFilled = 0
+  let longName: string | undefined
+  let closed = false
+  let heldBytes: Uint8Array | undefined
+  /** The entry whose bytes are passing, until its padding has passed too. */
+  let entry:
+    | {
+        readonly name: string
+        readonly kind: 'file' | 'long name' | 'other'
+        left: number
+        pad: number
+        readonly hasher: ReturnType<typeof Sha256.hasher>
+        readonly body: Uint8Array | undefined
+        at: number
+      }
+    | undefined
+
+  const begin = (): string | undefined => {
+    const next = headOf(head)
+    headFilled = 0
+    if (next === undefined) {
+      closed = true
+      return undefined
+    }
+    if (!Number.isFinite(next.size) || next.size < 0) return 'an entry of the archive has no readable size'
+    const name = longName ?? next.name
+    const holds = next.kind === 'long name' || (next.kind === 'file' && name === held)
+    if (holds && next.size > heldLimit) return `${name} is too large to be read`
+    entry = {
+      name,
+      kind: next.kind,
+      left: next.size,
+      pad: padding(next.size).length,
+      hasher: Sha256.hasher(),
+      body: holds ? new Uint8Array(next.size) : undefined,
+      at: 0,
+    }
+    return undefined
+  }
+  const finish = (done: NonNullable<typeof entry>) => {
+    entry = undefined
+    if (done.kind === 'long name') longName = text(done.body ?? new Uint8Array(0))
+    if (done.kind !== 'file') return
+    digests.set(done.name, done.hasher.digestHex())
+    if (done.body !== undefined) heldBytes = done.body
+    longName = undefined
+  }
+  const push = (chunk: Uint8Array): string | undefined => {
+    let offset = 0
+    while (offset < chunk.length && !closed) {
+      if (entry === undefined) {
+        const taken = Math.min(block - headFilled, chunk.length - offset)
+        head.set(chunk.subarray(offset, offset + taken), headFilled)
+        headFilled += taken
+        offset += taken
+        if (headFilled < block) return undefined
+        const problem = begin()
+        if (problem !== undefined) return problem
+      } else if (entry.left > 0) {
+        const part = chunk.subarray(offset, offset + Math.min(entry.left, chunk.length - offset))
+        entry.hasher.update(part)
+        entry.body?.set(part, entry.at)
+        entry.at += part.length
+        entry.left -= part.length
+        offset += part.length
+      } else {
+        const skipped = Math.min(entry.pad, chunk.length - offset)
+        entry.pad -= skipped
+        offset += skipped
+      }
+      // Also right after a header: an empty file has no byte that would bring the loop back here.
+      if (entry !== undefined && entry.left === 0 && entry.pad === 0) finish(entry)
+    }
+    return undefined
+  }
+
+  return { push, result: () => (closed ? { digests, held: heldBytes } : undefined) }
+}
+
 const gzipFailure = (cause: unknown) => invalid(`the archive is not gzip data (${cause instanceof Error ? cause.message : String(cause)})`)
 
 /**
@@ -208,8 +311,11 @@ const write = (options: {
                 hasher.update(chunk)
                 return chunk
               }),
-              fs.sink(options.target),
+              // For its owner alone from the first byte: it holds every conversation.
+              fs.sink(options.target, { mode: 0o600 }),
             )
+            // On the disk before it is read back and named: an older backup may go once this one counts.
+            yield* Effect.scoped(Effect.flatMap(fs.open(options.target, { flag: 'r+' }), file => file.sync))
 
             return bytes
           }),
@@ -260,20 +366,18 @@ const open = Effect.fn('backup open')(function* (archive: string) {
   let offset = 0
   let closed = false
   while (offset + block <= total) {
-    const head = yield* readAt(tar, offset, block)
-    if (head.length < block) break
-    if (head.every(byte => byte === 0)) {
+    const bytes = yield* readAt(tar, offset, block)
+    if (bytes.length < block) break
+    const head = headOf(bytes)
+    if (head === undefined) {
       closed = true
       break
     }
-    const size = Number.parseInt(text(head.subarray(124, 136)).trim() || '0', 8)
+    const { size } = head
     if (!Number.isFinite(size) || offset + block + size > total) return yield* invalid('the archive is truncated')
-    const type = String.fromCharCode(head[156] ?? 0)
-    if (type === 'L') longName = text(yield* readAt(tar, offset + block, size))
-    else if (type === '0' || type === '\0') {
-      const prefix = text(head.subarray(345, 500))
-      const short = text(head.subarray(0, 100))
-      const name = longName ?? (prefix === '' ? short : `${prefix}/${short}`)
+    if (head.kind === 'long name') longName = text(yield* readAt(tar, offset + block, size))
+    else if (head.kind === 'file') {
+      const name = longName ?? head.name
       ranges.set(name, { path: name, offset: offset + block, size })
       longName = undefined
     }
@@ -294,9 +398,39 @@ const open = Effect.fn('backup open')(function* (archive: string) {
   } satisfies OpenedArchive
 })
 
+/**
+ * Reads an archive once from its first byte to its last and writes nothing: its own SHA-256, that of every file in it,
+ * and its manifest. A check needs no more, and `open` would need room for the whole unpacked archive.
+ */
+const read = Effect.fn('backup read')(function* (archive: string) {
+  const fs = yield* FileSystem.FileSystem
+  const hasher = Sha256.hasher()
+  const packed = fs.stream(archive, { chunkSize }).pipe(
+    Stream.map(chunk => {
+      hasher.update(chunk)
+      return chunk
+    }),
+  )
+  const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(packed), new DecompressionStream('gzip'))
+  const tar = tarDigests('manifest.json')
+  yield* Stream.fromReadableStream({ evaluate: () => gunzipped.pipeThrough(coalesce()), onError: gzipFailure }).pipe(
+    Stream.runForEach(chunk =>
+      Effect.suspend(() => {
+        const problem = tar.push(chunk)
+        return problem === undefined ? Effect.void : Effect.fail(invalid(problem))
+      }),
+    ),
+  )
+  const found = tar.result()
+  if (found === undefined) return yield* invalid('the archive has no end marker')
+
+  return { sha256: hasher.digestHex(), digests: found.digests, manifest: found.held }
+})
+
 export class BackupArchive {
   static readonly chunkSize = chunkSize
   static readonly write = write
   static readonly hash = hash
   static readonly open = open
+  static readonly read = read
 }

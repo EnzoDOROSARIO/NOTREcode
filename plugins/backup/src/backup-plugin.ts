@@ -1,11 +1,14 @@
 import { Host } from '@notrecode/host/host'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { repeatPass } from '@notrecode/storage/repeated-pass'
 import { Deferred, Effect, type FileSystem, Layer, Option, type Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import type { SqlClient } from 'effect/sql'
+import { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
 import {
   backupOperations,
@@ -15,6 +18,7 @@ import {
   installationRestore,
   installationRestorePreview,
 } from './backup-contracts.ts'
+import { DailyBackup } from './daily-backup.ts'
 import { backupSection } from './ui-metadata.ts'
 // Type only: the archive module loads on the first call, so a boot pays for the contracts only.
 import type { GateOptions } from './backup.ts'
@@ -108,6 +112,8 @@ export interface BackupOptions {
   readonly sqlite: string
   /** Whether `mcp` is active: `tools.exposed` is that plugin's operation, so marking without it would target nothing. */
   readonly expose: boolean
+  /** Takes a checked backup every day (`daily-backup.ts`). Off unless the caller asks. */
+  readonly daily?: boolean | undefined
   /** `plugins.builtin.backup.config` (`settings.ts`): the archive's level and the gate's pacing, unset by default. */
   readonly gate?: GateOptions | undefined
 }
@@ -134,6 +140,7 @@ export const backupPlugin = (options: BackupOptions) =>
           service,
           execPath: host.execPath,
           script: host.script,
+          platform: host.platform,
         })),
       )
       // The archive code is imported on the first call: a boot pays for the contracts only.
@@ -166,10 +173,33 @@ export const backupPlugin = (options: BackupOptions) =>
 
           return Effect.andThen(Effect.forkIn(Deferred.into(settled, done), scope), Deferred.await(done))
         })
+      // Where no process can be started there is no server to protect and no disk of its own to fill: nothing runs daily.
+      if (options.daily === true && spawner !== undefined) {
+        const handle = yield* KernelHandle
+        const daily = repeatPass(
+          { name: 'backup:daily', handle, every: DailyBackup.every, startAfter: DailyBackup.startAfter },
+          DailyBackup.pass({
+            recent: recent(DailyBackup.maxAgeMillis, false),
+            newestVerified: archive(backup => backup.newestVerified(options.home)),
+          }),
+        ).pipe(Effect.provideContext(services), withInvocation({ participant: DailyBackup.participant, scope: {}, correlationId: 'backup:daily' }))
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(daily, Kernel, kernel)))
+      }
       const contributions = [
         contribute(installationBackup).impl({
           name: 'archive',
-          run: input => archive(backup => backup.backup({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, input })),
+          run: input =>
+            archive(backup =>
+              backup.backup({
+                home: options.home,
+                dataDir: options.dataDir,
+                sqlite: options.sqlite,
+                input,
+                starter: spawner,
+                minFreeBytes: options.gate?.minFreeBytes ?? backup.defaults.minFreeBytes,
+                checkInChild: true,
+              }),
+            ),
         }),
         contribute(installationRestorePreview).impl({
           name: 'archive',

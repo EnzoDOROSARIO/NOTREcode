@@ -6,6 +6,8 @@ import { ArchiveInvalid } from './backup-archive-error.ts'
 export class BackupFailed extends Schema.TaggedError<BackupFailed>()('BackupFailed', {
   message: Schema.String,
   hint: Schema.String,
+  /** Why the copy of the database ended (`copy-errors.ts`): the name a caller matches. Absent for every other failure. */
+  reason: Schema.optionalKey(Schema.String),
 }) {}
 
 /**
@@ -46,7 +48,13 @@ export const BackupManifest = Schema.Struct({
   version: Schema.Literal(1),
   createdAt: Schema.Int,
   source: Schema.Struct({ home: Schema.String, dataDir: Schema.String, sqlite: Schema.String }),
-  database: Schema.Struct({ bytes: Schema.Int, sha256: Schema.String, migrations: Schema.Array(Migration) }),
+  database: Schema.Struct({
+    bytes: Schema.Int,
+    sha256: Schema.String,
+    migrations: Schema.Array(Migration),
+    /** SQLite's own check the copy passed before it was archived. Absent: nobody opened it, so it never counts as verified. */
+    checked: Schema.optionalKey(Schema.Literals(['quick', 'full'])),
+  }),
   files: Schema.Array(BackupFile),
   artifacts: Schema.Boolean,
   /** What the walk met but did not take (symbolic links, `node_modules`). */
@@ -57,7 +65,7 @@ export const BackupManifest = Schema.Struct({
 export type BackupManifest = typeof BackupManifest.Type
 
 export const BackupInput = Schema.Struct({
-  /** Archive file to write. Default `<home>/backups/notrecode-<UTC timestamp>.tar.gz`. */
+  /** Archive file to write. Default `<home>/backups/notrecode-<UTC timestamp>.tar.gz`. A file that exists is never replaced: the backup is refused. */
   out: Schema.optionalKey(Schema.NonEmptyString),
   /** Also store `<home>/artifacts` (attachments, screenshots). Off by default because they can be large, yet they are not re-creatable: the database keeps only their hashes, so a backup without them restores rows whose content is gone. */
   artifacts: Schema.optionalKey(Schema.Boolean),
@@ -121,7 +129,7 @@ export const installationBackup = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Write one archive (.tar.gz) of this installation: a consistent SQLite snapshot (VACUUM INTO), config.json, the plugin lockfile, installed plugins, packs, skills, trust and onboarding state, thread settings and hot plugin history, optionally the stored artifacts, with a manifest of SHA-256 checksums. Secrets stay references (`secret:ALIAS` and env var names); CLI logins and caches are never copied. Runs only when the user asked.',
+    'Write one archive (.tar.gz) of this installation: a checked copy of the database as of one moment, config.json, the plugin lockfile, installed plugins, packs, skills, trust and onboarding state, thread settings and hot plugin history, optionally the stored artifacts, with a manifest of SHA-256 checksums. Secrets stay references (`secret:ALIAS` and env var names); CLI logins and caches are never copied. Runs only when the user asked.',
   input: BackupInput,
   output: BackupResult,
   error: BackupError,
@@ -155,7 +163,7 @@ export const installationRecentBackup = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'The newest backup archive in <home>/backups when its checksums verify and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the user asked or such a pass needs it.',
+    'The newest backup archive in <home>/backups when its checksums verify, its database passed SQLite’s check and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the user asked or such a pass needs it.',
   input: Schema.Struct({
     maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })).annotate({
       description: 'Reuse a verified backup younger than this many hours; otherwise take and verify a new one (1 to 720).',

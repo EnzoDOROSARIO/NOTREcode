@@ -70,7 +70,7 @@ describe('a gate backup across a restart', () => {
               dataDir: dirs.dataDir,
               sqlite: dirs.sqlite,
               maxAgeMillis: 24 * 3_600_000,
-              spawner: { service: spawner, execPath: process.execPath },
+              spawner: { service: spawner, execPath: process.execPath, platform: process.platform },
               gate: { every: '2 millis', waitFor: '2 minutes' },
             })
           const waiting = yield* Effect.forkChild(ask())
@@ -113,7 +113,7 @@ describe('a gate backup across a restart', () => {
               dataDir: dirs.dataDir,
               sqlite: dirs.sqlite,
               maxAgeMillis: 24 * 3_600_000,
-              spawner: { service: spawner, execPath: process.execPath, script },
+              spawner: { service: spawner, execPath: process.execPath, platform: process.platform, script },
               gate: { every: '2 millis', waitFor: '2 minutes' },
             })
           const waiting = yield* Effect.forkChild(ask())
@@ -167,7 +167,7 @@ describe('a gate backup across a restart', () => {
               dataDir: dirs.dataDir,
               sqlite: dirs.sqlite,
               maxAgeMillis: 24 * 3_600_000,
-              spawner: { service: spawner, execPath: process.execPath },
+              spawner: { service: spawner, execPath: process.execPath, platform: process.platform },
             })
           const refused = yield* ask().pipe(Effect.flip)
           assert.include(refused.message, 'cut once')

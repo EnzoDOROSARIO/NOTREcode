@@ -8,17 +8,19 @@
  * leaves the record and its copies behind, which the next server reaps only because the record proves the owner dead.
  * Every write keeps the record's cut, so a child that dies still doubles the wait the cuts before it earned.
  *
- * It opens the live database read-only: `VACUUM INTO` writes its own file and needs no write access to the source, and a
- * backup has no business holding a write lock on a server's database.
+ * It opens the live database read-only: a backup has no business holding a write lock on a server's database. The copy
+ * itself is made by a process of its own (`database-copy.ts`).
  *
- *   node --no-warnings backup-main.ts <home> <dataDir> <sqlite> <archive> <gate> <record> [level]
+ *   node --no-warnings backup-main.ts <home> <dataDir> <sqlite> <archive> <gate> <record> [level] [minFreeBytes]
  *   notre __backup <same arguments>            (a shipped bundle, re-entering itself)
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@notrecode/host/host'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Effect, Path, Stdio } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { InstallationBackup } from './backup.ts'
 import { Child } from './child-command.ts'
 import { DatabaseSizeLog } from './database-sizes.ts'
@@ -26,10 +28,12 @@ import { Gate, type GateAttempt } from './gate-backup.ts'
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
-  const [home = '', dataDir = '', sqlite = '', archive = '', gate = '', record = '', level = ''] = Child.args({
+  const [home = '', dataDir = '', sqlite = '', archive = '', gate = '', record = '', level = '', minFreeBytes = ''] = Child.args({
     args: yield* (yield* Stdio.Stdio).args,
     entry: Child.backup,
   })
+  const host = yield* Host
+  const service = yield* ChildProcessSpawner.ChildProcessSpawner
   const token = WallClock.randomId().slice(0, 8)
   // Both working copies sit beside the archives, so a kill leaves them where the next server looks for them, and the
   // record names them before they exist: a leftover no record names can never be mistaken for one an attempt owns.
@@ -44,6 +48,8 @@ const program = Effect.gen(function* () {
     sqlite,
     input: { out: archive },
     paths: { scratch, stage },
+    starter: { service, execPath: host.execPath, script: host.script, platform: host.platform },
+    ...(minFreeBytes === '' ? {} : { minFreeBytes: Number(minFreeBytes) }),
     // A size nobody could measure must not cost the backup.
     measure: snapshot =>
       DatabaseSizeLog.record({ home, snapshot }).pipe(
@@ -51,13 +57,12 @@ const program = Effect.gen(function* () {
       ),
     ...(level === '' ? {} : { level: Number(level) }),
   }).pipe(
-    Effect.provide(SqlitePlatform.node({ filename: sqlite, readonly: true })),
+    Effect.provide(SqlitePlatform.open({ filename: sqlite, readonly: true })),
     Effect.tapError(error =>
       Gate.writeAttempt(record, {
         ...attempt,
         phase: 'failed',
-        message: error.message,
-        hint: 'hint' in error ? error.hint : 'Run `notre backup create` to see the failure.',
+        ...Gate.why(error),
       }),
     ),
   )

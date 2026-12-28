@@ -15,6 +15,8 @@ const stayingLoops: ReadonlyMap<string, readonly [count: number, reason: string]
   ['plugins/agent-runtimes/src/plugin.ts', [1, 'follows up the turns this generation still runs, which end after the swap']],
   ['plugins/ai-accounts/src/other-servers.ts', [1, 'compares the accounts while a page watches them, and ends with the last page']],
   ['plugins/artifacts/src/upload-parts.ts', [1, 'frees the uploads this generation holds in memory']],
+  ['plugins/backup/src/backup.ts', [1, 'watches the free space while one archive is written, and ends with it']],
+  ['plugins/backup/src/copy-take.ts', [2, 'run in the process that makes one database copy, and end with the copying']],
   ['plugins/chat-bridge/src/plugin.ts', [1, 'ends with the `chatBridge.serve` call that runs it']],
   ['plugins/chat-discord/src/gateway.ts', [1, 'the heartbeat of one connection, and ends with it']],
   ['plugins/chat-slack/src/adapter.ts', [2, 'read and answer one connection, and end with it']],

@@ -117,6 +117,17 @@ const startArchiveCheck = () =>
     }),
   })
 
+/** `notre __copy-database`: one checked copy of the live database, with the two processes it starts, re-entered the same way. */
+const startDatabaseCopy = () =>
+  startContributed({
+    name: 'database-copy',
+    run: 'runDatabaseCopy',
+    lookup: entryNamed({
+      name: 'database-copy',
+      missing: 'this build ships no database copy: no plugin declares the "database-copy" entry; enable backup (notre plugins enable backup)',
+    }),
+  })
+
 /** `notre __grep`: one `fs.grep` search the server can kill (`plugins/tools-core/src/grep-child.ts`), re-entered the same way. */
 const startGrep = () =>
   startContributed({
@@ -176,13 +187,13 @@ const args = globalThis.process?.argv.slice(2) ?? []
 // On macOS the setter costs ~10 ms, so a command is named there once it outlives a brief run (`afterMs`).
 claimProcessName()
 /**
- * The backup plugin's two children keep the argv they were started with: their server proves that a recorded pid is still
+ * The backup plugin's children keep the argv they were started with: their server proves that a recorded pid is still
  * the live attempt by reading the command line `ps` prints (`plugins/backup/src/gate-backup.ts`), and a title rewrites
  * argv in place (`@notrecode/host/process-name`), which would hide `__backup` and make a running backup look dead — its
  * working copies reaped under it. The browser sidecar keeps its own too: the profile directory in it says which browser a
  * process serves. Every other command is named as before.
  */
-const keepsArgv = ['__backup', '__check-archive', '__browser-sidecar'].includes(args[0] ?? '')
+const keepsArgv = ['__backup', '__check-archive', '__copy-database', '__browser-sidecar'].includes(args[0] ?? '')
 if (!keepsArgv) titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
 // A process still running after this long is a server, a screen or a wait: it keeps its heap small from here on.
 capHeapGrowth({ afterMs: 10_000 })
@@ -236,12 +247,13 @@ const boot = () => {
   if (bareVersion) console.log(`notre ${versionLabel}`)
   // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
   // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
-  // name the plugin's manifest gives it (`startSupervisor`). The per-turn keeper, the backup plugin's two children
+  // name the plugin's manifest gives it (`startSupervisor`). The per-turn keeper, the backup plugin's children
   // and the browser sidecar are re-entered the same way, and each leases the build it started on: they can outlive a rebuild.
   else if (args[0] === '__supervisor') startSupervisor().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__keeper') startKeeper().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__backup') startBackupChild().then(leaseDaemonBuild, bootFailed)
   else if (args[0] === '__check-archive') startArchiveCheck().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__copy-database') startDatabaseCopy().then(leaseDaemonBuild, bootFailed)
   // It ends within seconds, so it leases no build.
   else if (args[0] === '__grep') startGrep().catch(bootFailed)
   else if (args[0] === '__disk-walk') startDiskWalk().catch(bootFailed)

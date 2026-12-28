@@ -2,14 +2,15 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackupFailed, type DatabaseSizes } from './backup-contracts.ts'
+import { aloneName } from './copy-verify.ts'
 
 /**
  * How large each table and index is, measured once per gate backup on the copy that backup just made.
  *
  * SQLite answers this through `dbstat`, which reads every page of the file and holds its connection meanwhile: on the
  * server's own connection that would stop the server. The backup's child (`backup-main.ts`) has a copy nobody else uses
- * and reads all of it anyway. The copy is compacted, so a size is what the rows take, never the free pages around them;
- * those are asked of the live file, where they are.
+ * and reads all of it anyway. The copy is not compacted: a size counts the used part of each page, and the free pages are
+ * asked of the live file.
  */
 
 const Entry = Schema.Struct({
@@ -55,7 +56,7 @@ const measurementsIn = Effect.fnUntraced(function* (file: string) {
 const entriesOf = Effect.fnUntraced(function* (database: string) {
   return yield* Effect.flatMap(SqlClient.SqlClient, sql =>
     Effect.flatMap(
-      sql`SELECT d.name AS name, coalesce(s.tbl_name, d.name) AS "table", sum(d.pgsize) AS bytes,
+      sql`SELECT d.name AS name, coalesce(s.tbl_name, d.name) AS "table", sum(d.pgsize - d.unused) AS bytes,
             CASE WHEN s.type = 'index' THEN NULL ELSE sum(CASE WHEN l.wr = 1 OR d.pagetype = 'leaf' THEN d.ncell ELSE 0 END) END AS rows
           FROM dbstat d
           LEFT JOIN sqlite_schema s ON s.name = d.name
@@ -63,7 +64,7 @@ const entriesOf = Effect.fnUntraced(function* (database: string) {
           GROUP BY d.name ORDER BY d.name`,
       decodeEntries,
     ),
-  ).pipe(Effect.provide(SqlitePlatform.node({ filename: database, readonly: true })))
+  ).pipe(Effect.provide(SqlitePlatform.plain({ filename: aloneName(database), readonly: true })))
 })
 
 /**

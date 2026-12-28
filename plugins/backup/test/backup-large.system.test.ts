@@ -68,11 +68,16 @@ const run = (options: { readonly args: ReadonlyArray<string> }) =>
         }),
       )
       const [stdout, stderr, code] = yield* Effect.all(
-        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
+        [
+          Stream.mkString(Stream.decodeText(handle.stdout)),
+          Stream.mkString(Stream.decodeText(handle.stderr)),
+          // A child ended by a signal has no exit code: name the signal, and keep what the child wrote before it.
+          Effect.match(handle.exitCode, { onSuccess: String, onFailure: error => String(error.reason.cause ?? error.message) }),
+        ],
         { concurrency: 3 },
       )
 
-      return { stdout, stderr, code: Number(code) }
+      return { stdout, stderr, code }
     }),
   )
 
@@ -98,7 +103,7 @@ describe('backing up a home larger than the heap', () => {
         const dirs = yield* home
 
         const written = yield* run({ args: ['backup', dirs.home, dirs.archive] })
-        assert.strictEqual(written.code, 0, `the backup exits 0 under a 128 MB heap:\n${written.stderr}`)
+        assert.strictEqual(written.code, '0', `the backup exits 0 under a 128 MB heap:\n${written.stderr}`)
         const report = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(BackupReport))(lastLine(written.stdout))
         assert.isAtLeast(report.files, 2, 'the config and the 256 MB file')
         assert.match(report.sha256, /^[0-9a-f]{64}$/, 'the archive is hashed while it is written')
@@ -106,7 +111,7 @@ describe('backing up a home larger than the heap', () => {
         bounded(report, 'the backup')
 
         const preview = yield* run({ args: ['preview', dirs.home, dirs.archive, dirs.target] })
-        assert.strictEqual(preview.code, 0, `the dry run exits 0 under a 128 MB heap:\n${preview.stderr}`)
+        assert.strictEqual(preview.code, '0', `the dry run exits 0 under a 128 MB heap:\n${preview.stderr}`)
         const plan = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PreviewReport))(lastLine(preview.stdout))
         assert.isTrue(plan.verified, 'every entry is verified against the manifest while the archive is read')
         bounded(plan, 'the dry run')

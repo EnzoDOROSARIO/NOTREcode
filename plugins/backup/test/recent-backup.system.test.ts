@@ -3,7 +3,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
+import { Clock, Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backupPlugin } from '../src/index.ts'
 import { installationDatabaseSizes, installationRecentBackup } from '../src/backup-contracts.ts'
@@ -23,7 +23,8 @@ describe('installation.recentBackup with a spawner', () => {
         const sqlite = path.join(dataDir, 'notrecode.sqlite')
         yield* fs.makeDirectory(dataDir, { recursive: true })
         yield* Effect.gen(function* () {
-          yield* TestClock.setTime(Date.parse('2026-12-01T00:00:00Z'))
+          // The child that writes the backup reads the machine's clock: from an older one its backup would lie in the future.
+          yield* TestClock.setTime(yield* TestClock.withLive(Clock.currentTimeMillis))
           const kernel = yield* makeKernel([backupPlugin({ home, dataDir, sqlite, expose: false })])
           const recent = kernel.invoke(installationRecentBackup, { maxAgeHours: 24 }).pipe(local)
           const first = yield* recent

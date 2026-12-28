@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Clock, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
 import { TestClock } from 'effect/testing'
@@ -373,21 +373,25 @@ describe('usage.archive', () => {
           names.filter(name => name.endsWith('.tar.gz')),
         )
         yield* Effect.gen(function* () {
-          yield* seeded
-          yield* TestClock.setTime(now)
+          // The backup is written by a real child process, which dates it by the real clock. This test starts at that same time:
+          // from an earlier day the backup would lie in the future, and such a backup never counts as a young one.
+          const start = yield* TestClock.withLive(Clock.currentTimeMillis)
+          const daysAgo = (days: number) => start - days * 86_400_000
+          for (const days of [45, 44, 40, 1]) yield* insert({ at: daysAgo(days), model: 'opus', cost: 1 })
+          yield* TestClock.setTime(start)
           const alone = yield* makeKernel([gated])
           const refused = yield* Effect.flip(alone.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))))
           assert.include(refused.message, 'no verified backup younger than 24 h')
-          assert.lengthOf(yield* rows, 6)
+          assert.lengthOf(yield* rows, 4)
 
           const backed = yield* makeKernel([gated, backupPlugin({ home, dataDir: path.dirname(sqlite), sqlite, expose: false })])
-          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 4 })
-          assert.lengthOf(yield* rows, 2)
+          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 3 })
+          assert.lengthOf(yield* rows, 1)
           assert.lengthOf(yield* backups, 1)
-          yield* insert({ at: now - 40 * 86_400_000, model: 'opus', cost: 1 })
+          yield* insert({ at: daysAgo(42), model: 'opus', cost: 1 })
           yield* TestClock.adjust('23 hours')
-          // 23 hours on, the cutoff passes the 2026-11-20 call too; the backup taken first is still young enough.
-          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 2 })
+          // 23 hours on, the backup taken first is still young enough.
+          assert.deepInclude(yield* backed.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local'))), { deleted: 1 })
           assert.lengthOf(yield* backups, 1)
         }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: sqlite }))))
       }).pipe(Effect.provide(NodeServices.layer)),
