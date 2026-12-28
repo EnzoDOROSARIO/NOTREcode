@@ -581,6 +581,12 @@
       "verdict": "keep",
       "concerns": ["project summary read", "Projects panel and overview"],
       "reason": "One bounded read joins the four sources each project's list and overview show; the panel and its Overview tab only lay out that answer and take their other tabs from other plugins' slots, so there is no second lifecycle waiting behind the line threshold."
+    },
+    {
+      "plugin": "plugins/approved-command",
+      "verdict": "keep",
+      "concerns": ["the ask a person answers by fingerprint", "setting a machine up over ssh and the installer it prints"],
+      "reason": "The ask owns the signed request, the one-use number and the waiting a second request meets, and it answers in the words the helper and the window both read. Preparing a machine writes exactly the files, names and version that ask expects, and removal undoes the same names, so a split would copy that one contract into two packages that must change together."
     }
   ]
 }

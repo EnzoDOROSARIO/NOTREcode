@@ -143,6 +143,10 @@
         "workstream-github": {
           "source": "notrecode:standard"
         },
+        "approved-command": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "fleet": {
           "source": "notrecode:standard",
           "enabled": false

@@ -169,6 +169,7 @@
     "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring",
     "plugins/agent-loop/src/contributions/sources.ts → @notrecode/runs/authoring",
     "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/runs/authoring",
-    "plugins/tweet-context/src/builtin.ts → @notrecode/artifacts/node"
+    "plugins/tweet-context/src/builtin.ts → @notrecode/artifacts/node",
+    "plugins/approved-command/src/ssh.ts → @notrecode/compute/ssh"
   ]
 }
