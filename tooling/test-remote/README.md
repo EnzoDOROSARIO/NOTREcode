@@ -293,6 +293,11 @@ of `unit --changed`, so of those files it runs:
   input when the change is in its own package;
 - the touched test files, then the closest tests, up to 60 recorded seconds, and no single file over 30.
 
+An answer runs at most 300 files (`mostRun` in `changed.ts`). Past that cap the files are ranked: the tree rules, the touched
+test files, the touched tree guards, the closest tests (one, two, then three steps away from a changed file), the tests of a
+changed package, then the rest; recorded before unrecorded, shorter before longer, then by name. `guards: 'all'` keeps its old
+answer and is not capped.
+
 The last lines name every file left out and why, and the landing gate still runs every guard. **A guard that reads the tree in a
 child process has no recorded input: outside its own package only the gate runs it.** The preflight answers for the gate, so it
 keeps every guard and takes the gate's 900 recorded seconds.
@@ -303,7 +308,8 @@ guards, the tests of a touched package and the tests that import a changed modul
 fill the budget with files nothing connects to the change. **A test that reaches the change only through other modules, in
 another package, is left to the unit run on main.** The verdict says so: `Green (narrowed)`, then a last line with the
 files that ran, the files left and why. `wait <id>` prints that line too. The 40 changes landed before 2026-12-23 need 66
-to 292 of 3,104 unit files this way.
+to 292 of 3,104 unit files this way. The last line has the form `Narrowed: <run> unit files in this run, <left> left to main`
+(or `to gate`), with `run + left` equal to the files selected.
 
 ## Every system file on main
 
