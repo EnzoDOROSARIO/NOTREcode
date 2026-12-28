@@ -81,6 +81,10 @@ pull request is read once more and, still ready with the same head, closed. It w
 
 `prSteward.merge` refuses a draft too.
 
+`DECIDED` The workspace guard for landing commands also refuses direct `gh pr close` and `gh pr merge` in a queue checkout, through both `shell.run` and the launched agent's `shell.guard`. The checked close operation still calls GitHub through its own process service. If that call fails, read the current state and preview the checked operation again.
+
+- [ ] **IN FLIGHT** Refuse direct close and merge commands and correct the next step after a failed close. When verification resumes, run the workspace shell guard and landing close tests with and without the change. Mail 4cc85619 ^pr9cmd7s
+
 ## After the first review
 
 - The own addresses are a setting of the whole queue, `integration-queue.ownAuthors` (`own_authors` in `landq.conf` for a lander),

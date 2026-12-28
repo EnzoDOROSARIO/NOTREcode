@@ -6,7 +6,8 @@ import { Config, Effect, type FileSystem, Option, type Path } from 'effect'
 import { shellSegmentsOf } from './shell-segments.ts'
 
 /**
- * Agents land through the landing queue; the local `main` bookmark is the repository's landed line, never theirs to
+ * Agents land through the landing queue. Direct pull request merges and closes skip its checks. The local `main`
+ * bookmark is the repository's landed line, never theirs to
  * move. Another thread's workspace shares the same repository (jj bookmarks are repository-wide), so one `jj bookmark
  * set main` or `git update-ref refs/heads/main` in an agent's shell conflicts every other thread's base. The guard reads
  * the command text before `shell.run` spawns it and names the queue as the way to land.
@@ -15,7 +16,8 @@ import { shellSegmentsOf } from './shell-segments.ts'
  * `tooling/land-queue/landq.sh`. Any other repository (a dotfiles checkout, a client project) keeps its own `main`.
  */
 
-const wrappers = new Set(['sudo', 'command', 'exec', 'env'])
+const wrappers = new Set(['sudo', 'command', 'exec', 'env', 'time', 'nohup'])
+const shells = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/u
 const programOf = (token: string): string => token.split(/[\\/]/u).at(-1) ?? token
 
@@ -217,10 +219,38 @@ const gitTouchesMain = (rest: ReadonlyArray<string>): boolean => {
   return false
 }
 
-/** One segment that would move local main, and the directory it runs in (`undefined`: the text does not say). */
-interface LocalMainMove {
+// Direct GitHub writes skip the queue's head and coverage checks. Never echo the command's arguments in a refusal.
+const pullRequestRefusals = new Map([
+  ['close', 'Direct `gh pr close` skips the check that every commit is covered. Preview `landing.closePullRequest` without `confirm` first.'],
+  ['merge', 'Direct `gh pr merge` skips the landing checks. Queue the reviewed line with `landing.enqueue`.'],
+])
+
+const pullRequestRefusal = (args: ReadonlyArray<string>) => {
+  let pr = false
+  for (let index = 0; index < args.length; index++) {
+    const word = args[index]
+    if (word === undefined) break
+    if (word === '-R' || word === '--repo') {
+      index += 1
+      continue
+    }
+    if (word.startsWith('-R') || word.startsWith('--repo=')) continue
+    if (pr) {
+      if (args[index + 1] === '--help' || args[index + 1] === '-h') return undefined
+
+      return pullRequestRefusals.get(word.endsWith(')') ? word.slice(0, -1) : word)
+    }
+    if (word !== 'pr') break
+    pr = true
+  }
+  return undefined
+}
+
+/** One command that bypasses the landing queue and the directory it runs in. */
+interface LandingCommand {
   readonly segment: string
   readonly directory: string | undefined
+  readonly reason: string
 }
 
 /** A directory word the guard can follow: no expansion but a leading `~`. */
@@ -255,25 +285,33 @@ const repositoryWordOf = (name: string, rest: ReadonlyArray<string>): Option.Opt
 }
 
 /**
- * Each command-line segment that would move or publish the local `main` bookmark, with the directory it runs in. Split
+ * Each command-line segment that bypasses the queue, with the directory it runs in. Split
  * like the git guard (separators, wrappers, `NAME=value`); a `cd` earlier on the line moves the directory of the later
  * segments, so `cd ~/dev/other && jj git push -b main` is read in `~/dev/other`.
  */
-const localMainMovesOf = (input: {
+const landingCommandsOf = (input: {
   readonly command: string
   readonly cwd: string | undefined
   readonly home: string | undefined
-  /** Absent: only which segments move main matters, and every directory reads `undefined`. */
+  /** Absent when only the command text matters. */
   readonly path: Path.Path | undefined
-}): ReadonlyArray<LocalMainMove> => {
-  const moves: Array<LocalMainMove> = []
+}): ReadonlyArray<LandingCommand> => {
+  const moves: Array<LandingCommand> = []
   let directory = input.cwd
   for (const { segment, words } of shellSegmentsOf(input.command)) {
     const tokens = [...words]
     while (tokens.length > 0) {
       const first = tokens[0]
-      if (first !== undefined && (wrappers.has(first) || assignment.test(first))) tokens.shift()
-      else break
+      if (first !== undefined && assignment.test(first)) tokens.shift()
+      else if (first !== undefined && wrappers.has(programOf(first))) {
+        tokens.shift()
+        while (tokens[0]?.startsWith('-') === true) {
+          if (programOf(first) === 'command' && (tokens[0] === '-v' || tokens[0] === '-V')) break
+          const option = tokens.shift()
+          if (option === '-u' || option === '--unset' || option === '--user') tokens.shift()
+          if (option === '--') break
+        }
+      } else break
     }
     const [program, ...rest] = tokens
     if (program === undefined) continue
@@ -282,20 +320,36 @@ const localMainMovesOf = (input: {
       directory = resolveDirectory({ base: directory, word: rest[0], home: input.home, path: input.path })
       continue
     }
+    if (shells.has(name)) {
+      // The hook can receive either a quoted script or an argv joined with spaces.
+      const option = rest.findIndex(word => !word.startsWith('-') || /^-[a-zA-Z]*c[a-zA-Z]*$/u.test(word))
+      if (option >= 0 && rest[option]?.startsWith('-') === true) {
+        const script = rest[option + 1] ?? ''
+        const command = /\s/u.test(script) ? script : rest.slice(option + 1).join(' ')
+        moves.push(...landingCommandsOf({ ...input, command, cwd: directory }))
+      }
+      continue
+    }
+    if (name === 'gh') {
+      const reason = pullRequestRefusal(rest)
+      if (reason !== undefined) moves.push({ segment, directory, reason })
+      continue
+    }
     const touches = (name === 'jj' && jjTouchesMain(rest)) || (name === 'git' && gitTouchesMain(rest))
     if (!touches) continue
     const named = repositoryWordOf(name, rest)
     moves.push({
       segment: segment.slice(0, 120),
+      reason: refusal(segment.slice(0, 120)),
       directory: Option.isSome(named) ? resolveDirectory({ base: directory, word: named.value, home: input.home, path: input.path }) : directory,
     })
   }
   return moves
 }
 
-/** The first segment that would move or publish the local `main` bookmark, wherever it runs, or `undefined` when none does. */
-export const localMainMoveOf = (command: string): string | undefined =>
-  localMainMovesOf({ command, cwd: undefined, home: undefined, path: undefined })[0]?.segment
+/** The first guarded segment, before resolving its repository. */
+export const guardedLandingCommandOf = (command: string): string | undefined =>
+  landingCommandsOf({ command, cwd: undefined, home: undefined, path: undefined })[0]?.segment
 
 const refusal = (segment: string): string =>
   `\`${segment}\` would move or publish the local main bookmark, which is the repository's landed line: changes land through the landing queue. Leave local main alone; land this thread with \`landing.enqueue\`, or keep work on a bookmark of its own with \`jj bookmark create <name> -r @\`.`
@@ -332,10 +386,10 @@ export const localMainGuardContributions = (options: LocalMainGuardOptions) => {
   /** A move whose directory is unknown stays refused: the guard cannot tell it is not the queue's repository. */
   const verdictOf = (command: string, cwd: string | undefined) =>
     Effect.gen(function* () {
-      if (localMainMoveOf(command) === undefined) return Verdict.allow
+      if (guardedLandingCommandOf(command) === undefined) return Verdict.allow
       const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
-      for (const move of localMainMovesOf({ command, cwd, home, path: options.path }))
-        if (move.directory === undefined || (yield* landsThroughQueue(move.directory))) return Verdict.deny(refusal(move.segment))
+      for (const move of landingCommandsOf({ command, cwd, home, path: options.path }))
+        if (move.directory === undefined || (yield* landsThroughQueue(move.directory))) return Verdict.deny(move.reason)
 
       return Verdict.allow
     })

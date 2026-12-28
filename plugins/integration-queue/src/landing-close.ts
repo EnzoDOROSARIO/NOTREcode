@@ -400,15 +400,12 @@ export const closePullRequest = Effect.fn('fleet landing close pull request')(fu
     )
 
   const closed = yield* runGh({ spawner: input.spawner, args: ['pr', 'close', String(number), '--repo', repo], timeout: '60 seconds', maxBytes: 64 * 1024 })
-  if (!closed.ok)
-    return yield* fail(
-      `GitHub did not close pull request #${String(number)}: ${closed.reason}.`,
-      `Run \`gh pr close ${String(number)} --repo ${repo}\` on this host, then try again.`,
-    )
+  const retry = `Check \`gh pr view ${String(number)} --repo ${repo}\`. If it is still open, preview \`landing.closePullRequest\` again without \`confirm\`.`
+  if (!closed.ok) return yield* fail(`GitHub did not confirm closing pull request #${String(number)}: ${closed.reason}.`, retry)
   if (closed.exitCode !== 0)
     return yield* fail(
       `GitHub did not close pull request #${String(number)}: gh pr close exited ${String(closed.exitCode ?? '')}${said(closed.stderr) === '' ? '' : `: ${said(closed.stderr)}`}.`,
-      `Run \`gh pr close ${String(number)} --repo ${repo}\` on this host, then try again.`,
+      retry,
     )
 
   return { number, head, action: 'closed', commits: coverage }

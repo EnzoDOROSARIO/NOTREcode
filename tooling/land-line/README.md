@@ -10,6 +10,11 @@ bash "$NOTRECODE_FLEET_DIR/landq.sh" stage "$tip" "$bookmark" [--repo <landing w
 `--repo` (or `LAND_LINE_REPO`) names the prepared landing workspace; it defaults to the current folder. The scripts in
 this folder run from that workspace's own `tooling/land-line`: `jj new` changes the landing workspace while they run.
 
+For a pull request taken whole, keep the merge with today's main first and the author's head second. Push the
+reviewed tip, including any corrections above the merge, as a fleet branch and use `landq.sh enqueue <branch>`.
+The staging command refuses a merge before forgetting a workspace or rebasing. Direct `gh pr merge` skips the
+landing checks and is refused in an agent shell in a queue checkout.
+
 ## What it does, in order
 
 1. **Refuses a bookmark as the tip.** Bookmarks move under you (editor extensions, other workspaces, a fixer's push);

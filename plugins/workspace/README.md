@@ -183,6 +183,14 @@ with a jj workspace.
 - The files live in one temporary directory per plugin generation, outside every workspace so no commit snapshots them,
   and are removed with the generation.
 
+## Landing commands in an agent shell
+
+In a checkout with `tooling/land-queue/landq.sh`, the workspace guard protects local main and refuses direct
+`gh pr close` and `gh pr merge` commands. Preview `landing.closePullRequest` without `confirm` to check coverage,
+or queue the reviewed line with `landing.enqueue`. Reads such as `gh pr view` remain available.
+
+The guard reads the command text in `shell.run` and in a launched agent's `shell.guard` hook.
+
 ## Destructive git in a colocated checkout
 
 A colocated checkout (`jj git init --colocate`) keeps `.git` beside `.jj`, both writing one working copy. Git writes it

@@ -1,4 +1,4 @@
-const separators = ['&&', '||', ';', '|', '\n']
+const separators = ['&&', '||', ';', '|', '\n', '&']
 
 /** One command of a line: its text, and its shell words with quotes peeled. */
 interface ShellSegment {
@@ -50,7 +50,9 @@ export const shellSegmentsOf = (command: string): ReadonlyArray<ShellSegment> =>
       word = word ?? ''
       continue
     }
-    const separator = separators.find(candidate => command.startsWith(candidate, index))
+    // A background job ends a command. An ampersand in a file descriptor redirect stays with that command.
+    const redirect = char === '&' && (command[index - 1] === '>' || command[index - 1] === '<' || command[index + 1] === '>')
+    const separator = redirect ? undefined : separators.find(candidate => command.startsWith(candidate, index))
     if (separator !== undefined) {
       endSegment(index)
       index += separator.length - 1

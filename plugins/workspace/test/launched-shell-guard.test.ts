@@ -136,6 +136,37 @@ describe("a launched Claude Code session's Bash hook", () => {
   )
 
   it.live(
+    'sends direct pull request writes through the checked landing operations even with full access',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { root, as, kernel, hook, fs, path } = yield* fullAccessInstallation
+          const marker = path.join(root, 'ran.txt')
+          for (const [verb, operation] of [
+            ['close', 'landing.closePullRequest'],
+            ['merge', 'landing.enqueue'],
+          ] as const) {
+            // Even a broken guard cannot reach GitHub. The gh path does not exist in this scratch folder.
+            const command = `touch ${marker} && ./gh pr ${verb} 12`
+            assert.include(reasonOf(yield* hook(bash('PreToolUse', verb, command))), operation)
+            const refused = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(as), Effect.flip)
+            assert.strictEqual(refused._tag, 'OperationDenied')
+            assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', operation)
+            assert.isFalse(yield* fs.exists(marker))
+          }
+          assert.isUndefined(yield* hook(bash('PreToolUse', 'view', 'gh pr view 12')))
+          const other = path.join(root, 'other')
+          yield* fs.makeDirectory(path.join(other, '.git'), { recursive: true })
+          const claim = { _tag: 'Claim', key: 'other', cwd: other, command: 'gh pr close 12' } as const
+          const allowed = yield* kernel.invoke(shellGuard, claim).pipe(withInvocation(as))
+          assert.strictEqual(allowed._tag, 'Allowed')
+          yield* kernel.invoke(shellGuard, { _tag: 'Release', key: 'other' }).pipe(withInvocation(as))
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'refuses a guarded command on a full-access thread, and the command never runs',
     () =>
       Effect.scoped(

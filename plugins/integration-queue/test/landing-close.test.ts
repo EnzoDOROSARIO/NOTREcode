@@ -74,6 +74,7 @@ const makeCommit = Effect.fnUntraced(function* (git: Git, repo: string, parent: 
 const setup = <B extends { readonly prHead: string }>(input: {
   readonly build: (git: Git, repo: string) => Effect.Effect<B, unknown, FileSystem.FileSystem | Path.Path>
   readonly view?: (calls: number) => { readonly state?: string; readonly isDraft?: boolean; readonly head?: string }
+  readonly closeAnswer?: Answer
   readonly gh?: Answering
   readonly remote?: string
 }) =>
@@ -101,7 +102,7 @@ const setup = <B extends { readonly prHead: string }>(input: {
         }
         if (asked.args[0] === 'pr' && asked.args[1] === 'close') {
           closeCalls.push(line)
-          return Effect.succeed({ stdout: 'closed\n' })
+          return Effect.succeed(input.closeAnswer ?? { stdout: 'closed\n' })
         }
         return Effect.succeed({ code: 1, stderr: 'unexpected gh call\n' })
       })
@@ -185,6 +186,21 @@ describe('landing.closePullRequest', () => {
         assert.include(t.closeCalls[0] ?? '', 'pr close 12 --repo acme/widget')
         assert.notInclude(t.closeCalls[0] ?? '', 'comment')
         assert.strictEqual(t.viewCalls(), 2)
+      }),
+    ),
+  )
+
+  it.live('points a failed close back to a read and a checked preview', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* setup({ build: samePatchBuild, closeAnswer: { code: 1, stderr: 'HTTP 403\n' } })
+        const refused = yield* Effect.flip(t.close({ number: 12, confirm: true }))
+        assert.include(refused.message, 'HTTP 403')
+        assert.include(refused.hint, 'gh pr view 12 --repo acme/widget')
+        assert.include(refused.hint, 'landing.closePullRequest')
+        assert.include(refused.hint, 'without `confirm`')
+        assert.notInclude(refused.hint, 'gh pr close')
+        assert.strictEqual(t.closeCalls.length, 1)
       }),
     ),
   )
