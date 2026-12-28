@@ -2690,6 +2690,10 @@ const selectionLeft = (model: DrawnInput & { readonly selected: ReadonlyArray<st
   return model.selected.filter(id => drawn.has(id))
 }
 
+/** A change nobody pressed for keeps the rows it leaves on screen selected; nothing selected does no work. */
+const selectionAfter = (model: DrawnInput & { readonly selected: ReadonlyArray<string> }, next: Partial<DrawnInput>): ReadonlyArray<string> =>
+  model.selected.length === 0 ? model.selected : selectionLeft({ ...model, ...next })
+
 /** The title the notice names a row by; the row is still drawn unless it was archived, so the id is the last resort. */
 const titleOf = (threads: ReadonlyArray<Thread>, threadId: string): string => threads.find(thread => thread.id === threadId)?.title ?? threadId
 
@@ -4771,7 +4775,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       },
       // Frozen at the human's submit: a page that arrives mid-batch cannot widen what the batch touches.
       ArchiveSelected: $ => {
-        const threadIds = [...new Set($.model.selected)].slice(0, maxSelected)
+        const threadIds = [...new Set(selectionLeft($.model))].slice(0, maxSelected)
         return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds, band: null }).run(ArchiveSelected.make({ threadIds }))
       },
       ArchivedSelected: ($, { archived, refusedThreadId, refusedReason }) => {
@@ -5315,7 +5319,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // How an unheard turn ended (failed, waiting) is only in the row's facts: they are read again, for those rows alone.
         const ended = endedUnheard({ ...$.model, ...read })
         const factsAt = ended.length === 0 ? $.model.factsAt : { ...$.model.factsAt, ...Object.fromEntries(ended.map(facts => [facts.thread, factsStale])) }
-        return $.evolve({ ...read, factsAt, painted: paintedAfter({ ...$.model, ...read }) })
+        return $.evolve({ ...read, factsAt, selected: selectionAfter($.model, read), painted: paintedAfter({ ...$.model, ...read }) })
       },
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
@@ -5385,7 +5389,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return (drawn === null ? $.evolve({ dragging: '' }) : $.evolve({ dragging: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
       },
       DoneSelected: $ => {
-        const selection = $.model.selected
+        const selection = selectionLeft($.model)
         const first = selection[0]
         return first === undefined ? $.evolve({}) : $.evolve({}).run(MarkThread.make({ threadId: first, mark: 'done', selection }))
       },
@@ -5547,7 +5551,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // key is the one that just ended, which starts no read, and Running kept a thread that was done (2026-12-24).
         const same = moved && wantedFacts({ ...$.model, ...read }) === reading?.wanted
         const factsRepeats = same ? $.model.factsRepeats + 1 : $.model.factsRepeats
-        return $.evolve({ ...read, factsRepeats, painted: paintedAfter({ ...$.model, ...read }) })
+        return $.evolve({ ...read, factsRepeats, selected: selectionAfter($.model, read), painted: paintedAfter({ ...$.model, ...read }) })
       },
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this
@@ -5692,10 +5696,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       Ticked: ($, { now }) => {
         const before = new Set(agedRows($.model).map(facts => facts.thread))
         const aged = agedRows({ ...$.model, now }).filter(facts => !before.has(facts.thread))
-        return $.evolve({
+        const read = {
           now,
           factsAt: aged.length === 0 ? $.model.factsAt : { ...$.model.factsAt, ...Object.fromEntries(aged.map(facts => [facts.thread, factsStale])) },
-        })
+        }
+        return $.evolve({ ...read, selected: selectionAfter($.model, read) })
       },
       ReviewsMoved: $ => $.evolve({ factsVersion: $.model.factsVersion + 1 }),
       TurnProgress: ($, { step }) => {
@@ -5704,12 +5709,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
         // own facts are read again (the other rows did not move). A run that settled reads them too, so a background job
         // that just ended drops the row's waiting state even when the job's run never had a chip of its own.
-        return $.evolve({
+        const read = {
           activity: withRunState($.model.activity, step.threadId, step.state),
           facts: step.state === 'running' && known?.waitingOn === 'held' ? { ...$.model.facts, [step.threadId]: holdOver(known) } : $.model.facts,
           factsAt: changed || step.state === null ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
-        })
+        }
+        return $.evolve({ ...read, selected: selectionAfter($.model, read) })
       },
       Failed: ($, { message }) => {
         const failed = $.evolve({

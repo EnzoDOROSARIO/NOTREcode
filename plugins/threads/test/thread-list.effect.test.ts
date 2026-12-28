@@ -4709,6 +4709,65 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  it.effect('scene: a selected subagent that finishes by itself leaves the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('ends', 7), thread('alone', 6)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('ends', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'ends')).toHaveAttribute('data-child-of', 'lead')
+      const picked = Locator.attr('id', 'selection-count')
+      s.click(Locator.attr('id', 'thread-select-start'))
+      for (const id of ['ends', 'alone']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
+      s.expect(picked).toHaveText('2 selected')
+      // Its turn ended, so it drops behind its parent's finished line: it leaves the batch with the screen.
+      s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('ends', false), parent: 'lead' }] }))
+      s.expect(Locator.attr('data-thread', 'ends')).toBeAbsent()
+      s.expect(picked).toHaveText('1 selected')
+      s.click(Locator.attr('id', 'done-selected'))
+        .expectExact(MarkThread.make({ threadId: 'alone', mark: 'done', selection: ['alone'] }))
+        .resolve(MarkThread, ThreadListMessage.RemoteMarked())
+    }),
+  )
+
+  it.effect('scene: a selected subagent whose last step ends leaves the selection', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('ends', 7), thread('alone', 6)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('ends', false), parent: 'lead' },
+            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+          ],
+        }),
+      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'ends', state: 'running' } }))
+      s.expect(Locator.attr('data-thread', 'ends')).toHaveAttribute('data-child-of', 'lead')
+      const picked = Locator.attr('id', 'selection-count')
+      s.click(Locator.attr('id', 'thread-select-start'))
+      for (const id of ['ends', 'alone']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
+      s.expect(picked).toHaveText('2 selected')
+      // Its live step ended, so it drops behind its parent's finished line: it leaves the batch with the screen.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'ends', state: null } }))
+      s.expect(Locator.attr('data-thread', 'ends')).toBeAbsent()
+      s.expect(picked).toHaveText('1 selected')
+      s.click(Locator.attr('id', 'done-selected'))
+        .expectExact(MarkThread.make({ threadId: 'alone', mark: 'done', selection: ['alone'] }))
+        .resolve(MarkThread, ThreadListMessage.RemoteMarked())
+    }),
+  )
+
   it.effect('scene: closing "N waiting" takes the subagents it hides out of the selection', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('parked', 7), thread('alone', 6)], { facts: 'pending' })
