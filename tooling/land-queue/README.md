@@ -604,7 +604,9 @@ rest had printed by then, the round or run still going included (`rest_logs`), s
 read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cascade). `LAND_FLOOR_EARLY=0` restores the
 old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
 selected, planned, floor-late, shards, shards-end, rest, then steps-end, triaged and gates-end for the time after the
-slowest step. The selection and the cache plan read a copy of the record (`node_modules/.land-record`, named by
+slowest step. The kept copy also records the host's one-minute load average before installation and when the gate
+keeps its logs. Two rows, `<epoch>\tload1-start\t<value>` and `<epoch>\tload1-end\t<value>`, follow the phases
+even when the unit step never started. A missing reading is `?`. The selection and the cache plan read a copy of the record (`node_modules/.land-record`, named by
 `LAND_TEST_RECORD`), because the floor writes Vitest's own beside them. `test/floor-early-stub.sh [<land-git.sh>]` proves the order and
 that a red in any part refuses.
 

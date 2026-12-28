@@ -128,6 +128,17 @@ note=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 b
 check "the verdict names the load as a number" 'echo "$note" | grep -Eq "^; load [0-9]+\.[0-9]+ over -1: 2 unit workers here$"'
 caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=100000 bash -c '. "$1"; eval "$QUICK"; load_cap; echo "$MAX_WORKERS ${SHARD_LOCAL_MAX_WORKERS:-none}"' _ "$LG" 9>&-)
 check "load under the limit: the configured count stays" '[ "$caps" = "4 none" ]'
+# The scratch checkout has no gate scripts. This refusal comes before the unit step creates phases.tsv.
+kept=$(LAND_SOURCE_ONLY=1 LAND_G="$T/early-gates" LAND_W="$T/work" bash -c '
+  . "$1"; eval "$QUICK"
+  unset LANDER_MAX_WORKERS_UNDER_LOAD
+  MEMBERS=(early)
+  gates && exit 1
+  [ "$FAILGATE" = host ] || exit 1
+  keep_gate_logs host' _ "$LG" 9>&-)
+check "even an early refusal without a worker cap keeps both load readings" '[ -n "$kept" ] && grep -Eq "^[0-9]+	load1-start	[0-9]+[.][0-9]+$" "$kept/phases.tsv" && grep -Eq "^[0-9]+	load1-end	[0-9]+[.][0-9]+$" "$kept/phases.tsv"'
+unknown=$(LAND_SOURCE_ONLY=1 bash -c '. "$1"; PATH=/none host_load 2>/dev/null' _ "$LG" 9>&-)
+check "an unreadable load stays unknown" '[ "$unknown" = "?" ]'
 fi
 
 if want shard; then

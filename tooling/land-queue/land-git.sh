@@ -41,15 +41,20 @@ NO_SHARD=${LAND_NO_SHARD:-${LANDER_NO_SHARD:-0}}; MAX_WORKERS=${LAND_MAX_WORKERS
 # load_cap: a host whose load1 is over LANDER_LOAD_LIMIT (16) when a gate starts runs its unit workers, here and in its
 # own shard, at LANDER_MAX_WORKERS_UNDER_LOAD (2026-12-07: m1 ran 4 workers at load 22-33 and 8 of 39 failures were
 # 10 s timeouts). Unset key = no cap. LOADNOTE says so in the verdict.
-LOADNOTE=""
+host_load() {
+  local load
+  # A French Mac prints 9,5 without LC_ALL=C.
+  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || LC_ALL=C sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}')
+  if [[ $load =~ ^[0-9]+([.][0-9]+)?$ ]]; then echo "$load"; else echo '?'; fi
+}
 load_cap() {
-  local limit=${LANDER_LOAD_LIMIT:-16} cap=${LANDER_MAX_WORKERS_UNDER_LOAD:-} load
-  [ -n "$cap" ] || return 0
-  load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}') # LC_ALL: a French Mac says 9,5
-  awk -v l="${load:-0}" -v m="$limit" 'BEGIN { exit !(l > m) }' || return 0
+  local limit=${LANDER_LOAD_LIMIT:-16} cap=${LANDER_MAX_WORKERS_UNDER_LOAD:-}
+  LOADNOTE=""; GATE_LOAD_START=$(host_load)
+  [ -n "$cap" ] && [ "$GATE_LOAD_START" != '?' ] || return 0
+  LC_ALL=C awk -v l="$GATE_LOAD_START" -v m="$limit" 'BEGIN { exit !(l > m) }' || return 0
   [ "$cap" -lt "$MAX_WORKERS" ] && MAX_WORKERS=$cap
   export SHARD_LOCAL_MAX_WORKERS=$cap
-  LOADNOTE="; load $load over $limit: $cap unit workers here"
+  LOADNOTE="; load $GATE_LOAD_START over $limit: $cap unit workers here"
 }
 # One persistent Vitest transform cache per host (shard-unit.ts passes --fsModuleCachePath); unset = off.
 [ -n "${LANDER_VITEST_CACHE_DIR:-}" ] && export LAND_VITEST_CACHE_DIR=$LANDER_VITEST_CACHE_DIR
@@ -2127,11 +2132,17 @@ keep_deferred() { # keep_deferred <target file> <list> [branch...]: copies the l
 GATE_KEEP_FILES='guards.txt direct.files handback failed.files direct.unrun linked.unrun unrun.files cut.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv phases.first.tsv host.retries floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
+  local ended load_end
+  ended=$(date +%s); load_end=$(host_load)
   [ "$1" = refused ] || a=$a-$1
   mkdir -p "$a" || return 0
   gate_steps
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
+  # The unit step rewrites phases.tsv on retry and an install failure never starts it. Keep the pair with the final copy.
+  if [ -n "${GATESTART:-}" ]; then
+    printf '%s\tload1-start\t%s\n%s\tload1-end\t%s\n' "$GATESTART" "${GATE_LOAD_START:-?}" "$ended" "$load_end" >>"$a/phases.tsv"
+  fi
   [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/lost.note "$G"/shards/rc "$G"/shards/*.log "$G"/shards/*.log.batch "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
