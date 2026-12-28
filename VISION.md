@@ -165,6 +165,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ Web fetch returns readable markdown and is guarded against requests to internal addresses. Web search works over pluggable providers.
 6. ✓ Tool search: a small toolset is always loaded and the rest is found on demand, on every channel. Agents defer their catalog; an MCP client without its own tool search and the web page's WebMCP list a core plus `tools.search`, `tools.describe` and `tools.call` (11 tools, ~1.7k tokens instead of 305 tools, ~55k with the `full` profile), and `tools.call` runs any tool they do not list. Claude Code still gets every tool and defers them itself. `notre tools surface mcp` shows what each channel lists.
 7. ✓ Tools from MCP servers become operations any agent or plugin can call.
+7a. ✓ Agents can add, switch and remove MCP servers for you: a new server or a new secret asks you first, a key typed in plain text is refused, and removing needs a confirmation. An agent's `config.set` of which servers' read tools reach the shared catalog (`mcp.exposeReadToolsFrom`) asks you first, and in your full-access thread it sets them, so a new agent finds the read tool by search.
 8. ✓ Skills cost no context until a task needs them.
 9. ✓ Dev servers and watchers keep running across harness restarts and reloads.
 10. ○ Attach to a running process's terminal and hand it between owners. missing: attaching to a running process's terminal, and handing it between owners, is not built.

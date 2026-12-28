@@ -68,7 +68,7 @@ const gatewayCore = [
 ]
 
 const gatewayExposed = ['mcp.*']
-const gatewayExcluded = ['mcp.servers.*', 'mcp.approvals.*']
+const gatewayExcluded = ['mcp.approvals.*']
 
 /** The header the serve's `/mcp` reads a forwarded caller's claim from (`forwardedCallerHeader` in `@notrecode/mcp`). */
 const forwardedCallerHeader = 'x-notrecode-forwarded-caller'

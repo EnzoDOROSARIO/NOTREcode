@@ -68,7 +68,13 @@ const turnsPlugin = definePlugin({
     contribute(agentTurnPerson).impl({
       name: 'fixture',
       run: ({ threadId }) =>
-        Effect.succeed(threadId === 'lee' ? { _tag: 'Person', person: lee } : threadId === 'unreadable' ? { _tag: 'Unknown' } : { _tag: 'NoTurn' }),
+        Effect.succeed(
+          threadId === 'lee'
+            ? { _tag: 'Person' as const, person: lee, onlyPerson: true }
+            : threadId === 'unreadable'
+              ? { _tag: 'Unknown' as const }
+              : { _tag: 'NoTurn' as const },
+        ),
     }),
   ]),
 })

@@ -51,6 +51,7 @@ import { toolsCall, toolsDescribe, toolsIds, toolsSurface, type SurfaceChannel, 
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { McpServerAsks, type ReadStored, ServerAliases, type TurnOperations } from '@notrecode/runtime-contracts/mcp-server-asks'
 
 export interface McpPluginOptions {
   /** How long connecting to one server (spawn, initialize, list tools) may take before it is reported as failed. Default 10 seconds. */
@@ -155,10 +156,6 @@ const migrations = [
   },
 ]
 
-/** The secret aliases a signed-in server's tokens are stored under: `MCP_LINEAR_TOKEN` holds `Bearer …`. */
-const tokenAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_TOKEN`
-const refreshAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_REFRESH`
-
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
 const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${WallClock.randomId()}` })
 
@@ -169,7 +166,9 @@ const personOnly = {
     Effect.map(Effect.service(CurrentInvocation), invocation =>
       Participants.actsAsPerson(invocation.participant)
         ? Verdict.allow
-        : Verdict.deny('only a person signs in to an MCP server; ask the user to run notre mcp login'),
+        : Verdict.deny(
+            'only a person signs in to an MCP server. Tell the person to run `notre mcp login <name>` in a terminal, or to type `/mcp-servers` in the message box of the web app and sign in from the panel, then try again.',
+          ),
     ),
 }
 
@@ -179,10 +178,12 @@ const pendingMillis = 10 * 60 * 1000
 const storeTokens = (kernel: KernelShape, name: string, tokens: Tokens) =>
   Effect.gen(function* () {
     yield* Participants.asPartOf('mcp')(
-      kernel.invoke(secretsSet, { value: Redacted.make(`Bearer ${tokens.access_token}`), alias: tokenAlias(name), replace: true }),
+      kernel.invoke(secretsSet, { value: Redacted.make(`Bearer ${tokens.access_token}`), alias: ServerAliases.token(name), replace: true }),
     )
     if (tokens.refresh_token !== undefined)
-      yield* Participants.asPartOf('mcp')(kernel.invoke(secretsSet, { value: Redacted.make(tokens.refresh_token), alias: refreshAlias(name), replace: true }))
+      yield* Participants.asPartOf('mcp')(
+        kernel.invoke(secretsSet, { value: Redacted.make(tokens.refresh_token), alias: ServerAliases.refresh(name), replace: true }),
+      )
   }).pipe(
     Effect.mapError(
       error =>
@@ -272,12 +273,6 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 })
 
-const credentialKey = /token|key|secret|password|passwd|auth|credential|cookie|session|dsn/i
-const credentialValue = /^(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|glpat-|AKIA)|^[A-Za-z0-9_+/=-]{32,}$/
-
-/** A value is reported as a reference when its name or its shape says credential (`API_KEY`, `Bearer …`, `sk-…`, a long random string). */
-const looksSecret = (key: string, value: string) => credentialKey.test(key) || credentialValue.test(value) || /^(?:bearer|basic|token)\s/i.test(value)
-
 /** A credential-looking header or environment value becomes `secret:<KEY>`: a stored config is reported, never its credentials. */
 const redactConfig = (server: ServerConfig) => {
   const redacted: Array<string> = []
@@ -285,7 +280,7 @@ const redactConfig = (server: ServerConfig) => {
     values === undefined
       ? undefined
       : Record.map(values, (value, key) => {
-          if (value.startsWith('secret:') || !looksSecret(key, value)) return value
+          if (value.startsWith('secret:') || !McpServerAsks.looksSecret(key, value)) return value
           redacted.push(key)
           return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
         })
@@ -318,6 +313,14 @@ const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
  * `mcp.<server>.<tool>` operation per remote tool) and the event seam (`events.*`). Its `operations` and `version`
  * follow the servers' tool lists, so `Kernel.refresh` re-registers them; connections and events outlive generations.
  */
+/** The operations the MCP judge asks who the owner is and which approval mode is set. */
+const turnOperations: TurnOperations = {
+  membersMe: 'members.me',
+  threadsGet: 'threads.get',
+  approvalsGetMode: 'approvals.getMode',
+  turnPerson: 'agent.turn.person',
+}
+
 export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlClient | ChildProcessSpawner.ChildProcessSpawner | Secrets> => {
   const events: EventHub = makeEventHub({ retain: options.retainEvents ?? 256 })
   /** The store and secrets of the generation that set up last: a token refresh between calls reads them. */
@@ -336,7 +339,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const client = yield* current.store.oauthClient(input.server)
       if (Option.isNone(client)) return false
       const kernel = yield* input.handle.current
-      const refreshToken = yield* current.secrets.resolve(`secret:${refreshAlias(input.server)}`)
+      const refreshToken = yield* current.secrets.resolve(`secret:${ServerAliases.refresh(input.server)}`)
       const oauth = yield* Effect.promise(() => import('./oauth.ts'))
       const tokens = yield* oauth.McpOAuth.refresh(input.server, client.value, Redacted.value(refreshToken))
       yield* storeTokens(kernel, input.server, tokens).pipe(withInvocation(refresher()))
@@ -425,6 +428,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
 
           return found
         })
+      const readStored: ReadStored = name => Effect.map(store.all, rows => Option.fromUndefinedOr(rows.find(row => row.name === name)))
       const contributions: ReadonlyArray<Contribution> = [
         // `defaultExposures: false` offers only what plugins mark themselves: every row here carries `harnessDefault`, so
         // the gate below drops them. The rest of the catalog lives beside the plugins that own the operations (composition
@@ -498,6 +502,15 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         }),
         contribute(mcpServersDisable).impl({ name: 'store', run: input => switched(input.name, true) }),
         contribute(mcpServersEnable).impl({ name: 'store', run: input => switched(input.name, false) }),
+        // An agent's add or enable starts a program here: its own question, one card (`@notrecode/runtime-contracts/mcp-server-asks`).
+        contribute(mcpServersAdd).admit({
+          name: 'server-asks',
+          guard: input => McpServerAsks.judgeServerAdds(readStored, mcpServersAdd.id, turnOperations)([input.server]),
+        }),
+        contribute(mcpServersEnable).admit({
+          name: 'server-asks',
+          guard: input => McpServerAsks.judgeServerEnable(readStored, mcpServersEnable.id, turnOperations)(input.name),
+        }),
         contribute(mcpServersRefresh).impl({
           name: 'pool',
           run: input =>
@@ -564,7 +577,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               yield* store.putOauthClient(name, waiting)
               yield* store.put({
                 ...server,
-                transport: { ...server.transport, headers: { ...server.transport.headers, Authorization: `secret:${tokenAlias(name)}` } },
+                transport: { ...server.transport, headers: { ...server.transport.headers, Authorization: `secret:${ServerAliases.token(name)}` } },
               })
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(name))
               yield* refreshKernel
@@ -585,14 +598,14 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   message: `no MCP server named ${input.name}; mcp.servers.list shows the configured ones`,
                 })
               const signedOut = yield* store.removeOauthClient(input.name)
-              const reference = `secret:${tokenAlias(input.name)}`
+              const reference = `secret:${ServerAliases.token(input.name)}`
               if (server.transport._tag === 'Http' && server.transport.headers?.['Authorization'] === reference) {
                 const headers = Record.remove(server.transport.headers, 'Authorization')
                 yield* store.put({ ...server, transport: { _tag: 'Http', url: server.transport.url, headers } })
               }
               const kernel = yield* Kernel
               // A token another backend already lost is signed out too: removing what is not stored changes nothing.
-              yield* Effect.forEach([tokenAlias(input.name), refreshAlias(input.name)], alias =>
+              yield* Effect.forEach([ServerAliases.token(input.name), ServerAliases.refresh(input.name)], alias =>
                 Participants.asPartOf('mcp')(kernel.invoke(secretsRemove, { alias, confirm: true })).pipe(Effect.ignore),
               )
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(input.name))

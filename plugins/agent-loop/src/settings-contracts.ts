@@ -42,11 +42,12 @@ export const defaultTools: ReadonlyArray<string> = [
 
 /**
  * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
- * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
+ * is large. The `mcp.servers.*` operations stay in reach: an agent adds a server itself, and a server that starts a program
+ * asks first (`packages/runtime-contracts/src/mcp-server-asks.ts`). `tools.list` returns every schema at once, so it stays out.
  * `fs.reveal` opens the server's file manager for the installation's own user only and refuses an agent, so it stays out.
  * An agent that names its own `tools` gets it only by naming it in `deferredTools` (the web dev agent does).
  */
-export const defaultAgentCatalog: ReadonlyArray<string> = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']
+export const defaultAgentCatalog: ReadonlyArray<string> = ['@exposed', 'mcp.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']
 
 export const DeferredMode = Schema.Literals(['auto', 'always', 'off'])
 export type DeferredMode = typeof DeferredMode.Type
@@ -150,7 +151,7 @@ const AgentDefinition = Schema.Struct({
   maxSteps: Schema.optionalKey(PositiveCount),
   /**
    * The catalog beyond `tools`: `@exposed` (what plugins mark, `tools.list`), operation ids, `prefix.*`, and `!pattern`
-   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']`
+   * to leave some out. Default for an agent without `tools`: `['@exposed', 'mcp.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']`
    * (the exposed tools and every MCP server's tools); for an agent with `tools`: none.
    */
   deferredTools: Schema.optionalKey(Schema.Array(Schema.String)),

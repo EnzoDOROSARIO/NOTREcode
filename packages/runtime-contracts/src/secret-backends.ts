@@ -7,7 +7,7 @@ import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts
 import { RedactedString } from './redacted-string.ts'
 
 /** The alias a `secret:ALIAS` reference names, without the prefix (`secret:ANTHROPIC_API_KEY` is `ANTHROPIC_API_KEY`). */
-const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
+export const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
   description: 'Letters, digits and underscores, not starting with a digit: the alias a `secret:` reference names.',
 })
 

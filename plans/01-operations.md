@@ -49,7 +49,7 @@ thread it works in, and one that can not be read asks. An `agent` the call names
 thread of another installation writes plain text there unasked; anything else, or a second address, asks. What the server itself
 writes for a turn into its own thread (a question's row, a review's card, a helper's result) says so with `AskedAddress.ownRow`. A subscription
 for a thread of another installation asks each time one is made (`threads.subscribe`, `standing`), also from a turn that works in that thread; its notices then go there unasked. What changes the code that runs here
-(plugins, packs, presets, MCP servers) or runs on another machine declares it. An action asks once: the operations it calls to do its
+(plugins, packs, presets, MCP servers) or runs on another machine declares it. `mcp.servers.add` and `mcp.servers.enable` ask by their own rule on top: a key typed as plain text is refused, a person's turn passes, a service passes unless it names a server's own key, and an agent in full access passes only in a turn the owner started, unless it names a `secret:` that is not stored for that server at that address (then it asks once). The rule goes by who STARTED the turn, so a mail that joins a turn the owner already started counts as the owner's; accepted. An action asks once: the operations it calls to do its
 work run in its plugin's own name for the same person (`Participants.asPartOf`), so the one yes covers them, and every right still
 follows that person. A service's own call stays its own, so a server's job keeps acting for whom it acted for. A command or text the
 caller passes through is not such work: it is asked about by what it says. A tool that changes something and says nothing of it is

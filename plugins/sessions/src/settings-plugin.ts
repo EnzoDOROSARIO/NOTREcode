@@ -1,11 +1,13 @@
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { WireError } from '@notrecode/kernel/errors'
 import { Host } from '@notrecode/host'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { McpServerAsks, McpServerLike, type ReadStored, storedHidden, type TurnOperations } from '@notrecode/runtime-contracts/mcp-server-asks'
+import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import type { HarnessSource, ImportItem, SettingsFile } from './settings-contracts.ts'
 import { sessionsSettingsApply, sessionsSettingsPreview } from './settings-contracts.ts'
 import { HarnessSettingsReaders, type HarnessFileRole, type HarnessSourceFile } from './settings-readers.ts'
@@ -24,7 +26,55 @@ interface SourceFileSpec {
   readonly path: string
 }
 
-const decodeServers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ server: Schema.Struct({ name: Schema.String, transport: Schema.Json }) })))
+/** The operations the MCP judge asks who the owner is and which approval mode is set. */
+const turnOperations: TurnOperations = {
+  membersMe: 'members.me',
+  threadsGet: 'threads.get',
+  approvalsGetMode: 'approvals.getMode',
+  turnPerson: 'agent.turn.person',
+}
+
+const McpAddInput = Schema.Struct({ server: McpServerLike })
+
+// The MCP server adds the guard judged, per call: the apply adds only those, read again the same way. The record is a
+// fingerprint of the adds, keyed by the call (`callKeyOf`): a process-wide map, so the question and the yes that follows
+// it may run in different fibers. An apply takes its entry out when it runs. A refused question leaves no entry, and the
+// map keeps at most `judgedLimit` entries, the oldest going first; a missing entry skips the adds.
+const judgedAddsOf = () => processState({ key: 'sessions.settings.judged-adds', make: () => new Map<string, string>() })
+const judgedLimit = 32
+const rememberJudged = (key: string, fingerprint: string) => {
+  const judged = judgedAddsOf()
+  judged.delete(key)
+  judged.set(key, fingerprint)
+  for (const oldest of judged.keys()) {
+    if (judged.size <= judgedLimit) break
+    judged.delete(oldest)
+  }
+}
+const addsFingerprint = (items: ReadonlyArray<ImportItem>) => JSON.stringify(items.map(item => item.input))
+
+const decodeServers = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ server: Schema.Struct({ name: Schema.String, transport: Schema.Json }), redacted: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  ),
+)
+
+/** A stored server whose key the store redacted (`secret:<KEY>` in its config) shows that key as not shown: it reads as changed. */
+const hideRedacted = (server: McpServerLike, redacted: ReadonlyArray<string>): McpServerLike => {
+  if (redacted.length === 0) return server
+  const hide = (values: Record<string, string>) => Record.map(values, (value, key) => (redacted.includes(key) ? storedHidden : value))
+  const transport = server.transport
+  const hidden =
+    transport._tag === 'Stdio'
+      ? transport.env === undefined
+        ? transport
+        : { ...transport, env: hide(transport.env) }
+      : transport.headers === undefined
+        ? transport
+        : { ...transport, headers: hide(transport.headers) }
+
+  return { ...server, transport: hidden }
+}
 
 const ListedRules = Schema.Struct({
   rules: Schema.Array(Schema.Struct({ name: Schema.String, tool: Schema.String, match: Schema.optionalKey(Schema.String) })),
@@ -197,11 +247,27 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
             : items.includes(item.id) && item.status !== 'same' && item.status !== 'unsupported' && item.status !== 'unavailable',
         )
 
+      // The call a judgement belongs to: who calls, in which thread and project, with which input. The correlation id is not
+      // part of it: a yes given later is a new call with the same participant, thread, project and input.
+      const callKeyOf = (input: typeof sessionsSettingsApply.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const project = yield* projectOf(input.project)
+
+          return JSON.stringify([invocation.participant.id, invocation.participant.kind, invocation.scope.thread ?? null, project ?? null, input])
+        })
+
       const apply = (input: typeof sessionsSettingsApply.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const planned = yield* preview(input.project === undefined ? { source: input.source } : { source: input.source, project: input.project })
           const selected = new Set(selectedFor(planned.items, input.items).map(item => item.id))
+          // The servers this apply would add must be the ones the guard judged; a file changed since then adds none of them.
+          const adds = selectedFor(planned.items, input.items).filter(item => item.operation === 'mcp.servers.add' && item.input !== null)
+          const callKey = yield* callKeyOf(input)
+          const judged = judgedAddsOf().get(callKey)
+          judgedAddsOf().delete(callKey)
+          const unchanged = judged !== undefined && judged === addsFingerprint(adds)
           const applied: Array<{ id: string; ok: boolean; error: string | null }> = []
           const skipped: Array<{ id: string; reason: string }> = []
           // One call per item, in preview order: each keeps its own journal entry and a refusal never aborts the batch.
@@ -213,6 +279,13 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
             }
             if (item.operation === null || item.input === null) {
               skipped.push({ id: item.id, reason: item.reason ?? 'no operation to run' })
+              continue
+            }
+            if (item.operation === 'mcp.servers.add' && !unchanged) {
+              skipped.push({
+                id: item.id,
+                reason: 'the MCP servers changed since the question was read, so none was added: run the same apply again to ask about them',
+              })
               continue
             }
             const call = kernel.invokeEncoded(item.operation, item.input)
@@ -230,9 +303,51 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           return { applied, skipped }
         }).pipe(Effect.withSpan('sessions settings apply'))
 
+      // The servers a batch would add are judged as the apply reads them now, by the same rule `mcp.servers.add` asks by:
+      // one question names each of them, and the yes covers exactly those. The inner calls then run as this service.
+      const guardApply = (input: typeof sessionsSettingsApply.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const readStored: ReadStored = name =>
+            Effect.gen(function* () {
+              const rows = yield* kernel.invokeEncoded('mcp.servers.config', {}).pipe(Effect.flatMap(decodeServers))
+              const row = rows.find(entry => entry.server.name === name)
+              if (row === undefined) return Option.none<McpServerLike>()
+              const server = yield* Schema.decodeUnknownEffect(McpServerLike)(row.server)
+
+              return Option.some(hideRedacted(server, row.redacted ?? []))
+            })
+          const planned = yield* preview(input.project === undefined ? { source: input.source } : { source: input.source, project: input.project }).pipe(
+            Effect.option,
+          )
+          if (Option.isNone(planned))
+            return Verdict.deny(
+              `the settings plan for ${input.source} cannot be read, so the MCP servers it would add cannot be shown. Next: run \`notre sessions settings preview --source ${input.source}\` to see why, then apply again.`,
+            )
+          const adds = selectedFor(planned.value.items, input.items).filter(item => item.operation === 'mcp.servers.add' && item.input !== null)
+          const decoded = yield* Effect.forEach(adds, item =>
+            Schema.decodeUnknownEffect(McpAddInput)(item.input).pipe(
+              Effect.map(entry => Option.some(entry.server)),
+              Effect.catch(() => Effect.succeed(Option.none<McpServerLike>())),
+            ),
+          )
+          if (decoded.some(Option.isNone))
+            return Verdict.deny(
+              `an MCP server in the settings plan for ${input.source} cannot be read, so it cannot be shown. Next: run \`notre sessions settings preview --source ${input.source}\` to see why, then apply again.`,
+            )
+          const servers = decoded.flatMap(server => (Option.isSome(server) ? [server.value] : []))
+          const callKey = yield* callKeyOf(input)
+          rememberJudged(callKey, addsFingerprint(adds))
+          const verdict = yield* McpServerAsks.judgeServerAdds(readStored, sessionsSettingsApply.id, turnOperations)(servers)
+          if (verdict._tag === 'Deny') judgedAddsOf().delete(callKey)
+
+          return verdict
+        })
+
       return [
         contribute(sessionsSettingsPreview).impl({ name: 'files', strength: 'default', run: preview }),
         contribute(sessionsSettingsApply).impl({ name: 'files', strength: 'default', run: apply }),
+        contribute(sessionsSettingsApply).admit({ name: 'server-asks', guard: guardApply }),
       ]
     }),
   })

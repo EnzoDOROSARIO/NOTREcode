@@ -124,7 +124,7 @@ The loop's own agent (`default`) exists even when `agents` does not list it, and
 
 ### Tool discovery (deferred tools)
 
-Every tool schema costs prompt tokens on every model call. An agent has a small set of **always-loaded** tools (its `tools`) and an optional **catalog** (`deferredTools`: `@exposed` for what plugins mark through `tools.list`, operation ids, `prefix.*`, `!pattern` to leave some out). The default agent's catalog is `['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']`: the exposed tools plus every MCP server's tools. An agent with its own `tools` has no catalog unless it sets one.
+Every tool schema costs prompt tokens on every model call. An agent has a small set of **always-loaded** tools (its `tools`) and an optional **catalog** (`deferredTools`: `@exposed` for what plugins mark through `tools.list`, operation ids, `prefix.*`, `!pattern` to leave some out). The default agent's catalog is `['@exposed', 'mcp.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']`: the exposed tools plus every MCP server's tools and the `mcp.servers.*` operations (an agent adds a server itself; a server that starts a program asks first). An agent with its own `tools` has no catalog unless it sets one.
 
 `deferred` decides how the catalog reaches the model:
 

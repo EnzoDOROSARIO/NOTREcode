@@ -1,12 +1,15 @@
 import { localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsGet, type RunSummary } from '@notrecode/runs/contracts'
+import { runsGet, runsList, type RunSummary } from '@notrecode/runs/contracts'
 import { turnUserOf } from '@notrecode/runs/turn-user'
 import { agentTurnAdmits, type agentTurnPerson } from '@notrecode/runtime-contracts/turn-admission'
+import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 import { activeStates } from './contributions/run-common.ts'
+import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { LastTurn } from './last-turn.ts'
 import { registered } from './registry.ts'
+import { TurnMessages } from './turn-messages.ts'
 
 /**
  * Whose words the turn that runs on a thread may read (owner 2026-12-26): a turn acts for the person it runs for, so a
@@ -77,6 +80,62 @@ export const turnClosedTo = Effect.fn('own-turn closed to')(function* (input: {
 
 type TurnPerson = typeof agentTurnPerson.output.Type
 
+/** The newest messages one read of a thread's turn looks at: the page `messages.list` returns at its largest. */
+const readPage = 500
+
+/** Whether a correlation id belongs to the run: the run's id itself, or a key that starts with `<run id>/` or `<run id>:`. */
+export const postedBy = (correlationId: string, runId: string) =>
+  correlationId === runId || correlationId.startsWith(`${runId}/`) || correlationId.startsWith(`${runId}:`)
+
+/**
+ * Whether every input a turn reads was written by `person` directly. The turn reads from the newest message of an
+ * earlier run of the thread (or the thread's first message) to the newest. The messages of the thread's runs are the
+ * agent's own, wakes included, and what the loop injected is skipped; every other message is input. `complete` says
+ * whether `messages` (newest first) reach the thread's first message: without an earlier own message in them, a
+ * reading that does not reach the start is not taken, and nor is one that could not be read.
+ */
+export const onlyPersonWrote = (input: {
+  readonly messages: ReadonlyArray<Message>
+  readonly complete: boolean
+  readonly runs: ReadonlyArray<RunSummary>
+  readonly turn: RunSummary
+  readonly person: Participant
+}): boolean => {
+  const runOf = (message: Message) => input.runs.find(run => postedBy(message.correlationId, run.runId))
+  const ordered = [...input.messages].sort((one, other) => other.seq - one.seq)
+  const earlier = ordered.find(message => {
+    const run = runOf(message)
+
+    return run !== undefined && run.createdAt < input.turn.createdAt
+  })
+  if (earlier === undefined && !input.complete) return false
+  const start = earlier?.seq ?? 0
+  const inputs = ordered.filter(message => message.seq > start && runOf(message) === undefined && contextInjectionRecipient(message) === undefined)
+
+  return inputs.every(message => {
+    const writer = TurnMessages.writerOf(message)
+
+    return samePerson(writer, input.person)
+  })
+}
+
+/** Reads the thread's newest messages and the runs that wrote them; a read that fails answers `false`: someone else wrote. */
+const onlyPersonOf = Effect.fn('own-turn only person')(function* (input: {
+  readonly threadId: string
+  readonly turn: RunSummary
+  readonly person: Participant
+}) {
+  const kernel = yield* Kernel
+
+  return yield* Effect.gen(function* () {
+    const kinds = yield* LastTurn.kinds
+    const runs = yield* kernel.invoke(runsList, { kinds, threadId: input.threadId, limit: 1000 })
+    const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: readPage, view: 'full' })
+
+    return onlyPersonWrote({ messages: page.messages, complete: page.next === null, runs, turn: input.turn, person: input.person })
+  }).pipe(Effect.orElseSucceed(() => false))
+})
+
 /** Whose turn a call from the thread's agent serves; what cannot be read is said, never taken for the owner's. */
 export const turnPerson = Effect.fn('own-turn person')(function* (input: { readonly threadId: string }) {
   if (!(yield* registered(runsGet.id))) return { _tag: 'NoTurn' } satisfies TurnPerson
@@ -86,11 +145,11 @@ export const turnPerson = Effect.fn('own-turn person')(function* (input: { reado
     const { turn, none } = yield* LastTurn.serving(input.threadId)
     if (turn === undefined) return none ? ({ _tag: 'NoTurn' } satisfies TurnPerson) : ({ _tag: 'Unknown' } satisfies TurnPerson)
     const run = yield* kernel.invoke(runsGet, { runId: turn.runId })
+    const person = Option.getOrUndefined(turnUserOf(run.input))
+    if (person === undefined) return { _tag: 'Unknown' } satisfies TurnPerson
+    const onlyPerson = yield* onlyPersonOf({ threadId: input.threadId, turn: run, person })
 
-    return Option.match(turnUserOf(run.input), {
-      onNone: (): TurnPerson => ({ _tag: 'Unknown' }),
-      onSome: (person): TurnPerson => ({ _tag: 'Person', person }),
-    })
+    return { _tag: 'Person', person, onlyPerson } satisfies TurnPerson
   }).pipe(
     asServer,
     Effect.orElseSucceed((): TurnPerson => ({ _tag: 'Unknown' })),

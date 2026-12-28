@@ -38,7 +38,14 @@ export const agentTurnPerson = defineOperation({
     'The person a thread’s turn runs for. Internal: the MCP server asks it for a call from a command-line agent, so the call acts for the person whose turn it serves; the agent loop answers it.',
   input: Schema.Struct({ threadId: Schema.String }),
   output: Schema.Union([
-    Schema.Struct({ _tag: Schema.Literal('Person'), person: ParticipantSchema }),
+    Schema.Struct({
+      _tag: Schema.Literal('Person'),
+      person: ParticipantSchema,
+      onlyPerson: Schema.Boolean.annotate({
+        description:
+          'True when every message the turn reads was written by that person directly. False when someone else wrote one, or when the thread could not be read.',
+      }),
+    }),
     Schema.Struct({ _tag: Schema.Literal('NoTurn') }),
     Schema.Struct({ _tag: Schema.Literal('Unknown') }),
   ]),

@@ -27,7 +27,7 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 | `tools.describe`      | query        | The calling contract (description, input JSON Schema) of exposed tools by id; unknown ids in `missing`.                                                                      |
 | `tools.call`          | mutation     | Run one exposed tool by id with its input, as the caller, under that tool's own guards; `ToolNotExposed` / `ToolCallFailed`.                                                 |
 | `tools.surface`       | query        | What a channel (`mcp`, `webmcp`) lists now: flat, or a core plus search/describe/call past `maxTools`/`maxTokens`, with token estimates (`notre tools surface mcp`).         |
-| `mcp.servers.add`     | mutation     | Register a stdio command or HTTP URL server; header/env values may be `secret:ALIAS`; `replace: true` to change.                                                             |
+| `mcp.servers.add`     | mutation     | Register a stdio or HTTP server; header/env values may be `secret:ALIAS`; `replace: true` to change. An agent's add asks first.                                              |
 | `mcp.servers.list`    | query        | State (`connected` / `failed` / `disconnected`), registered operations, server info, last error with a hint.                                                                 |
 | `mcp.servers.remove`  | mutation     | `{ name, confirm: true }`: disconnect and unregister its tools (add again to undo).                                                                                          |
 | `mcp.servers.config`  | query        | The stored configs (all, or `name`); credential-looking header/env values (by name or token shape) shown only as `secret:<KEY>`, listed in `redacted`. Pack export reads it. |
@@ -36,6 +36,8 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 | `events.watch`        | subscription | Live events filtered by `sources` (`mcp:*`) and `types`; `after: <seq>` replays retained events first (gap-free).                                                            |
 | `events.recent`       | query        | The last retained events, filtered the same way.                                                                                                                             |
 | `events.publish`      | mutation     | Publish an event (any plugin or user).                                                                                                                                       |
+
+For `mcp.servers.add`: a person's turn passes; an agent's add asks once, and a plain-text key is refused (a key is written as `secret:NAME`). Another server's keys and NOTREcode's own secrets are refused for an agent; a server's own key asks like any other secret. The full rule per case is in [plans/09](../../plans/09-decisions.md).
 
 Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list/get/search`, `messages.list`,
 `runs.list/get`, `inbox.list/counts`, `tools.list`, `mcp.servers.list`, `events.recent`, `threads.create`,

@@ -1000,7 +1000,8 @@ describe('the MCP gateway a CLI turn is handed', () => {
       args: gateway.args,
       env: { NOTRECODE_HOME: '/tmp/a home/.notrecode' },
     })
-    assert.deepStrictEqual(gateway.args.slice(0, 8), ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'])
+    // Agents add and manage MCP servers through the gateway too; the approvals stay with a person.
+    assert.deepStrictEqual(gateway.args.slice(0, 6), ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.approvals.*'])
   })
 
   // prompt-cache study 2026-12-18: listing all 783 tools put ~11k tokens of deferred names in every cached prefix.
@@ -1102,7 +1103,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
           scope: { project: '/repo', thread: 't1' },
           agent: 'agent:claude-code',
           include: ['mcp.*'],
-          exclude: ['mcp.servers.*', 'mcp.approvals.*'],
+          exclude: ['mcp.approvals.*'],
           core,
         })
         // Above every pid macOS and Linux give out: the record of a server that died.

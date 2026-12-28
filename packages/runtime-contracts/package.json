@@ -10,6 +10,7 @@
     "./approval-buttons": "./src/approval-buttons.ts",
     "./approval-mode": "./src/approval-mode.ts",
     "./approvals": "./src/approvals.ts",
+    "./mcp-server-asks": "./src/mcp-server-asks.ts",
     "./approved-changes": "./src/approved-changes.ts",
     "./awaited-result": "./src/awaited-result.ts",
     "./backup": "./src/backup.ts",

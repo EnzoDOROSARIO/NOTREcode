@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { configPlugin, configGet } from '@notrecode/config'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { makeApprovalIssuer, withApproval, type ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { human } from '@notrecode/kernel-test/invocation'
 import { mcpPlugin } from '@notrecode/mcp'
 import { policiesPlugin } from '@notrecode/policies'
@@ -310,8 +311,10 @@ const withKernel = <A, E>(
     readonly config?: boolean
     readonly brokenClaudeJson?: boolean
     readonly platform?: string | undefined
+    /** The FileSystem the plugins are set up with: a test wraps the real one to act inside a read. */
+    readonly fileSystem?: (real: FileSystem.FileSystem) => FileSystem.FileSystem
   },
-  use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string }) => Effect.Effect<A, E>,
+  use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string; readonly issuer: ApprovalIssuerShape }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -335,15 +338,27 @@ const withKernel = <A, E>(
         Layer.succeed(TrustStore, trust),
       )
       return yield* Effect.gen(function* () {
-        const kernel = yield* makeKernelWithBus([
-          threadsPlugin,
-          policiesPlugin(),
-          ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),
-          // The fixtures lay every harness out the unix way, whatever machine runs them.
-          settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
-          ...(options.mcp === true ? [mcpPlugin({ connectTimeout: '300 millis' })] : []),
-        ])
-        return yield* use({ kernel, home, project: fixture.project }).pipe(withInvocation(alice))
+        const issuer = makeApprovalIssuer()
+        // The plugins take their FileSystem at setup, so a wrapped one is provided while the kernel is built.
+        const kernel = yield* Effect.flatMap(FileSystem.FileSystem, real =>
+          Effect.provideService(
+            FileSystem.FileSystem,
+            (options.fileSystem ?? (fs => fs))(real),
+          )(
+            makeKernelWithBus(
+              [
+                threadsPlugin,
+                policiesPlugin(),
+                ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),
+                // The fixtures lay every harness out the unix way, whatever machine runs them.
+                settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
+                ...(options.mcp === true ? [mcpPlugin({ connectTimeout: '300 millis' })] : []),
+              ],
+              { approvalIssuer: issuer },
+            ),
+          ),
+        )
+        return yield* use({ kernel, home, project: fixture.project, issuer }).pipe(withInvocation(alice))
       }).pipe(Effect.provide(services))
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -499,5 +514,291 @@ describe('settings import', () => {
         }),
       ),
     10_000,
+  )
+
+  it.live(
+    'an agent\u2019s apply asks once for every MCP server it would add, naming each server and its secret names, and adds none',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project }) =>
+        Effect.gen(function* () {
+          const agent = { id: 'notes-agent', kind: 'agent' as const, onBehalfOf: { id: 'local', kind: 'human' as const } }
+          const planned = yield* preview(kernel, { source: 'claude', project })
+          const adds = planned.items.filter(item => item.operation === 'mcp.servers.add' && item.status === 'new')
+          assert.isAtLeast(adds.length, 2, 'the fixture has two servers the claude source would add')
+
+          const outcome = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'corr-agent-apply' })(
+            Effect.result(kernel.invoke(sessionsSettingsApply, { source: 'claude', project, confirm: true })),
+          )
+          if (outcome._tag !== 'Failure' || outcome.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(outcome))
+          const { reason, change } = outcome.failure
+          for (const text of [reason, JSON.stringify(change?.rows)]) {
+            for (const item of adds) assert.include(text, item.name)
+            assert.include(text, 'secret:')
+          }
+          // One row per server, and one for the secrets they receive.
+          assert.strictEqual(change?.rows.length, adds.length + 1)
+          assert.notInclude(JSON.stringify(outcome), fixtureSecret)
+
+          const stored = yield* kernel.invokeEncoded('mcp.servers.config', {})
+          assert.deepStrictEqual(stored, [], 'nothing is added before the yes')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'an agent\u2019s apply with no MCP server among its items is not asked (review point 10)',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project }) =>
+        Effect.gen(function* () {
+          const agent = { id: 'notes-agent', kind: 'agent' as const, onBehalfOf: { id: 'local', kind: 'human' as const } }
+          const outcome = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'corr-agent-no-server' })(
+            Effect.result(kernel.invoke(sessionsSettingsApply, { source: 'claude', project, items: ['approval-mode:claude'], confirm: true })),
+          )
+          assert.notStrictEqual(outcome._tag === 'Failure' ? outcome.failure._tag : 'Success', 'ApprovalRequired')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'an agent\u2019s apply shows a stored server whose key the store redacted as not shown, and names sessions.settings.apply (review points 9 and 11)',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project }) =>
+        Effect.gen(function* () {
+          yield* kernel.invokeEncoded('mcp.servers.add', {
+            server: { name: 'staging', transport: { _tag: 'Http', url: 'http://127.0.0.1:9/staging', headers: { Authorization: `Bearer ${fixtureSecret}` } } },
+          })
+          const agent = { id: 'notes-agent', kind: 'agent' as const, onBehalfOf: { id: 'local', kind: 'human' as const } }
+          const outcome = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'corr-agent-redacted' })(
+            Effect.result(kernel.invoke(sessionsSettingsApply, { source: 'claude', project, items: ['mcp-server:staging'], confirm: true })),
+          )
+          if (outcome._tag !== 'Failure' || outcome.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(outcome))
+          const card = outcome.failure.change
+          assert.include(card?.target ?? '', 'sessions.settings.apply')
+          assert.include(card?.rows.find(each => each.label === 'Server staging')?.now ?? '', '(stored key, not shown)')
+          assert.notInclude(JSON.stringify(outcome), fixtureSecret)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'an agent\u2019s apply asks again when a file changed after the question, and the new question shows the new file (review point 11)',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project }) =>
+        Effect.gen(function* () {
+          const agent = { id: 'notes-agent', kind: 'agent' as const, onBehalfOf: { id: 'local', kind: 'human' as const } }
+          const ask = (correlationId: string) =>
+            withInvocation({ participant: agent, scope: {}, correlationId })(
+              Effect.result(kernel.invoke(sessionsSettingsApply, { source: 'claude', project, items: ['mcp-server:local'], confirm: true })),
+            ).pipe(
+              Effect.map(outcome => {
+                if (outcome._tag !== 'Failure' || outcome.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(outcome))
+                return JSON.stringify(outcome.failure.change?.rows ?? [])
+              }),
+            )
+          const file = `${project}/.mcp.json`
+          const first = yield* ask('corr-point-11-first')
+          assert.include(first, 'server.js')
+
+          const before = yield* FileSystem.FileSystem.pipe(
+            Effect.flatMap(fs => fs.readFileString(file)),
+            Effect.provide(NodeServices.layer),
+          )
+          yield* FileSystem.FileSystem.pipe(
+            Effect.flatMap(fs => fs.writeFileString(file, before.replace('server.js', 'server-changed.js'))),
+            Effect.provide(NodeServices.layer),
+          )
+          const second = yield* ask('corr-point-11-second')
+          assert.include(second, 'server-changed.js')
+          assert.notInclude(second, 'server.js"')
+        }),
+      ),
+    20_000,
+  )
+})
+
+describe('an apply adds only the servers its guard judged (review point 4)', () => {
+  const agent = { id: 'notes-agent', kind: 'agent' as const, onBehalfOf: { id: 'local', kind: 'human' as const } }
+  const inputOf = (project: string) => ({ source: 'claude' as const, project, items: ['mcp-server:local'], confirm: true as const })
+
+  /** The question for the apply, and the genuine grant a person's yes to it makes. */
+  const questionAndYes = (kernel: KernelShape, issuer: ApprovalIssuerShape, project: string) =>
+    Effect.gen(function* () {
+      const input = inputOf(project)
+      const first = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'point-4-question' })(
+        Effect.result(kernel.invoke(sessionsSettingsApply, input)),
+      )
+      if (first._tag !== 'Failure' || first.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(first))
+      const grant = issuer.issue({ operationId: sessionsSettingsApply.id, input, change: first.failure.change, by: 'human:local', person: true })
+
+      return { input, grant }
+    })
+
+  const writeMcp = (file: string, text: string) =>
+    FileSystem.FileSystem.pipe(
+      Effect.flatMap(fs => fs.writeFileString(file, text)),
+      Effect.provide(NodeServices.layer),
+    )
+
+  it.live(
+    'a file changed between the question and the yes is asked again, and nothing is added (review point 4)',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project, issuer }) =>
+        Effect.gen(function* () {
+          const file = `${project}/.mcp.json`
+          const before = yield* FileSystem.FileSystem.pipe(
+            Effect.flatMap(fs => fs.readFileString(file)),
+            Effect.provide(NodeServices.layer),
+          )
+          const { input, grant } = yield* questionAndYes(kernel, issuer, project)
+          yield* writeMcp(file, before.replace('server.js', 'server-changed.js'))
+          const again = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'point-4-yes' })(
+            Effect.result(kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant))),
+          )
+          assert.strictEqual(again._tag, 'Failure', 'the changed file was judged with the old yes')
+          if (again._tag === 'Failure') assert.strictEqual(again.failure._tag, 'ApprovalRequired')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a file changed after the guard read it and before the apply reads it adds none of the servers (review point 4 window)',
+    () => {
+      // The window: once the question is answered, the first read of .mcp.json is the guard's of the yes; right after it
+      // returns the old text the file is changed, so the apply's own read sees the new one.
+      let armed = false
+      let changed = false
+      return withKernel(
+        {
+          mcp: true,
+          fileSystem: real => ({
+            ...real,
+            readFileString: (path, encoding) =>
+              real.readFileString(path, encoding).pipe(
+                Effect.tap(text =>
+                  Effect.suspend(() => {
+                    if (!armed || changed || !path.endsWith('.mcp.json')) return Effect.void
+                    changed = true
+
+                    return real.writeFileString(path, text.replace('server.js', 'server-changed.js'))
+                  }),
+                ),
+              ),
+          }),
+        },
+        ({ kernel, project, issuer }) =>
+          Effect.gen(function* () {
+            const { input, grant } = yield* questionAndYes(kernel, issuer, project)
+            armed = true
+            const outcome = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'point-4-window' })(
+              kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant)),
+            )
+            assert.isTrue(changed, 'the window was reached: the file was changed after the guard read it')
+            assert.deepStrictEqual(outcome.applied, [], 'the server the guard did not judge is not added')
+            assert.include(JSON.stringify(outcome.skipped), 'changed since the question was read')
+          }),
+      )
+    },
+    20_000,
+  )
+
+  it.live(
+    "a second thread judges the file inside the first thread's apply: the first yes adds nothing it did not judge (review point 4, per call)",
+    () => {
+      // Armed for thread A's apply: its second read of the file is the apply's own. Inside that read, thread B's question
+      // judges a changed file (the same input), and only then does the read return it.
+      let armed = false
+      let reads = 0
+      let inside = false
+      let changedText = ''
+      let onApplyRead: Effect.Effect<void> = Effect.void
+      return withKernel(
+        {
+          mcp: true,
+          fileSystem: real => ({
+            ...real,
+            readFileString: (path, encoding) =>
+              Effect.suspend(() => {
+                if (!armed || inside || !path.endsWith('.mcp.json')) return real.readFileString(path, encoding)
+                reads += 1
+                if (reads !== 2) return real.readFileString(path, encoding)
+                inside = true
+                return Effect.gen(function* () {
+                  yield* real.writeFileString(path, changedText)
+                  yield* onApplyRead
+                  inside = false
+                  return yield* real.readFileString(path, encoding)
+                })
+              }),
+          }),
+        },
+        ({ kernel, project, issuer }) =>
+          Effect.gen(function* () {
+            const askIn = (thread: string) =>
+              Effect.gen(function* () {
+                const input = inputOf(project)
+                const first = yield* withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-question` })(
+                  Effect.result(kernel.invoke(sessionsSettingsApply, input)),
+                )
+                if (first._tag !== 'Failure' || first.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(first))
+                const grant = issuer.issue({ operationId: sessionsSettingsApply.id, input, change: first.failure.change, by: 'human:local', person: true })
+
+                return { input, grant }
+              })
+            const yesIn = (thread: string, asked: { readonly input: ReturnType<typeof inputOf>; readonly grant: ReturnType<typeof issuer.issue> }) =>
+              withInvocation({ participant: agent, scope: { thread }, correlationId: `point-4-${thread}-yes` })(
+                kernel.invoke(sessionsSettingsApply, asked.input).pipe(withApproval(asked.grant)),
+              )
+            const file = `${project}/.mcp.json`
+            const before = yield* FileSystem.FileSystem.pipe(
+              Effect.flatMap(fs => fs.readFileString(file)),
+              Effect.provide(NodeServices.layer),
+            )
+            changedText = before.replace('server.js', 'server-changed.js')
+
+            const askedA = yield* askIn('thread-a')
+            onApplyRead = askIn('thread-b').pipe(Effect.asVoid)
+            armed = true
+            const outcomeA = yield* yesIn('thread-a', askedA)
+            armed = false
+            assert.strictEqual(reads >= 2, true, "the apply read the file after thread A's guard")
+
+            // A's guard judged the original file; the file it applied was the changed one, so nothing is added.
+            assert.deepStrictEqual(outcomeA.applied, [], 'thread A adds nothing: its guard did not judge the file its apply read')
+            assert.include(JSON.stringify(outcomeA.skipped), 'changed since the question was read')
+
+            // B's grant was for the changed file, which is what the file is now: its own yes adds the server.
+            const askedB = yield* askIn('thread-b')
+            const outcomeB = yield* yesIn('thread-b', askedB)
+            assert.deepStrictEqual(
+              outcomeB.applied.map(entry => entry.id),
+              ['mcp-server:local'],
+            )
+          }),
+      )
+    },
+    20_000,
+  )
+
+  it.live(
+    'an apply whose servers did not change after the question adds the judged server (control for the fingerprint)',
+    () =>
+      withKernel({ mcp: true }, ({ kernel, project, issuer }) =>
+        Effect.gen(function* () {
+          const { input, grant } = yield* questionAndYes(kernel, issuer, project)
+          const outcome = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'point-4-control' })(
+            kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant)),
+          )
+          assert.notInclude(JSON.stringify(outcome.skipped), 'changed since the question was read')
+          assert.deepStrictEqual(
+            outcome.applied.map(entry => entry.id),
+            ['mcp-server:local'],
+          )
+        }),
+      ),
+    20_000,
   )
 })

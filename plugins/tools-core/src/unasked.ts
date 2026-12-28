@@ -10,7 +10,8 @@ import { GuardedCall, workspaceChangeIds } from './contracts.ts'
 /**
  * The changing tools of the built-in plugins that no approval rule asks about, by why. Every other changing tool says what
  * it asks as (`asksAs`, `changesFiles`), or is asked about in general words, another author's included. A test keeps the
- * list complete.
+ * list complete. `mcp.servers.add` and `mcp.servers.enable` are not here: they ask by their own rule on top of this one
+ * (`judgeServerAdds`, `judgeServerEnable`), so an agent's new server or enable is judged there, never waved through.
  */
 export const unasked = {
   'it refuses an agent by itself, so only a person does it': [
