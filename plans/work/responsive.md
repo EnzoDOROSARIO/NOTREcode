@@ -137,6 +137,7 @@ Sizes to seed, read from the owner's live file on 2026-12-24 by thread 7452629d 
 - [ ] **NOT STARTED** Look again at how the phone PIN is stored — agent follow-up 2026-12-23, not an owner ask; from the review of PR 113 ^pt6w40hr
 - [ ] **NOT STARTED** On a phone the thread card has a visible way in, not only a long press — left from the owner's ask of 2026-12-23 ("i guess we can get rid of the tooltip?"), [plans/17](../17-verification-debt.md) TL4; council rounds 2 and 7 removed the row's visible button as noise, round 2 of 2026-12-24 asks for one, so settle that first; owner of the work: thread:12556da8-8b5a-4bc5-a9ba-f6092e1c816d ^ph7cardk
 - [ ] **DEFERRED** On a phone, a page left over from an older build has no Threads button in its bottom bar until the reload. Waits because the reload brings it back (orchestrator, mail 42615014: record, do not build). Starts again when someone meets it, or with the next work on the phone's bottom bar ^phthrbtn
+- [ ] **DEFERRED** On a phone the round New button (`fab` in `apps/web/src/web/shell/phone-nav.ts`) covers the ends of lines in every list under it. Compare hiding it while the list scrolls down, or a place in the bar, with Gmail and Slack, and check that the last line can be scrolled above it. Seen on What's new by three council seats, 2026-12-27. Waits because the orchestrator asked to record it only (mail bab2063b). Starts with the next work on the phone's bottom bar ^phnewfab
 
 ### Earlier decisions
 
