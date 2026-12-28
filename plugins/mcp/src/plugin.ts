@@ -9,8 +9,9 @@ import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-b
 import { effectiveMode } from '@notrecode/runtime-contracts/approval-mode'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { migrate, rewriteInBatches } from '@notrecode/storage'
-import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
+import { type Duration, Effect, Option, Record, Redacted, Schema, Stream } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { defaultExposures, listTools, ToolCatalog } from './catalog.ts'
@@ -386,12 +387,14 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       const stored = yield* store.all
       const switchedOff = yield* store.disabled
       const configs = stored.filter(config => !switchedOff.has(config.name))
+      // A one-shot command rarely calls an MCP tool, and it would wait at its end for every server it started to exit.
+      const short = (yield* HostLifetime).takesRuns === false
       const saved = configs.length === 0 ? new Map<string, string>() : yield* store.savedTools(configs)
       const leased =
         configs.length === 0
           ? []
           : yield* Effect.flatMap(poolFor, connections =>
-              Effect.forEach(configs, config => connections.lease({ config, saved: saved.get(config.name) }), { concurrency: 'unbounded' }),
+              Effect.forEach(configs, config => connections.lease({ config, saved: saved.get(config.name), deferred: short }), { concurrency: 'unbounded' }),
             )
       yield* Effect.forEach(
         configs.flatMap((config, index) => {
@@ -421,7 +424,11 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
       /** Every server as the generation loaded last reports it (a refresh replaces both lists before it returns). */
       const everyStatus = () => [...leases.map(lease => lease.status), ...switchedOffStatuses].toSorted((left, right) => left.name.localeCompare(right.name))
       const statusOf = (name: string) => everyStatus().find(status => status.name === name)
-      const statuses = Effect.sync(everyStatus)
+      /** Connects the servers this command only listed so far; true when their tools are not the ones listed. */
+      const connectDeferred = (name?: string) => (short ? Effect.flatMap(poolFor, connections => connections.connectDeferred(name)) : Effect.succeed(false))
+      /** Every answer about a connection asks for it first, so a short command reports what a server would. */
+      const settled = (name?: string) => Effect.flatMap(connectDeferred(name), changed => (changed ? refreshKernel : Effect.void))
+      const statuses = Effect.map(settled(), everyStatus)
       /** Switch a server off or on, then load the generation that follows from it, and answer how it stands there. */
       const selections = new WeakMap<typeof mcpServersEnable.input.Type, string>()
       const switched = (input: typeof mcpServersEnable.input.Type, disabled: boolean) =>
@@ -438,6 +445,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             return yield* new McpServerConflict({ name, message: `${name} changed. Review it in MCP servers and switch it on again.` })
           }
           yield* refreshKernel
+          yield* settled(name)
           const found = statusOf(name)
           if (found === undefined) return yield* new McpStorageFailure({ message: `${name} was switched but not loaded; run mcp.servers.refresh` })
 
@@ -495,6 +503,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                       : 'The stored server changed. Preview the import and review the selection again.',
                 })
               yield* refreshKernel
+              yield* settled(input.server.name)
               const status = statusOf(input.server.name)
               if (status === undefined)
                 return yield* new McpStorageFailure({ message: `${input.server.name} was saved but not loaded; run mcp.servers.refresh` })
@@ -607,6 +616,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               })
               yield* Effect.flatMap(poolFor, connections => connections.invalidate(name))
               yield* refreshKernel
+              yield* settled(name)
               const status = statusOf(name)
               if (status === undefined) return yield* new McpStorageFailure({ message: `${name} signed in but was not loaded; run mcp.servers.refresh` })
 
@@ -667,7 +677,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           name: 'store',
           run: input => Effect.map(standing.revoke(input.id), revoked => ({ id: input.id, revoked })),
         }),
-        contribute(eventsWatch).impl({ name: 'hub', run: events.watch }),
+        contribute(eventsWatch).impl({ name: 'hub', run: input => Stream.unwrap(Effect.as(connectDeferred(), events.watch(input))) }),
         contribute(eventsRecent).impl({ name: 'hub', run: events.recent }),
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         exposeTools({
