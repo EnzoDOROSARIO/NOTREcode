@@ -2,10 +2,42 @@ import type { ThreadCounts, ThreadFacts } from '../facts-contracts.ts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
 import { pageCode } from '@notrecode/web-plugin/page-part'
-import { Array, Effect } from 'effect'
+import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
+import { Array, Clock, Effect } from 'effect'
 
 /** One question for the entire selection, including descendants outside the loaded list. */
 export class DoneCheck {
+  /** What a row-menu mark sends to `threads.mark`; a snooze's time is read here, so the view stays pure. */
+  static input(mark: string, now: number) {
+    if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
+    if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
+    if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
+    if (mark === 'snooze-tomorrow') {
+      const tomorrow = new Date(now)
+      tomorrow.setDate(tomorrow.getDate() + 1)
+      tomorrow.setHours(9, 0, 0, 0)
+      return { snoozedUntil: tomorrow.getTime() }
+    }
+    if (mark === 'wake') return { snoozedUntil: null }
+    return { unread: true as const }
+  }
+
+  static mark(client: KernelClient['Service'], ids: ReadonlyArray<string>, mark: string) {
+    return Effect.gen(function* () {
+      if (mark === 'done' && !(yield* DoneCheck.confirm(ids).pipe(Effect.provideService(KernelClient, client)))) return false
+      const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
+      const input = DoneCheck.input(mark, yield* Clock.currentTimeMillis)
+      for (const thread of ids) {
+        yield* ThreadGuesses.during({
+          guess: { _tag: 'Marked', threadId: thread, mark: input },
+          write: client.invoke(contracts.threadsMark, { thread, ...input }),
+        })
+      }
+
+      return true
+    })
+  }
+
   static words(selected: ReadonlySet<string>, counts: Pick<ThreadCounts, 'subagents' | 'activeSubagents'>, facts: ReadonlyArray<ThreadFacts>) {
     // All ancestors are named, including idle intermediate parents. Count each selected tree only once.
     const nested = new Set<string>()

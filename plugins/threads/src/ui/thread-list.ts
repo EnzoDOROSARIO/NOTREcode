@@ -1455,22 +1455,7 @@ const searchAgain = (model: { readonly query: string; readonly by: string; reado
 const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread'])
 type RowMark = typeof RowMark.Type
 
-/** What a row-menu mark sends to `threads.mark`; a snooze's time is read here, so the view stays pure. */
-const markInput = (mark: string, now: number) => {
-  if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
-  if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
-  if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
-  if (mark === 'snooze-tomorrow') {
-    const tomorrow = new Date(now)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    tomorrow.setHours(9, 0, 0, 0)
-    return { snoozedUntil: tomorrow.getTime() }
-  }
-  if (mark === 'wake') return { snoozedUntil: null }
-  return { unread: true as const }
-}
-
-const pendingMark = (mark: RowMark, before: Facts, now: number): PendingMark => ({ mark, before, ...markInput(mark, now) })
+const pendingMark = (mark: RowMark, before: Facts, now: number): PendingMark => ({ mark, before, ...DoneCheck.input(mark, now) })
 
 /** A read while a mark is in flight shows the mark's patch, so the row does not jump back until the server answers. */
 const withPendingMark = (fact: Facts, pending: PendingMark | undefined): Facts =>
@@ -1761,16 +1746,8 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
       return ({ threadId, mark, selection }) =>
         Effect.gen(function* () {
           const threads = selection ?? [threadId]
-          if (mark === 'done' && !(yield* DoneCheck.confirm(threads).pipe(Effect.provideService(KernelClient, client)))) return ThreadListMessage.RemoteMarked()
-          const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
-          const now = yield* Clock.currentTimeMillis
-          const marked = markInput(mark, now)
-          for (const thread of threads) {
-            yield* ThreadGuesses.during({
-              guess: { _tag: 'Marked', threadId: thread, mark: marked },
-              write: client.invoke(contracts.threadsMark, { thread, ...marked }),
-            })
-          }
+          const applied = yield* DoneCheck.mark(client, threads, mark)
+          if (!applied) return ThreadListMessage.RemoteMarked()
 
           return selection === undefined ? ThreadListMessage.Marked({ threadId, mark }) : ThreadListMessage.FinishedSelection({ threads })
         }).pipe(
@@ -2180,29 +2157,6 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
   const known = new Set(current.map(thread => thread.id))
   return [...current, ...page.filter(thread => !known.has(thread.id))]
 }
-
-/** What a batch picks from: the threads the filter draws, minus the project groups folded away. */
-interface RenderedList {
-  readonly threads: ReadonlyArray<Thread>
-  readonly filter: string
-  readonly project: string
-  readonly activity: ReadonlyArray<ThreadActivity>
-  readonly facts: Readonly<Record<string, Facts>>
-  readonly collapsed: ReadonlyArray<string>
-}
-
-/**
- * The threads the filter keeps, grouped by project with the folded project groups left out: what a batch may pick from, in
- * no screen order at all — the list is drawn by state, by project, by host or by creator, and a drag reads its rows from
- * the drawn list (`drag-select.ts`'s `drawn`). What J/K walk is the view's own `order`.
- */
-const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
-  ThreadRow.projectGroups(
-    model.threads.filter(thread => inScope(model, thread)),
-    model.collapsed,
-  )
-    .filter(group => !group.collapsed)
-    .flatMap(group => group.threads)
 
 /** What the Active section reads its subagents from: the counts that name them and the threads the list holds. */
 type ActiveInput = {
@@ -2699,7 +2653,14 @@ const firstPaintPending = (model: PaintInput) => {
 const paintedAfter = (model: PaintInput) => model.painted || !firstPaintPending(model)
 
 /** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
-const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
+const selectableThreads = (model: DrawnInput): ReadonlySet<string> => {
+  const drawn = drawnRows(model)
+  return new Set(
+    knownThreads(model)
+      .filter(thread => thread.archivedAt === null && drawn.has(thread.id))
+      .map(thread => thread.id),
+  )
+}
 
 /** What the list does with one step of a mouse's band (`drag-select.ts`): one message per tag, and nothing else. */
 const bandMessage = (step: BandStep) =>
@@ -4781,7 +4742,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       ToggledSelection: ($, { threadId }) => {
         // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row
         // out of reach as surely as it takes it off the screen.
-        if (!selectableThreads($.model).some(thread => thread.id === threadId)) return $.evolve({})
+        if (!selectableThreads($.model).has(threadId)) return $.evolve({})
         if ($.model.selected.includes(threadId)) return $.evolve({ selected: $.model.selected.filter(id => id !== threadId) })
         if ($.model.selected.length >= maxSelected) return $.evolve({})
         return $.evolve({ selected: [...$.model.selected, threadId] })
@@ -4829,7 +4790,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       PassedRow: ($, { rows, add }) => {
         const band = $.model.band
         if (band === null) return $.evolve({})
-        const drawn = new Set(selectableThreads($.model).map(thread => thread.id))
+        const drawn = selectableThreads($.model)
         const kept = rows.filter(threadId => drawn.has(threadId))
         if (kept.length === 0) return $.evolve({})
         return $.evolve({ selected: DragBand.selection({ base: band.base.filter(threadId => drawn.has(threadId)), band: kept, add, cap: maxSelected }) })
@@ -5806,7 +5767,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
-        const shown = new Set(renderedThreads({ ...$.model, collapsed }).map(thread => thread.id))
+        const shown = selectableThreads({ ...$.model, collapsed })
         return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) }).run(
           RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents, foldedParents: $.model.foldedParents } }),
         )

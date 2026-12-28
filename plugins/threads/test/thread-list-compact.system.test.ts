@@ -220,6 +220,31 @@ describe('web: compact rows with subagents at work', () => {
               const select = `#select-${lead}`
               yield* Effect.promise(() => page.locator(select).click())
               yield* seeText(page, '#messages', 'Plan the island trip')
+              yield* Effect.promise(async () => {
+                await page.locator('[data-wb-center] [data-wb-tab][aria-selected="true"]').click({ button: 'right' })
+                await page.locator('[data-tab-menu-item="status"]').hover()
+                await page.locator('[data-tab-menu-item="mark:done"]').click({ timeout: 5000 })
+              })
+              yield* seeVisible(page, 'text=4 subagents are still running.')
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* Effect.promise(() => confirm.waitFor({ state: 'hidden' }))
+              assert.strictEqual(yield* Effect.promise(() => done.getAttribute('data-tip')), 'Done')
+
+              // A quiet thread and one worker share one decision. Cancellation keeps both selected.
+              yield* thread('Read the map')
+              yield* Effect.promise(async () => {
+                await page.locator('#thread-select-start').click()
+                for (const title of ['Read the map', tasks[1]]) {
+                  await page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check()
+                }
+                await page.locator('#done-selected').click()
+              })
+              yield* seeVisible(page, 'text=Mark 2 threads done anyway?')
+              yield* seeVisible(page, 'text=1 turn is still running.')
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* seeText(page, '#selection-count', '2 selected')
+              yield* Effect.promise(() => page.locator('#thread-select').click())
+
               yield* fill(page, '#message-draft', '/settle')
               yield* seeText(page, '[role="listbox"][aria-label="Mentions and commands"] [data-active="true"]', 'Done/settle')
               yield* press(page, '#message-draft', 'Enter')
