@@ -146,6 +146,20 @@ const SettingsIndexSchema = Schema.Struct({
 const QuickActionReplace = Schema.Struct({ command: QuickAction, selected: Schema.Number })
 type QuickActionReplace = typeof QuickActionReplace.Type
 
+/**
+ * Where a view's draft command was sent from, and what the person had open then. The page settles by itself after the
+ * press (it moves the focus to the panel the press came from, and restores Settings), so only a change the person makes
+ * counts: the focus goes to a panel other than `sender`, `panel` or `thread` changes, the palette opens, or Settings does.
+ */
+export const PageRunPlace = Schema.Struct({
+  sender: Schema.String,
+  panel: Schema.String,
+  thread: Schema.String,
+  palette: Schema.Boolean,
+  settings: Schema.Boolean,
+})
+export type PageRunPlace = typeof PageRunPlace.Type
+
 export const ShellModel = Schema.Struct({
   status: Schema.String,
   /** The reconnect attempt waiting out its delay (the bar counts down to `at`), or null while connected or dialing. */
@@ -274,6 +288,11 @@ export const ShellModel = Schema.Struct({
   pageRun: Schema.NullOr(PaletteCommand),
   /** The palette was opened after `pageRun` was asked for, so that command runs behind it. */
   pageRunBehind: Schema.Boolean,
+  /**
+   * A view's draft command (`RunCommand` with `draft`) waits with the place it was sent from; `null` for every other
+   * command. A person who went elsewhere before the chunk came drops that command as a whole (`ranPage`).
+   */
+  pageRunPlace: Schema.NullOr(PageRunPlace),
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
@@ -611,6 +630,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PaletteRan: { action: PaletteAction },
   /** Text for the message box of the thread tab the chrome acts on once what was asked before is shown (New thread's draft). */
   WroteDraft: { text: Schema.String },
+  /**
+   * The text a view asked the thread `threadId` to open with (`thread.open` with `draft`): it goes into that thread's
+   * message box once the thread is shown, and only when the box is empty. Nothing is sent.
+   */
+  OpenedDraftedThread: { threadId: Schema.String, text: Schema.String },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */
   PaletteCommandRan: { command: PaletteCommand },
   /**

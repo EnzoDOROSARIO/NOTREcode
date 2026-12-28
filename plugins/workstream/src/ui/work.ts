@@ -4797,12 +4797,9 @@ export const WorkNoDeps = WorkDef.make({
             : IslandEvents.RunCommand({ command: 'thread.open', input: base }),
       )
     },
-    // The thread opens in front with the task's words in its message box: nothing is sent until the person sends it.
-    StartedThread: ($, { threadId, text }) =>
-      $.emit(
-        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } }),
-        IslandEvents.RunCommand({ command: 'composer.type', input: { text, thread: threadId } }),
-      ),
+    // The thread opens in front with the task's words in its message box: nothing is sent until the person sends it. One
+    // command does both, so a page that has not loaded its commands yet cannot run only half of it.
+    StartedThread: ($, { threadId, text }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true, draft: text } })),
     LinksChanged: $ => $.run(LoadBoard.make({ window: $.model.window })),
     ClickedCopy: ($, { text, what }) => $.evolve({ rowMenu: '' }).run(CopyValue.make({ text, what })),
     Copied: ($, { what, ok }) => {
