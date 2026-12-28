@@ -486,6 +486,47 @@ const drawn = {
         })
       }),
   },
+  'device-cockpit': {
+    draw: ({ element, client, scene, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        if (scene.startsWith('device-cockpit-settings')) {
+          const settings = yield* loading(() => import('@notrecode/device-cockpit/ui/settings'))
+          const box = panelBox(element, state === 'phone' ? '100dvh' : '640px')
+          yield* mountIsland({
+            component: settings.default.component,
+            events: settings.default.events,
+            props: {},
+            element: box,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          if (state !== 'loading' && state !== 'error') yield* whenDrawn(box, '[data-settings-devices]', 'show')
+          return
+        }
+        const panel = yield* loading(() => import('@notrecode/device-cockpit/ui/device-panel'))
+        const live = scene === 'device-cockpit-live'
+        if (live) {
+          const picture = yield* loading(() => import('@notrecode/device-cockpit/live-picture'))
+          yield* picture.liveTestPictureStandIn
+        }
+        const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
+        const deviceId = '00000000-0000-4000-8000-000000000001'
+        const params = live ? { threadId: 't1', panelKey: `device:t1:ios:${deviceId}`, platform: 'ios', deviceId } : { threadId: 't1', panelKey: 'list:t1:all' }
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element: box,
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, params)),
+          onEvent: () => {},
+        })
+        if (live) yield* whenDrawn(box, '[data-live-has-picture="true"]', 'show')
+        if (scene === 'device-cockpit-populated' || scene === 'device-cockpit-phone' || scene === 'device-cockpit-empty')
+          yield* whenDrawn(box, '[data-device-list]', 'show')
+        if (scene === 'device-cockpit-setup' || scene === 'device-cockpit-loading') yield* whenDrawn(box, '[data-device-setup]', 'show')
+        if (scene === 'device-cockpit-error') yield* whenDrawn(box, '[data-device-failed]', 'show')
+      }),
+  },
   // The Leftovers panel, the Clean-up card beside a thread for the `-cleanup-card` scenes, and Settings › Leftovers for the `-settings` ones (`plugins/leftovers/ui/scenes.ts`).
   leftovers: {
     draw: ({ element, client, scene, state }: SceneDraw) =>

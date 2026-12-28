@@ -605,6 +605,12 @@
       "verdict": "keep",
       "concerns": ["thread notices"],
       "reason": "One record, the subscription: the watcher that writes a notice, the typed data it carries, and the card and row that draw it share one lifecycle, and the row is about a quarter of the source with no second implementation."
+    },
+    {
+      "plugin": "plugins/device-cockpit",
+      "verdict": "keep",
+      "concerns": ["simulator and emulator control", "device panel, setup and agent access"],
+      "reason": "The iOS and Android platforms, the device hub and tool setup all serve one device service and one live-session lifecycle; the panel, setup, settings and agent tools are views and exposures over that same service, so none of them has a separate lifecycle to cut."
     }
   ]
 }

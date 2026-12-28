@@ -9,6 +9,11 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     annotationsWatch: 'state',
     commentsWatch: 'state',
     delegationSubagentsWatch: 'state',
+    // The three Device Cockpit watches each send their value on a new connection: the state ref's current value, the
+    // device's current foreground app and the event log's newest entries; the Android event log is empty by nature.
+    deviceCockpitEventLogWatch: 'state',
+    deviceCockpitForegroundWatch: 'state',
+    deviceCockpitStateWatch: 'state',
     draftsKeptWatch: 'state',
     draftsWatch: 'state',
     dropWatch: 'state',
