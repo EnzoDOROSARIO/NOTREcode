@@ -1,13 +1,27 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Participant } from '@notrecode/kernel/invocation'
+import { isLoaded, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
+import { HealthTarget } from '@notrecode/runtime-contracts/health'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate } from '@notrecode/storage'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Config, Effect, Option, Schema, Semaphore } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { healthActivity } from './activity.ts'
-import { HealthEntry, healthDismiss, healthList, healthReport, type HealthReportInput, HealthStoreError } from './health-contracts.ts'
+import {
+  HealthEntry,
+  healthDismiss,
+  healthList,
+  healthReport,
+  type HealthReportInput,
+  HealthStartError,
+  healthStartThread,
+  HealthStoreError,
+  healthThreads,
+} from './health-contracts.ts'
 import { publishHealthFinding } from './notification.ts'
+import { StartThreadText } from './start-thread-text.ts'
 import { healthSettingsSection } from './ui-metadata.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -28,6 +42,18 @@ const migrations: ReadonlyArray<Migration> = [
         notified_at INTEGER
       )`
       yield* sql`CREATE INDEX health_entries_last_at ON health_entries (last_at)`
+    }),
+  },
+  {
+    // The thread a failing row or a doctor check was started into: one link per target, replaced when its thread is gone.
+    id: '002_health_threads',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE health_threads (
+        target TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`
     }),
   },
 ]
@@ -56,7 +82,19 @@ const Row = Schema.Struct({
 
 const decodeEntry = Schema.decodeUnknownEffect(HealthEntry)
 
+/** The thread `threads.get` answers with, read for the link check; `threads.create` answers its `id` and `title` too. */
+const ThreadRead = Schema.Struct({ id: Schema.String, title: Schema.String, archivedAt: Schema.NullOr(Schema.Number) })
+const decodeThread = Schema.decodeUnknownEffect(ThreadRead)
+const decodeCreated = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, title: Schema.String }))
+const TaggedFailure = Schema.Struct({ _tag: Schema.String })
+
 const toStoreError = (error: { readonly message: string }) => new HealthStoreError({ reason: `health store query failed: ${error.message}` })
+
+/** The tag of a failure, the one word a reason names (`ThreadsStorageFailure`), else a plain phrase. */
+const reasonOf = (error: unknown): string => {
+  const tagged = Schema.decodeUnknownOption(TaggedFailure)(error)
+  return Option.isSome(tagged) ? tagged.value._tag : 'an unexpected failure'
+}
 
 const keyOf = (input: { readonly source: string; readonly problem: string }) => `${input.source}|${input.problem}`
 
@@ -72,13 +110,158 @@ export const healthPlugin = (options: HealthOptions = {}) => {
   return definePlugin({
     id: 'health',
     version: '1.0.0',
-    operations: [healthReport, healthList, healthDismiss],
+    operations: [healthReport, healthList, healthDismiss, healthStartThread, healthThreads],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'observability-health', migrations })
       const columns = sql`key, source, problem, hint, state, count, first_at AS "firstAt", last_at AS "lastAt", last_error AS "lastError", notified_at AS "notifiedAt"`
       const findOne = SqlSchema.findAll({ Request: Schema.String, Result: Row, execute: key => sql`SELECT ${columns} FROM health_entries WHERE key = ${key}` })
       const toEntry = (row: typeof Row.Type) => decodeEntry(row).pipe(Effect.mapError(error => toStoreError(error)))
+
+      // A start reads the link, makes a thread and stores the link: one at a time, so two presses at once make one thread.
+      const startGate = yield* Semaphore.make(1)
+      const linkOf = SqlSchema.findAll({
+        Request: Schema.String,
+        Result: Schema.Struct({ threadId: Schema.String }),
+        execute: target => sql`SELECT thread_id AS "threadId" FROM health_threads WHERE target = ${target}`,
+      })
+      const allLinks = SqlSchema.findAll({
+        Request: Schema.Void,
+        Result: Schema.Struct({ target: Schema.String, threadId: Schema.String }),
+        // whole-table-read: one link per target, replaced and never deleted, so the table is as big as the targets a person started a thread for; the page marks every row's and check's button from all of them at once.
+        execute: () => sql`SELECT target, thread_id AS "threadId" FROM health_threads ORDER BY created_at, target`,
+      })
+      const saveLink = (target: string, threadId: string, at: number) =>
+        sql`INSERT INTO health_threads (target, thread_id, created_at) VALUES (${target}, ${threadId}, ${at})
+          ON CONFLICT (target) DO UPDATE SET thread_id = excluded.thread_id, created_at = excluded.created_at`
+      /**
+       * The thread when it exists and is not archived; `undefined` for an archived or a deleted one (`ThreadNotFound`). Any other
+       * failure of the read is raised as it is: a thread that cannot be read is not a missing one, so the start stops instead.
+       */
+      const threadStatus = (kernel: KernelShape, threadId: string) =>
+        kernel.invokeEncoded('threads.get', { thread: threadId }).pipe(
+          Effect.flatMap(decodeThread),
+          Effect.map(thread => (thread.archivedAt === null ? { id: thread.id, title: thread.title } : undefined)),
+          Effect.catch(error =>
+            reasonOf(error) === 'ThreadNotFound'
+              ? Effect.succeed(undefined)
+              : Effect.fail(
+                  new HealthStartError({
+                    reason: `the linked thread ${threadId} could not be read (${reasonOf(error)}); nothing was changed`,
+                    hint: 'Fix the threads store, then start again: `notre doctor` shows what it reports.',
+                  }),
+                ),
+          ),
+        )
+      /** The read the list shows: a thread that cannot be read is left out of it, and the start says why. */
+      const liveThread = (kernel: KernelShape, threadId: string) => threadStatus(kernel, threadId).pipe(Effect.catch(() => Effect.succeed(undefined)))
+
+      const rowSubject = (key: string, home: string | undefined) =>
+        Effect.gen(function* () {
+          const [row] = yield* findOne(key).pipe(Effect.mapError(toStoreError))
+          if (row === undefined)
+            return yield* new HealthStartError({
+              reason: `no health row has the key ${key}`,
+              hint: 'Read the keys with `notre health list`, then start again.',
+            })
+          const entry = yield* toEntry(row)
+          if (entry.state !== 'failing')
+            return yield* new HealthStartError({
+              reason: `the row ${entry.key} has recovered`,
+              hint: 'Only a failing row starts a thread: `notre health list` shows the failing ones.',
+            })
+
+          return {
+            target: HealthTarget.row(entry.key),
+            title: StartThreadText.startedTitle(entry.problem, home),
+            text: StartThreadText.rowThreadText(entry, home),
+          }
+        })
+
+      const checkSubject = (kernel: KernelShape, check: string, home: string | undefined) =>
+        kernel.invoke(installationDoctor, {}).pipe(
+          Effect.mapError(
+            error =>
+              new HealthStartError({
+                reason: `the doctor could not run: ${reasonOf(error)}`,
+                hint: 'Run `notre doctor` to see what stops it, then start again.',
+              }),
+          ),
+          Effect.flatMap(report => {
+            const finding = report.findings.find(each => each.check === check)
+            if (finding === undefined)
+              return Effect.fail(
+                new HealthStartError({ reason: `the doctor has no check named ${check}`, hint: 'Read the check names with `notre doctor`, then start again.' }),
+              )
+            if (finding.status === 'ok' || finding.status === 'skipped')
+              return Effect.fail(
+                new HealthStartError({
+                  reason: `the check ${check} has not failed`,
+                  hint: 'Only a warning or a failing check starts a thread: `notre doctor` lists them.',
+                }),
+              )
+            return Effect.succeed({
+              target: HealthTarget.check(finding.check),
+              title: StartThreadText.startedTitle(finding.summary, home),
+              text: StartThreadText.checkThreadText(finding, home),
+            })
+          }),
+        )
+
+      /** One start, in the gate: the live thread already linked, or a new one made, linked, and its message returned unsent. */
+      const startThread = (input: { readonly key?: string | undefined; readonly check?: string | undefined }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const home = yield* Config.option(Config.String('HOME')).pipe(
+            Effect.map(Option.getOrUndefined),
+            Effect.orElseSucceed(() => undefined),
+          )
+          if (!(yield* isLoaded(kernel, 'threads.create')))
+            return yield* new HealthStartError({
+              reason: 'no thread can be started: the threads plugin is off',
+              hint: 'Turn it on with `notre plugins enable threads`, then start again.',
+            })
+          const subject =
+            input.key !== undefined && input.check === undefined
+              ? yield* rowSubject(input.key, home)
+              : input.check !== undefined && input.key === undefined
+                ? yield* checkSubject(kernel, input.check, home)
+                : yield* new HealthStartError({
+                    reason: 'the start names no health row and no check, or both',
+                    hint: 'Give exactly one: the key of a failing row from `notre health list`, or the check of a finding from `notre doctor`.',
+                  })
+          const [existing] = yield* linkOf(subject.target).pipe(Effect.mapError(toStoreError))
+          if (existing !== undefined) {
+            // Only a missing or archived thread lets a new one be made; a thread that cannot be read stops the start here.
+            const live = yield* threadStatus(kernel, existing.threadId)
+            if (live !== undefined) return { threadId: live.id, title: live.title, text: subject.text, existed: true }
+          }
+          const created = yield* kernel.invokeEncoded('threads.create', { title: subject.title }).pipe(
+            Effect.flatMap(decodeCreated),
+            Effect.mapError(
+              error => new HealthStartError({ reason: `no thread was started: ${reasonOf(error)}`, hint: 'Nothing was changed. Fix that, then start again.' }),
+            ),
+          )
+          const archiveCreated = Effect.option(kernel.invokeEncoded('threads.archive', { thread: created.id }))
+          const at = yield* Clock.currentTimeMillis
+          yield* saveLink(subject.target, created.id, at).pipe(
+            Effect.onInterrupt(() => archiveCreated),
+            Effect.catch(error =>
+              Effect.flatMap(archiveCreated, archived =>
+                Effect.fail(
+                  new HealthStartError({
+                    reason: `the thread made for it, ${created.id}, could not be linked (${reasonOf(error)}); ${Option.isSome(archived) ? 'it is archived' : 'it is still there, linked to nothing'}`,
+                    hint: Option.isSome(archived)
+                      ? 'Fix the health store, then start again.'
+                      : `Archive it with \`notre threads archive ${created.id}\`, then start again.`,
+                  }),
+                ),
+              ),
+            ),
+          )
+
+          return { threadId: created.id, title: created.title, text: subject.text, existed: false }
+        })
 
       const notify = (entry: HealthEntry, windowed: boolean) =>
         Effect.gen(function* () {
@@ -183,6 +366,23 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               Effect.map(rows => ({ removed: rows.length > 0 })),
               Effect.mapError(toStoreError),
             ),
+        }),
+        contribute(healthStartThread).impl({ name: 'store', run: input => startGate.withPermits(1)(startThread(input)) }),
+        contribute(healthThreads).impl({
+          name: 'store',
+          run: () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              if (!(yield* isLoaded(kernel, 'threads.create'))) return { available: false, links: [] }
+              const rows = yield* allLinks().pipe(Effect.mapError(toStoreError))
+              const live = yield* Effect.forEach(rows, row =>
+                Effect.map(liveThread(kernel, row.threadId), thread =>
+                  thread === undefined ? [] : [{ target: row.target, threadId: thread.id, title: thread.title }],
+                ),
+              )
+
+              return { available: true, links: live.flat() }
+            }),
         }),
         ...healthActivity,
         contributeUi({ plugin: 'health', entries: [healthSettingsSection] }),

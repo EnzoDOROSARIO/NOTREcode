@@ -199,6 +199,9 @@ const busyDoctor = {
 
 const list = (entries: ReadonlyArray<ReturnType<typeof failure>>) => ({ ok: true as const, output: { entries } })
 
+/** A thread that is still open for a row: the link `health.threads` lists for the row's target. */
+const openThread = (key: string) => ({ target: `row:${key}`, threadId: '7f3c2a10-0000-4000-8000-000000000001', title: 'Fix: the usage write failed' })
+
 /**
  * The terminal pairs itself on connect, so every scene answers that lease too, with a fixed id: the frame masks the id
  * of a lease, and a capture that showed a random one could never be reproduced.
@@ -268,6 +271,8 @@ export default defineScenes({
       fixtures: [
         { operation: 'health.list', reply: list([...failingMany, ...recoveredMany]) },
         { operation: 'installation.doctor', reply: { ok: true, output: busyDoctor } },
+        // The first failing row already has its thread open: its button says Open thread, the others say Start a thread.
+        { operation: 'health.threads', reply: { ok: true, output: { available: true, links: [openThread(failingMany[0]?.key ?? '')] } } },
         { operation: 'tui.pair', reply: lease },
       ],
     },

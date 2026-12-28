@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { DoctorReport, installationDoctor } from '@notrecode/runtime-contracts/doctor'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
@@ -13,7 +13,8 @@ import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/pane
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { HealthEntry, healthDismiss, healthList } from '../health-contracts.ts'
+import { HealthTarget } from '@notrecode/runtime-contracts/health'
+import { HealthEntry, healthDismiss, healthList, healthStartThread, healthThreads } from '../health-contracts.ts'
 
 /**
  * The Health section (`plans/work/ui-parity.md` §4.8): the background failures `health.list` folds by `source|problem` —
@@ -29,9 +30,17 @@ import { HealthEntry, healthDismiss, healthList } from '../health-contracts.ts'
  * not run. The doctor has its own running state, so Re-check, Dismiss and the folds stay usable while it checks.
  */
 
+/** A thread started from a row or check (`target`), still open: what the row's button says and where it opens. */
+const ThreadLink = Schema.Struct({ target: Schema.String, threadId: Schema.String, title: Schema.String })
+type ThreadLink = typeof ThreadLink.Type
+
 export const HealthMessage = UiSchema.TaggedEnum({
-  /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. */
-  Loaded: { entries: Schema.Array(HealthEntry), now: Schema.Number },
+  /** The list, and the clock it was read at: every "2m ago" a row says is measured from it. `threads` is the open-thread read, absent when it failed. */
+  Loaded: {
+    entries: Schema.Array(HealthEntry),
+    now: Schema.Number,
+    threads: Schema.optionalKey(Schema.Struct({ available: Schema.Boolean, links: Schema.Array(ThreadLink) })),
+  },
   /** The doctor's answer, and the clock it was read at: the report says when it ran. */
   LoadedDoctor: { report: DoctorReport, now: Schema.Number },
   /** The doctor could not answer; the time is when it was tried. */
@@ -47,6 +56,14 @@ export const HealthMessage = UiSchema.TaggedEnum({
   ClickedRecheck: {},
   /** A row's head was pressed: its details open, or fold again. */
   ToggledEntry: { key: Schema.String },
+  /** Start a thread on a failing row (`row:<key>`) or a warning or failing check (`check:<check>`). */
+  ClickedStartThread: { target: Schema.String },
+  /** The thread was started, or the one already linked was found: it opens, and its message box gets the text when new. */
+  StartedThread: { target: Schema.String, threadId: Schema.String, title: Schema.String, text: Schema.String, existed: Schema.Boolean },
+  /** The start did not happen: its message is shown under the row or check that was pressed, not at the top of the page. */
+  StartFailed: { target: Schema.String, message: Schema.String },
+  /** A thread that is linked to a row or check opens in a tab; nothing is typed into it. */
+  ClickedOpenThread: { threadId: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -62,10 +79,21 @@ export class LoadHealth extends Command.Service<LoadHealth>()('health-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      // The open threads are read beside the list: a failed thread read leaves the list as it is, and its rows offer Start a thread.
       return () =>
-        Effect.all([client.invoke(healthList, { includeRecovered: true }), Clock.currentTimeMillis]).pipe(
+        Effect.all(
+          [
+            client.invoke(healthList, { includeRecovered: true }),
+            client.invoke(healthThreads, {}).pipe(
+              Effect.map(threads => ({ available: threads.available, links: threads.links })),
+              Effect.catchCause(() => Effect.succeed(undefined)),
+            ),
+            Clock.currentTimeMillis,
+          ],
+          { concurrency: 2 },
+        ).pipe(
           Effect.match({
-            onSuccess: ([result, now]) => HealthMessage.Loaded({ entries: result.entries, now }),
+            onSuccess: ([result, threads, now]) => HealthMessage.Loaded({ entries: result.entries, now, ...(threads === undefined ? {} : { threads }) }),
             onFailure: error => HealthMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -140,6 +168,37 @@ export class CopyHint extends Command.Service<CopyHint>()('health-island/CopyHin
   )
 }
 
+const StartFailure = Schema.Struct({ reason: Schema.String, hint: Schema.String })
+
+/** The reason and the next step of a start that did not happen, in words; any other failure is described as usual. */
+const startFailure = (error: unknown): string => {
+  const typed = Schema.decodeUnknownOption(StartFailure)(error)
+  return Option.isSome(typed) ? `${typed.value.reason.charAt(0).toUpperCase()}${typed.value.reason.slice(1)}. ${typed.value.hint}` : describeError(error)
+}
+
+/**
+ * Start a thread from a row or a check: the server makes the thread (or finds the one already open for it) and answers with
+ * the text its message box gets. Nothing is sent; the page opens the thread and types the text.
+ */
+export class StartThread extends Command.Service<StartThread>()('health-island/StartThread', { args: { target: Schema.String }, success: HealthMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ target }: { readonly target: string }) => {
+        const subject = target.startsWith('row:') ? { key: target.slice('row:'.length) } : { check: target.slice('check:'.length) }
+        return client.invoke(healthStartThread, subject).pipe(
+          Effect.map(started =>
+            HealthMessage.StartedThread({ target, threadId: started.threadId, title: started.title, text: started.text, existed: started.existed }),
+          ),
+          Effect.catch(error => Effect.succeed(HealthMessage.StartFailed({ target, message: startFailure(error) }))),
+          Effect.catchDefect(defect => Effect.succeed(HealthMessage.StartFailed({ target, message: startFailure(defect) }))),
+        )
+      }
+    }),
+  )
+}
+
 const styles = {
   bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
   /** The row's head is the disclosure: the whole line is the target, 44 px on a phone like every row. */
@@ -172,6 +231,9 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: '100%',
     minWidth: 0,
     paddingInlineStart: '10px',
     paddingInlineEnd: '4px',
@@ -181,6 +243,17 @@ const styles = {
   }),
   commandText: css.class({ flex: '1 1 0', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap', overflowX: 'auto' }),
   tap: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
+  /** A doctor check's row: its text may shrink and wrap inside the section, a long word or inline code breaks anywhere, the status stays whole. */
+  checkHead: css.class({ width: '100%', maxWidth: '100%', minWidth: 0 }),
+  checkMain: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  checkStatus: css.class({ flex: 'none' }),
+  checkHint: css.class({
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    overflowWrap: 'anywhere',
+    '& code': { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
   /** The folded line of passed checks: a text button, 44 px high on a phone like every other target. */
   fold: css.class({
     boxSizing: 'border-box',
@@ -233,6 +306,20 @@ const HealthModel = Schema.Struct({
   doctorPassedOpen: Schema.Boolean,
   /** The rows whose fold the person flipped: a failing row starts open, a recovered one folded. */
   flipped: Schema.Array(Schema.String),
+  /** The threads still open for a row or check: their button says Open thread. */
+  threads: Schema.Array(ThreadLink),
+  /**
+   * The message each start of this page visit wrote, by its target: it sits under the row's or check's button, so a text
+   * the box could not take (the page had not opened the thread yet, or the box was not empty) is still there to copy. It
+   * goes when its row is dismissed or its thread is started again.
+   */
+  texts: Schema.Array(Schema.Struct({ target: Schema.String, text: Schema.String })),
+  /** Whether the threads plugin is on: when it is off, no row offers a thread at all. */
+  threadsAvailable: Schema.Boolean,
+  /** The target whose thread is being started, or `''`: that button shows the working state. */
+  starting: Schema.String,
+  /** The last start that did not happen: its message sits under the row or check pressed, until the next press of a start. */
+  startError: Schema.NullOr(Schema.Struct({ target: Schema.String, message: Schema.String })),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -241,7 +328,7 @@ const HealthModel = Schema.Struct({
 type HealthModel = typeof HealthModel.Type
 type HealthRow = typeof HealthEntry.Type
 type HealthFinding = DoctorReport['findings'][number]
-type H = Html.Tags<HealthMessage>
+type H = Html.H<typeof HealthMessage.Type>
 
 const HealthDef = Html.component({ name: 'Health', model: HealthModel, message: HealthMessage, events: IslandEvents })
 
@@ -250,6 +337,65 @@ const sentence = (text: string): string => (text === '' ? text : `${text.charAt(
 
 /** Whether a row shows its details: what its state opens with, unless the person flipped it. */
 const isOpen = (model: HealthModel, row: HealthRow): boolean => (row.state === 'failing') !== model.flipped.includes(row.key)
+
+/**
+ * The thread button of a failing row or a warning or failing check: Open thread when a thread is still open for it, else
+ * Start a thread. Nothing when the threads plugin is off. The button shows the working state while its start is waiting.
+ */
+const threadAction = (h: H, model: HealthModel, target: string) => {
+  if (!model.threadsAvailable) return []
+  const link = model.threads.find(each => each.target === target)
+  if (link !== undefined) {
+    return [
+      Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedOpenThread({ threadId: link.threadId }) })
+        .attr('data-health-action', 'open-thread')
+        .attr('data-thread-target', target)
+        .class(classes(buttonClasses.secondarySm, styles.tap))
+        .children('Open thread'),
+    ]
+  }
+  const starting = model.starting === target
+  return [
+    Button(h, { props: { type: 'button', disabled: model.starting !== '' }, onPress: HealthMessage.ClickedStartThread({ target }) })
+      .attr('data-health-action', 'start-thread')
+      .attr('data-thread-target', target)
+      .attr('aria-busy', String(starting))
+      .class(classes(buttonClasses.secondarySm, styles.tap))
+      .children(starting ? 'Starting…' : 'Start a thread'),
+  ]
+}
+
+/**
+ * The message of a start that did not happen, right under the button that was pressed: its target's row or check only, so
+ * two rows never show one message. It goes away at the next press of a start.
+ */
+const startAlert = (h: H, model: HealthModel, target: string) =>
+  model.startError === null || model.startError.target !== target
+    ? []
+    : [PanelParts.error(h, { id: `health-start-error-${target.replaceAll(/[^a-z0-9-]+/giu, '-')}`, message: model.startError.message })]
+
+/**
+ * The message a start of this page visit wrote, under the row's or check's button: one quiet line with a copy button, so
+ * the text is kept even when the page could not put it in the thread's box. Nothing when no start wrote one here.
+ */
+const keptText = (h: H, model: HealthModel, target: string) => {
+  const kept = model.texts.find(each => each.target === target)
+  if (kept === undefined) return []
+  return [
+    h.div
+      .attr('data-health-kept', target)
+      .class(styles.command)
+      .children(
+        h.span.class(panelClasses.note).children('Its message, if the box is empty:'),
+        h.code.class(styles.commandText).children(kept.text),
+        Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: kept.text }) })
+          .attr('aria-label', 'Copy its message')
+          .attr('data-tip', 'Copy')
+          .class(classes(buttonClasses.ghostSm, styles.tap))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
+      ),
+  ]
+}
 
 /** The command a hint names in backticks — the one line a person pastes — or `null` when the hint is all prose. */
 const commandOf = (hint: string): string | null => {
@@ -329,11 +475,14 @@ const entryRow = HealthDef.fragment((h, model: HealthModel, row: HealthRow) => {
               copyBlock(h, row.hint),
               row.lastError === null ? [] : h.pre.class(styles.lastError).children(row.lastError),
               h.div.class(styles.actions).children(
+                ...(row.state === 'failing' ? threadAction(h, model, HealthTarget.row(row.key)) : []),
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HealthMessage.ClickedDismiss({ key: row.key }) })
                   .attr('data-health-action', 'dismiss')
                   .class(classes(buttonClasses.ghostSm, styles.tap))
                   .children('Dismiss'),
               ),
+              ...(row.state === 'failing' ? keptText(h, model, HealthTarget.row(row.key)) : []),
+              ...(row.state === 'failing' ? startAlert(h, model, HealthTarget.row(row.key)) : []),
             )
         : [],
     )
@@ -362,22 +511,31 @@ const reportSummary = (report: DoctorReport): string =>
     .join(' · ')
 
 /** One check: its summary, its check name, its status, and the hint with its command to copy. */
-const checkRow = HealthDef.fragment((h, finding: HealthFinding) =>
+const checkRow = HealthDef.fragment((h, model: HealthModel, finding: HealthFinding) =>
   h.li
     .key(finding.check)
     .attr('data-doctor-check', finding.check)
     .class(classes(panelClasses.row, panelClasses.rowStack))
     .children(
       h.div
-        .class(panelClasses.rowHead)
+        .class(classes(panelClasses.rowHead, styles.checkHead))
         .children(
           h.span
-            .class(panelClasses.rowMain)
+            .class(classes(panelClasses.rowMain, styles.checkMain))
             .children(h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)), h.span.class(panelClasses.mono).children(finding.check)),
-          h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
+          h.span
+            .attr('data-doctor-status', finding.status)
+            .class(classes(checkChip[finding.status].tone, styles.checkStatus))
+            .children(checkChip[finding.status].label),
         ),
-      finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
+      finding.hint === null ? [] : h.p.class(classes(panelClasses.note, styles.checkHint)).children(...PanelParts.inlineCode(h, finding.hint)),
       finding.hint === null ? [] : copyBlock(h, finding.hint),
+      // Only a warning or a failure offers a thread; a passed or skipped check has nothing to start one for.
+      finding.status === 'fail' || finding.status === 'warn'
+        ? h.div.class(styles.actions).children(...threadAction(h, model, HealthTarget.check(finding.check)))
+        : [],
+      finding.status === 'fail' || finding.status === 'warn' ? keptText(h, model, HealthTarget.check(finding.check)) : [],
+      finding.status === 'fail' || finding.status === 'warn' ? startAlert(h, model, HealthTarget.check(finding.check)) : [],
     ),
 )
 
@@ -447,7 +605,7 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
                   h.ul
                     .attr('data-doctor-checks', '')
                     .class(panelClasses.list)
-                    .children(...needsReading(answer.report.findings).map(finding => checkRow(h, finding))),
+                    .children(...needsReading(answer.report.findings).map(finding => checkRow(h, model, finding))),
                 ]),
             ...(passedChecks(answer.report.findings).length === 0
               ? []
@@ -466,7 +624,7 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
                   h.ul
                     .attr('id', 'health-doctor-passed')
                     .class(panelClasses.list)
-                    .children(...passedChecks(answer.report.findings).map(finding => checkRow(h, finding))),
+                    .children(...passedChecks(answer.report.findings).map(finding => checkRow(h, model, finding))),
                 ]
               : []),
           ]),
@@ -491,12 +649,27 @@ export const HealthNoDeps = HealthDef.make({
       doctorFailure: null,
       doctorPassedOpen: false,
       flipped: [],
+      threads: [],
+      texts: [],
+      threadsAvailable: true,
+      starting: '',
+      startError: null,
       notice: '',
       error: '',
       busy: false,
     }).run(LoadHealth.make()),
   update: {
-    Loaded: ($, { entries, now }) => $.evolve({ entries, now, loading: false, busy: false, error: '' }),
+    // A thread read that failed keeps what the page knows; the start itself says whether a thread can be made.
+    Loaded: ($, { entries, now, threads }) =>
+      $.evolve({
+        entries,
+        now,
+        loading: false,
+        busy: false,
+        error: '',
+        threads: threads?.links ?? $.model.threads,
+        threadsAvailable: threads?.available ?? $.model.threadsAvailable,
+      }),
     // The doctor's answer ends its own running state only; a list read in flight is not the doctor's.
     LoadedDoctor: ($, { report, now }) => $.evolve({ doctorState: 'idle', doctor: { report, at: now }, doctorFailure: null }),
     FailedDoctor: ($, { message, now }) => $.evolve({ doctorState: 'idle', doctorFailure: { message, at: now } }),
@@ -504,7 +677,12 @@ export const HealthNoDeps = HealthDef.make({
     ClickedDismiss: ($, { key }) => $.evolve({ busy: true, notice: '', error: '' }).run(Dismiss.make({ key })),
     Dismissed: ($, { key, removed }) => {
       const title = sentence($.model.entries.find(entry => entry.key === key)?.problem ?? key)
-      return $.evolve({ busy: false, notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.` }).run(LoadHealth.make())
+      const target = HealthTarget.row(key)
+      return $.evolve({
+        busy: false,
+        notice: removed ? `Dismissed “${title}”.` : `“${title}” was already gone.`,
+        texts: texts => texts.filter(each => each.target !== target),
+      }).run(LoadHealth.make())
     },
     // Run doctor has its own state: Re-check, Dismiss and the folds stay usable while it checks.
     ClickedDoctor: $ => $.evolve({ doctorState: 'running', doctorFailure: null }).run(RunDoctor.make({})),
@@ -513,6 +691,23 @@ export const HealthNoDeps = HealthDef.make({
     CopiedHint: ($, { text }) => $.evolve({ notice: `Copied ${text}.`, error: '' }),
     ClickedRecheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadHealth.make()),
     ToggledEntry: ($, { key }) => $.evolve({ flipped: flipped => (flipped.includes(key) ? flipped.filter(each => each !== key) : [...flipped, key]) }),
+    // One start at a time: a press while a start waits does nothing, so two presses make one thread.
+    ClickedStartThread: ($, { target }) =>
+      $.model.starting !== '' ? $ : $.evolve({ starting: target, startError: null, notice: '', error: '' }).run(StartThread.make({ target })),
+    StartedThread: ($, { target, threadId, title, text, existed }) => {
+      const threads = [...$.model.threads.filter(each => each.target !== target), { target, threadId, title }]
+      const texts = [...$.model.texts.filter(each => each.target !== target), { target, text }]
+      const notice = existed
+        ? `Opened “${sentence(title)}”, the thread already open for it.`
+        : `Started “${sentence(title)}”: its message is written, not sent.`
+      // One command opens the thread in front with the text in its message box; an open thread's draft is never overwritten.
+      const input = existed ? { threadId, newTab: true } : { threadId, newTab: true, draft: text }
+      return $.evolve({ starting: '', startError: null, notice, threads, texts }).emit(IslandEvents.RunCommand({ command: 'thread.open', input }))
+    },
+    // A start that did not happen ends its own waiting only; the page's loading, busy and top error are not its.
+    StartFailed: ($, { target, message }) => $.evolve({ starting: '', startError: { target, message } }),
+    ClickedOpenThread: ($, { threadId }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId, newTab: true } })),
+    // A list read or another command ending never ends a start that waits: only its own answer does.
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, error: message }),
   },
   view: (h, model) =>
@@ -559,6 +754,6 @@ export const HealthNoDeps = HealthDef.make({
 })
 
 /** Health on Effect UI: its Commands read, dismiss and copy through the page's connection and the clipboard. */
-const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer, CopyHint.layer]))
+const Health = HealthNoDeps.pipe(Component.provide([LoadHealth.layer, Dismiss.layer, RunDoctor.layer, CopyHint.layer, StartThread.layer]))
 
 export default { component: Health, events: IslandEvents } satisfies IslandModule

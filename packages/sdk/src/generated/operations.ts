@@ -163,6 +163,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "handoff.list",
   "health.dismiss",
   "health.list",
+  "health.startThread",
+  "health.threads",
   "host.editors",
   "host.endSurplus",
   "host.kill",
@@ -1340,6 +1342,8 @@ export interface ExposedOperations {
   readonly "handoff.list": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly owner: Owner | null; readonly handoffs: ReadonlyArray<HandoffsItem> } }
   readonly "health.dismiss": { readonly kind: "mutation"; readonly input: { readonly key: string }; readonly output: { readonly removed: boolean } }
   readonly "health.list": { readonly kind: "query"; readonly input: { readonly source?: string; readonly includeRecovered?: boolean; readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly key: string; readonly source: string; readonly problem: string; readonly hint: string; readonly state: "failing" | "recovered"; readonly count: number; readonly firstAt: number; readonly lastAt: number; readonly lastError: string | null; readonly notifiedAt: number | null }> } }
+  readonly "health.startThread": { readonly kind: "mutation"; readonly input: { readonly key?: string; readonly check?: string }; readonly output: { readonly threadId: string; readonly title: string; readonly text: string; readonly existed: boolean } }
+  readonly "health.threads": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly available: boolean; readonly links: ReadonlyArray<{ readonly target: string; readonly threadId: string; readonly title: string }> } }
   readonly "host.editors": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly editors: ReadonlyArray<{ readonly id: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager"; readonly label: string }>; readonly preferred: "vscode" | "vscode-insiders" | "cursor" | "windsurf" | "vscodium" | "zed" | "idea" | "webstorm" | "pycharm" | "goland" | "rustrover" | "clion" | "fleet" | "sublime" | "file-manager" | null } }
   readonly "host.endSurplus": { readonly kind: "mutation"; readonly input: { readonly command?: string; readonly confirm: true }; readonly output: { readonly ended: ReadonlyArray<{ readonly pid: number; readonly name: string }>; readonly skipped: ReadonlyArray<{ readonly pid: number; readonly name: string; readonly reason: "not-owned" | "protected" | "agent" | "failed" }> } }
   readonly "host.kill": { readonly kind: "mutation"; readonly input: { readonly pid: number; readonly confirm: true; readonly host?: string }; readonly output: { readonly pid: number; readonly name: string; readonly owner: Owner2 } }

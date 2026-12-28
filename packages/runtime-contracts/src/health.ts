@@ -161,3 +161,63 @@ export const reportHealth = (input: {
       Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logDebug('health.report is unavailable; the failure stays in the log only', cause),
     ),
   )
+
+/** The target a started thread is linked under: a failing health row, by its key, or a doctor check, by its name. */
+export class HealthTarget {
+  static row(key: string): string {
+    return `row:${key}`
+  }
+
+  static check(check: string): string {
+    return `check:${check}`
+  }
+}
+
+/** A thread started from a health row or a doctor check cannot be made: the reason and the next step to take. */
+export class HealthStartError extends Schema.TaggedError<HealthStartError>()('HealthStartError', {
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Exactly one of the two fields: a row's `key` from `health.list`, or a doctor finding's `check` from `installation.doctor`. */
+const StartTarget = Schema.Struct({
+  key: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The key of one failing health row, as health.list gives it.' })),
+  check: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({ description: 'The check of one warning or failing doctor finding, as installation.doctor gives it.' }),
+  ),
+})
+
+/**
+ * Asks the same way `threads.create` asks: it declares no `asksAs`, `personOnly` or `changesFiles`, because it does
+ * nothing a person has not asked for and writes only the thread it makes; like `threads.create` it runs only when asked.
+ */
+export const healthStartThread = defineOperation({
+  id: 'health.startThread',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Start a thread for one failing row (`key`) or one warning or failing check (`check`): its message is written, not sent; an open one is returned (`existed`). Runs only when the user asked.',
+  input: StartTarget,
+  output: Schema.Struct({
+    threadId: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    existed: Schema.Boolean,
+  }),
+  error: Schema.Union([HealthStoreError, HealthStartError]),
+})
+
+/** The threads already started from health rows and doctor checks that are not archived; `target` is `row:<key>` or `check:<check>`. */
+export const healthThreads = defineOperation({
+  id: 'health.threads',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The threads started from failing health rows and doctor checks that are not archived, by target (`row:<key>` or `check:<check>`). `available` is false while the threads plugin is off. Reads only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    available: Schema.Boolean,
+    links: Schema.Array(Schema.Struct({ target: Schema.String, threadId: Schema.String, title: Schema.String })),
+  }),
+  error: HealthStoreError,
+})

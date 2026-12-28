@@ -31,5 +31,34 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{removed|yes:dismissed}{removed|no:no such entry}'] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'health.startThread',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{existed|yes:thread already open for it: {threadId} {title}}{existed|no:started {threadId} {title}: its message is written, not sent}',
+        '{text}',
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'health.threads',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'links',
+          empty: 'no thread was started from a failure or a doctor check.',
+          lines: ['{target}  {threadId}  {title}'],
+        },
+      ],
+    },
+  },
+
   { _tag: 'Internal', operation: 'health.report', reason: 'plugins report their own background failures; health.list is the exposed read' },
 ]

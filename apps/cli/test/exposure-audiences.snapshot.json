@@ -104,6 +104,8 @@
     "goals.watch",
     "health.dismiss",
     "health.list",
+    "health.startThread",
+    "health.threads",
     "inbox.act",
     "inbox.archive",
     "inbox.counts",

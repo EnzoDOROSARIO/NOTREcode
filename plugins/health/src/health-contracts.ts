@@ -1,8 +1,11 @@
 export {
   HealthEntry,
   healthDismiss,
+  HealthStartError,
   healthList,
   healthReport,
+  healthStartThread,
+  healthThreads,
   type HealthReportInput,
   HealthStoreError,
   reportHealth,

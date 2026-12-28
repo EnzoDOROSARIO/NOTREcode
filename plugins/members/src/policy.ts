@@ -344,6 +344,8 @@ export const defaultOperationRights = {
   'agent.queue.pause': 'steer',
   'agent.queue.resume': 'steer',
   'threads.create': 'queue',
+  // Starts a thread the same way `threads.create` does: no thread in its input, so the same role decides.
+  'health.startThread': 'queue',
   'threads.createTemporary': 'queue',
   'agent.run': 'steer',
   // Its own start asks for `steer` again: someone who may only post still leaves the message, as two calls did.

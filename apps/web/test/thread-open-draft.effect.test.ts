@@ -43,6 +43,7 @@ const coldPage = (messages: ReadonlyArray<ShellMessage>, search = '', settingsIn
     const booted = shell.init(search).model
     const waiting = send(shell, settingsInDialog ? { ...booted, settingsOpensIn: 'overlay' } : booted, ...messages)
     yield* shellActions.load
+
     const ready = shell.update(waiting, ShellMessage.LoadedShellActions())
     return { model: ready.model, commands: ready.commands, shell, shellActions }
   })
