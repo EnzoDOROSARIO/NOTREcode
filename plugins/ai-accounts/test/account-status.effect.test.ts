@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { Menu, MenuEvents, Popover, PopoverEvents } from '@effect/ui-kit'
+import { DragRows } from '@notrecode/web-plugin/row-drag'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -91,7 +92,17 @@ const loaded = (
   dueAt: number | null = null,
   usageHidden: ReadonlyArray<string> = [],
 ) =>
-  AccountStatusMessage.Loaded({ chips, now, dueAt, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show', usageHidden })
+  AccountStatusMessage.Loaded({
+    chips,
+    now,
+    dueAt,
+    thread: '',
+    prefs: { order: [], pinned: [], hidden, shortNames: true },
+    edits: 0,
+    bar,
+    off: 'show',
+    usageHidden,
+  })
 
 /** A read with no answer for `ai-accounts.statusBar`: the bar keeps its own default, `known`. */
 const readWithoutSetting = (chips: ReadonlyArray<QuotaChip>) =>
@@ -125,21 +136,31 @@ const many: ReadonlyArray<QuotaChip> = Array.from({ length: 20 }, (_, index) =>
 /** The chips' live read, after `asked` presses and writes that asked for a fresh one. */
 const chipsRead = (asked: number) => Subscription.keyOf('accounts', [asked])
 
+/** The chip the cards open from: Codex (existing login) where the read has it, else the first account left in view. */
+const openerOf = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string>) =>
+  chips.some(each => each.id === 'codex-default') && !hidden.includes('codex-default')
+    ? 'codex-default'
+    : (chips.find(each => !hidden.includes(each.id))?.id ?? '')
+
+/** The cards' own drag, mounted on their grid while they are open: `RowDrags` reads the press on a card's grip. */
+const cardsDrag = DragRows({ row: 'data-account-card', grip: 'data-account-grip' })
+
 /** The cards open on the accounts, every first read answered. */
 const openedWith = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], usageHidden: ReadonlyArray<string> = []) =>
   Effect.map(mounted(), s =>
     s
       .resolve(RefreshAccounts, loaded(chips, hidden, 'all', null, usageHidden))
-      .click(Locator.attr('data-account-chip', hidden.includes('codex-default') ? 'claude-work' : 'codex-default'))
+      .click(Locator.attr('data-account-chip', openerOf(chips, hidden)))
       .resolve(RefreshAccounts, loaded(chips, hidden, 'all', null, usageHidden))
       .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
       // The cards' corner grip: a drag reports one size on release.
-      .expectMount(ResizeCards({})),
+      .expectMount(ResizeCards({}))
+      .expectMount(cardsDrag)
+      .expectMount(cardsDrag),
   )
 
 /** The cards open on three accounts, every first read answered. */
-const opened = (hidden: ReadonlyArray<string> = [], usageHidden: ReadonlyArray<string> = []) =>
-  openedWith([chip(), claude, mine], hidden, usageHidden)
+const opened = (hidden: ReadonlyArray<string> = [], usageHidden: ReadonlyArray<string> = []) => openedWith([chip(), claude, mine], hidden, usageHidden)
 
 const mounted = () =>
   Effect.map(HtmlScene.make(AccountStatusNoDeps, {}), s =>
@@ -164,7 +185,8 @@ describe('the status bar account chips', () => {
             .click(Locator.attr('data-account-chip', 'claude-work'))
             .resolve(RefreshAccounts, loaded(chips))
             .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
-            .expectMount(ResizeCards({})),
+            .expectMount(ResizeCards({}))
+            .expectMount(cardsDrag),
         )
       }
       const old = yield* cards(now - 2 * hour)
@@ -299,6 +321,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded([mistral([api, vibe])]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.attr('data-account-window', 'api-credit'))
         .toExist()
         .expect(Locator.attr('data-account-window', 'vibe-studio'))
@@ -360,6 +383,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded([chip()]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.attr('data-part', 'account-limit'))
         .toBeAbsent()
         .expect(Locator.attr('data-account-window', 'primary'))
@@ -377,6 +401,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded([out]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.text('Sign in again'))
         .toHaveCount(1)
         .expect(Locator.attr('data-part', 'account-unread'))
@@ -468,6 +493,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, loaded([chip(), claude, mine]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [{ account: 'codex-default', words: 'Keeps 10% of Weekly', exhausted: false }] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .click(Locator.attr('data-part', 'account-budgets'))
         .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } }))
     }),
@@ -632,13 +658,7 @@ describe('the status bar account chips', () => {
 
   it.effect('scene: with room for three of five, the accounts with quota left draw and those at their limit fold', () =>
     Effect.gen(function* () {
-      const chips = [
-        atLimit('limit-a', 'Limit A'),
-        atLimit('limit-b', 'Limit B'),
-        withRoom('room-a', 20),
-        withRoom('room-b', 40),
-        withRoom('room-c', 60),
-      ]
+      const chips = [atLimit('limit-a', 'Limit A'), atLimit('limit-b', 'Limit B'), withRoom('room-a', 20), withRoom('room-b', 40), withRoom('room-c', 60)]
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
       s.subscription(chipsRead(0), loaded(chips, [], 'all'))
         .resolve(RefreshAccounts, loaded(chips, [], 'all'))
@@ -670,13 +690,7 @@ describe('the status bar account chips', () => {
 
   it.effect('scene: a pinned account at its limit is drawn first, even with room for only three of five', () =>
     Effect.gen(function* () {
-      const chips = [
-        atLimit('limit-a', 'Pinned Limit'),
-        atLimit('limit-b', 'Limit B'),
-        withRoom('room-a', 20),
-        withRoom('room-b', 40),
-        withRoom('room-c', 60),
-      ]
+      const chips = [atLimit('limit-a', 'Pinned Limit'), atLimit('limit-b', 'Limit B'), withRoom('room-a', 20), withRoom('room-b', 40), withRoom('room-c', 60)]
       const reading = AccountStatusMessage.Loaded({
         chips,
         now,
@@ -787,6 +801,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, readWithoutSetting([off, mine]))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.attr('data-account-card', 'codex-off'))
         .toHaveAttribute('data-disabled', '')
     }),
@@ -850,11 +865,7 @@ describe('the status bar account chips', () => {
 
   it.effect('scene: a right click on a card opens its account menu, with copy and hide, and the cards stay open', () =>
     Effect.gen(function* () {
-      const both = [
-        chip({ launchCommand: 'CODEX_HOME=/profiles/codex codex', profileDir: '/profiles/codex' }),
-        claude,
-        mine,
-      ]
+      const both = [chip({ launchCommand: 'CODEX_HOME=/profiles/codex codex', profileDir: '/profiles/codex' }), claude, mine]
       const s = yield* openedWith(both)
       const icons = {
         rename: 'pencil',
@@ -891,8 +902,11 @@ describe('the status bar account chips', () => {
         .toExist()
         .expect(Locator.attr('data-menu-item', 'catalog'))
         .toBeAbsent()
+        // The spent card stands alone in its group, so it draws both moves and neither can run.
         .expect(Locator.attr('data-menu-item', 'earlier'))
-        .toBeAbsent()
+        .toHaveAttribute('data-disabled', '')
+        .expect(Locator.attr('data-menu-item', 'later'))
+        .toHaveAttribute('data-disabled', '')
     }),
   )
 
@@ -950,10 +964,7 @@ describe('the status bar account chips', () => {
         .toHaveText(/2 hidden/)
         .click(Locator.text('2 hidden'))
         .click(Locator.attr('data-part', 'account-show-all'))
-        .expectExact(
-          SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }),
-          SaveUsageHidden.make({ accounts: [], undo: null }),
-        )
+        .expectExact(SavePrefs.make({ prefs: { order: [], pinned: [], hidden: [], shortNames: true } }), SaveUsageHidden.make({ accounts: [], undo: null }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
         .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
         .subscription(chipsRead(2), loaded([chip(), claude, mine]))
@@ -1194,13 +1205,16 @@ describe('the status bar account chips', () => {
       const s = yield* openedWith([alpha(60), beta(20)])
       s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha/su)
       // The new reading makes Alpha the one with the most left; the open cards keep Beta in front.
-      s.subscription(chipsRead(0), reading(10, 80)).expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha/su)
+      s.subscription(chipsRead(0), reading(10, 80))
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Beta.*Alpha/su)
       // Closing and opening again takes the new order.
       s.click(Locator.attr('data-account-chip', 'codex-default'))
         .click(Locator.attr('data-account-chip', 'codex-default'))
         .resolve(RefreshAccounts, reading(10, 80))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.attr('data-part', 'account-cards-grid'))
         .toHaveText(/Alpha.*Beta/su)
     }),
@@ -1229,6 +1243,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, reading('most-left'))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .expect(Locator.attr('data-part', 'account-sort'))
         .toHaveText(/Most left first.*Use my order/su)
         .click(Locator.inside(Locator.attr('data-part', 'account-sort'), Locator.text('Use my order')))
@@ -1290,6 +1305,7 @@ describe('the status bar account chips', () => {
         .resolve(RefreshAccounts, reading('mine', 80, 60))
         .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
         .expectMount(ResizeCards({}))
+        .expectMount(cardsDrag)
         .click(Locator.inside(Locator.attr('data-part', 'account-sort'), Locator.text('Most left first')))
         .expectHas(
           SavePrefs.make({
@@ -1340,8 +1356,7 @@ describe('the status bar account chips', () => {
       const client = KernelClient.of({
         participant: { id: 'local', kind: 'human' },
         invoke: () => Effect.die('no invoke'),
-        invokeById: () =>
-          refuse ? Effect.fail(new OperationDenied({ operationId: 'config.set', by: 'guard', reason: 'not allowed' })) : Effect.succeed({}),
+        invokeById: () => (refuse ? Effect.fail(new OperationDenied({ operationId: 'config.set', by: 'guard', reason: 'not allowed' })) : Effect.succeed({})),
         stream: () => Stream.empty,
         generations: Stream.empty,
         status: Stream.empty,
@@ -1360,6 +1375,173 @@ describe('the status bar account chips', () => {
       assert.deepStrictEqual(heard, [moveNotice])
       yield* save({ prefs })
       assert.deepStrictEqual(heard, [moveNotice])
+      stop()
+    }).pipe(Effect.scoped, Effect.provide(framework)),
+  )
+
+  /**
+   * The cards dragged into the person's own order: the order is `web.statusChips` alone, so a drop writes the
+   * chip preferences and never `accounts.move`, which changes the account the next turn runs on.
+   */
+
+  /** The preferences a drop writes: the person's own order, no pin or hidden account touched. */
+  const minePrefs = (order: ReadonlyArray<string>) => ({ order: [...order], pinned: [], hidden: [], shortNames: true, sort: 'mine' as const })
+  /** The preferences a card drop started from (`loaded`'s own): what a refused write puts back. */
+  const beforeDrop = { order: [], pinned: [], hidden: [], shortNames: true }
+  /** A card with that much of its one window used: `100` is spent, so a drag can cross the group's edge. */
+  const spent = (id: string, name: string, used: number) =>
+    chip({
+      id,
+      name,
+      windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: used, resetsAt: now + hour, windowMinutes: 300 }],
+      checkedAt: now - 60_000,
+    })
+
+  it.effect('scene: a drop on the cards saves the person’s order and the sort, and moves no route', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      // Most left first: Codex work, ClaudeWork, then the spent Codex (existing login).
+      s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Codex work.*ClaudeWork.*Codex \(existing login\)/su)
+      s.mounted(DragRows, { _tag: 'Over', id: 'codex-work', index: 2 })
+        .expect(Locator.attr('data-account-card', 'codex-work'))
+        .toHaveAttribute('data-dragging', '')
+        .expect(Locator.attr('data-drop-edge'))
+        .toExist()
+      // Dropped at the end, it becomes the last card it may cross: the spent one keeps the last place.
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 2 })
+        .expectExact(SavePrefs.make({ prefs: minePrefs(['claude-work', 'codex-work', 'codex-default']), restore: beforeDrop }))
+        .expect(Locator.attr('data-dragging'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/ClaudeWork.*Codex work.*Codex \(existing login\)/su)
+      s.expect(Locator.attr('data-part', 'account-sort')).toHaveText(/My order.*Most left first/su)
+      s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+    }),
+  )
+
+  it.effect('scene: a card dropped among the spent ones becomes the last one with room left', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith([
+        spent('codex-alpha', 'Alpha', 10),
+        spent('codex-beta', 'Beta', 20),
+        spent('codex-spent', 'Spent', 100),
+        spent('codex-gone', 'Spent too', 100),
+      ])
+      s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Alpha.*Beta.*Spent.*Spent too/su)
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-alpha', index: 3 })
+        .expectExact(SavePrefs.make({ prefs: minePrefs(['codex-beta', 'codex-alpha', 'codex-spent', 'codex-gone']), restore: beforeDrop }))
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Beta.*Alpha.*Spent.*Spent too/su)
+    }),
+  )
+
+  it.effect('scene: Alt+ArrowDown, Move later and a drop all give the same order', () =>
+    Effect.gen(function* () {
+      const moved = SavePrefs.make({ prefs: minePrefs(['claude-work', 'codex-work', 'codex-default']), restore: beforeDrop })
+      const keys = yield* opened()
+      keys
+        .keydown(Locator.attr('data-account-card-menu', 'codex-work'), 'ArrowDown', { alt: true })
+        .expectExact(moved)
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+      const menu = yield* opened()
+      menu
+        .fire(Locator.attr('data-account-card', 'codex-work'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'later' }))
+        .expectExact(moved)
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+      const drag = yield* opened()
+      drag.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 1 }).expectExact(moved).resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+    }),
+  )
+
+  it.effect('scene: a card with no neighbour to change places with moves nowhere', () =>
+    Effect.gen(function* () {
+      // Codex (existing login) is spent: no card beside it may be crossed, so its two entries are dead and Alt+ArrowUp does nothing.
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'earlier' }))
+        .expectNone()
+      s.keydown(Locator.attr('data-account-card-menu', 'codex-default'), 'ArrowUp', { alt: true }).expectNone()
+    }),
+  )
+
+  it.effect('scene: a reading that arrives during a drag moves nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const later = loaded([
+        chip({ ...mine, windows: [{ id: 'primary', label: 'Session', kind: 'session', usedPercent: 95, resetsAt: now + hour, windowMinutes: 300 }] }),
+        claude,
+      ])
+      s.mounted(DragRows, { _tag: 'Over', id: 'codex-work', index: 2 })
+        .subscription(chipsRead(0), later)
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Codex work.*ClaudeWork/su)
+        .expect(Locator.attr('data-account-card', 'codex-work'))
+        .toHaveAttribute('data-dragging', '')
+    }),
+  )
+
+  it.effect('scene: a cancelled drag saves nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.mounted(DragRows, { _tag: 'Over', id: 'codex-work', index: 2 })
+        .expect(Locator.attr('data-dragging'))
+        .toExist()
+        .mounted(DragRows, { _tag: 'Cancel' })
+        .expectNone()
+        .expect(Locator.attr('data-dragging'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: two cards of different providers change places', () =>
+    Effect.gen(function* () {
+      const s = yield* openedWith([claude, mine])
+      s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Codex work.*ClaudeWork/su)
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 1 })
+        .expectExact(SavePrefs.make({ prefs: minePrefs(['claude-work', 'codex-work']), restore: beforeDrop }))
+        .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/ClaudeWork.*Codex work/su)
+    }),
+  )
+
+  it.effect('scene: a refused order write puts the order back and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 2 })
+        .expectExact(SavePrefs.make({ prefs: minePrefs(['claude-work', 'codex-work', 'codex-default']), restore: beforeDrop }))
+        .resolve(SavePrefs, AccountStatusMessage.OrderRefused({ prefs: beforeDrop }))
+        .expect(Locator.attr('data-part', 'account-cards-grid'))
+        .toHaveText(/Codex work.*ClaudeWork.*Codex \(existing login\)/su)
+        .expect(Locator.attr('data-part', 'account-sort'))
+        .toHaveText(/Most left first/su)
+    }),
+  )
+
+  it.effect('SavePrefs puts the order back with a reason when the write is refused', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const stop = toasts.subscribe(input => heard.push(input.message))
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: () => Effect.die('no invoke'),
+        invokeById: () => Effect.fail(new OperationDenied({ operationId: 'config.set', by: 'guard', reason: 'not allowed' })),
+        stream: () => Stream.empty,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const save = yield* SavePrefs.pipe(Effect.provide(SavePrefs.layer), Effect.provideService(KernelClient, client))
+      const refused = yield* save({ prefs: minePrefs(['claude-work', 'codex-work']), restore: beforeDrop })
+      assert.strictEqual(refused._tag, 'OrderRefused')
+      assert.deepStrictEqual(refused._tag === 'OrderRefused' ? refused.prefs : null, beforeDrop)
+      assert.lengthOf(heard, 1)
+      assert.match(heard[0] ?? '', /^Could not save the order: .+\. Try again\.$/u)
       stop()
     }).pipe(Effect.scoped, Effect.provide(framework)),
   )

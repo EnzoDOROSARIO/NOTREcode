@@ -3,6 +3,10 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { MenuTrigger, Popover, Tooltip } from '@effect/ui-kit'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { classes } from '@notrecode/web-plugin/design'
+import { dragPreviewTile, type DropEdge } from '@notrecode/web-plugin/drag-preview'
+import { DragRows, RowDrag, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -197,6 +201,12 @@ const Message = UiSchema.TaggedEnum({
   PickedCardMenu: { value: Schema.String },
   /** A card's account menu finished closing: a Hide picked in it applies now. */
   SettledCardMenu: { open: Schema.Boolean },
+  /** A card's drag: where the carried card would land, that it was dropped there, or that it was cancelled. */
+  Dragged: { drag: RowDrag },
+  /** A card's Alt+arrow, or its menu's Move earlier/later: one place earlier (`-1`) or later (`1`). */
+  MovedCard: { account: Schema.String, step: Schema.Int },
+  /** A card's order write was refused: the preferences go back to these, and the toast says why. */
+  OrderRefused: { prefs: Prefs },
   /** The card's in-place rename field changed. */
   TypedRename: { value: Schema.String },
   SubmittedRename: {},
@@ -436,7 +446,7 @@ const moveOrderNotice = 'Accounts keep your order now. "Sort by most left" in th
  * the order they were made: each holds every preference, so an earlier one that arrives last would undo the later ones.
  */
 export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', {
-  args: { prefs: Prefs, notice: Schema.optionalKey(Schema.String) },
+  args: { prefs: Prefs, notice: Schema.optionalKey(Schema.String), restore: Schema.optionalKey(Prefs) },
   success: Message,
   mode: 'queue',
 }) {
@@ -444,11 +454,18 @@ export class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ prefs, notice }) =>
+      return ({ prefs, notice, restore }) =>
         client.invokeById('config.set', { key: prefsKey, value: prefsValue(prefs) }).pipe(
           Effect.tap(() => (notice === undefined ? Effect.void : Effect.sync(() => toasts.show({ message: notice })))),
           Effect.as(Message.SavedPrefs()),
-          Effect.orElseSucceed(() => Message.SavedPrefs()),
+          // A write the server refused leaves the stored order as it was: the page puts back the one it drew before.
+          Effect.catch(error =>
+            Effect.sync(() => {
+              if (restore === undefined) return Message.SavedPrefs()
+              toasts.show({ message: `Could not save the order: ${describeError(error)}. Try again.` })
+              return Message.OrderRefused({ prefs: restore })
+            }),
+          ),
         )
     }),
   )
@@ -687,6 +704,14 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
   ).pipe(Stream.changesWith((a, b) => a.shown === b.shown && a.of === b.of)),
 )
 
+/** Alt with one of these keys moves a card one place: the two ways a person reads "earlier" and "later" on a card. */
+const moves = new Map([
+  ['ArrowUp', -1],
+  ['ArrowLeft', -1],
+  ['ArrowDown', 1],
+  ['ArrowRight', 1],
+])
+
 /** The cards' size before a person drags them: dshfiles' 340 px column, as tall as 640 px fit. */
 const defaultSize: CardsSize = { width: 340, height: 640 }
 /** One card column at least, three at most; the page's own height bounds the rest (`maxHeight`). */
@@ -770,11 +795,98 @@ const keepHeldOrder = (ordered: ReadonlyArray<Chip>, held: ReadonlyArray<string>
   return [...kept, ...ordered.filter(each => !seen.has(each.id))]
 }
 
-const orderIds = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number) =>
-  AccountOrder.sorted({ accounts: chips, prefs, now }).map(each => each.id)
+const orderIds = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number) => AccountOrder.sorted({ accounts: chips, prefs, now }).map(each => each.id)
 
 const barOrder = (chips: ReadonlyArray<Chip>, prefs: Prefs, now: number, held: ReadonlyArray<string>) =>
   keepHeldOrder(AccountOrder.sorted({ accounts: chips, prefs, now }), held)
+
+/** The provider the cards show: the picked one while it has an account, `all` when it has none. */
+const activeProviderOf = (model: typeof Model.Type) => {
+  const providers = accountKinds.filter(kind => model.chips.some(chip => chip.kind === kind))
+  return model.provider !== 'all' && !providers.some(kind => kind === model.provider) ? 'all' : model.provider
+}
+
+/** The cards the popover draws, in their order: the accounts its provider filter keeps and the person has not hidden. */
+const drawnCardsOf = (model: typeof Model.Type): ReadonlyArray<Chip> => {
+  const provider = activeProviderOf(model)
+  return keepHeldOrder(AccountOrder.sorted({ accounts: model.chips, prefs: model.prefs, now: model.now }), model.heldCards)
+    .filter(chip => provider === 'all' || chip.kind === provider)
+    .filter(chip => !model.prefs.hidden.includes(chip.id) && !model.usageHidden.includes(chip.id))
+}
+
+/** Where a card stands for the order rules: pinned, or the group its quota puts it in. */
+const placeOf = (model: typeof Model.Type, chip: Chip) => ({
+  pinned: model.prefs.pinned.includes(chip.id),
+  group: AccountOrder.groupOf(chip, model.now),
+})
+
+/** Whether two cards may change places: both pinned, or both unpinned with room left (`AccountOrder.canMove`). */
+const maySwap = (model: typeof Model.Type, chip: Chip, other: Chip) => AccountOrder.canMove(placeOf(model, chip), placeOf(model, other))
+
+/** The nearest card `step` places away that `account` may change places with, `null` when there is none. */
+const stepTargetOf = (model: typeof Model.Type, account: string, step: -1 | 1): Chip | null => {
+  const drawn = drawnCardsOf(model)
+  const at = drawn.findIndex(chip => chip.id === account)
+  const chip = drawn[at]
+  if (chip === undefined) return null
+  for (let index = at + step; index >= 0 && index < drawn.length; index += step) {
+    const other = drawn[index]
+    if (other !== undefined && maySwap(model, chip, other)) return other
+  }
+  return null
+}
+
+/**
+ * Where a drop lands: the place `index` among the drawn cards without `account`, else the nearest place its group allows
+ * (a card with room left dropped among the spent ones becomes the last one with room left).
+ */
+const dragLandingOf = (model: typeof Model.Type, account: string, index: number) => {
+  const drawn = drawnCardsOf(model)
+  const chip = drawn.find(each => each.id === account)
+  if (chip === undefined) return null
+  const rest = drawn.filter(each => each.id !== account)
+  for (let distance = 0; distance <= rest.length; distance += 1) {
+    for (const place of distance === 0 ? [index] : [index - distance, index + distance]) {
+      if (place < 0 || place > rest.length) continue
+      const before = rest[place]
+      const after = place === 0 ? undefined : rest[place - 1]
+      if (before !== undefined && maySwap(model, chip, before)) return { target: before, edge: 'before' as const }
+      if (after !== undefined && maySwap(model, chip, after)) return { target: after, edge: 'after' as const }
+    }
+  }
+  return null
+}
+
+/** The save a card's move runs, with the fields it evolves, or `null` when it leaves the order as it was. */
+const cardMoveOf = (model: typeof Model.Type, account: string, landing: { readonly target: Chip; readonly edge: DropEdge } | null) => {
+  if (landing === null) return null
+  const prefs = AccountOrder.moved({
+    accounts: model.chips,
+    prefs: model.prefs,
+    now: model.now,
+    // The drag counts the cards drawn; handing the order of every account keeps the ones it does not draw in place.
+    shown: orderIds(model.chips, model.prefs, model.now),
+    account,
+    target: landing.target.id,
+    edge: landing.edge,
+  })
+  const unchanged =
+    prefs.sort === model.prefs.sort && prefs.order.length === model.prefs.order.length && prefs.order.every((id, at) => id === model.prefs.order[at])
+  if (unchanged) return null
+  const order = orderIds(model.chips, prefs, model.now)
+  return {
+    fields: {
+      drag: null,
+      prefs,
+      prefsEdits: model.prefsEdits + 1,
+      prefsSaving: model.prefsSaving + 1,
+      // Both orders the page keeps move at once: the cards and the bar draw this one until the next reading.
+      heldCards: model.open ? order : [],
+      heldBar: model.pointerOnBar ? order : [],
+    },
+    command: SavePrefs.make({ prefs, restore: model.prefs }),
+  }
+}
 
 /** The preferences once the chip menu's `value` ran on `account` (`displayed`: every account id in shown order, `visible`: drawn ids). */
 const nextPrefs = (options: {
@@ -888,6 +1000,12 @@ const toneFill = {
 
 const floating = css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' })
 
+/**
+ * The gap between two cards and the list's own padding. The column rule below and the one-column rule read them, so the
+ * drop line turns where the columns do.
+ */
+const cardGap = 0.75
+const cardPad = 0.75
 const styles = {
   wrap: css.class({ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }),
   // One line, never a second: the chips the bar has no room for fold into its "+N" chip (`FitChips`). A phone draws the
@@ -1005,6 +1123,8 @@ const styles = {
   popover: css.class({
     position: 'relative',
     boxSizing: 'border-box',
+    // The cards' width is their own container: the column rule and the drop line ask it, never the window.
+    containerType: 'inline-size',
     width: 'min(340px, calc(100vw - 16px))',
     maxHeight: 'min(640px, 75vh)',
     display: 'flex',
@@ -1060,12 +1180,23 @@ const styles = {
     display: 'grid',
     flex: 1,
     minHeight: 0,
+    // A literal, like the one-column rule below: the build drops a value built from a constant.
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
     alignContent: 'start',
-    gap: 0.75,
-    padding: 0.75,
+    gap: cardGap,
+    padding: cardPad,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
+    // One column stacks the cards, so the drop line goes back to top and bottom (`dragPreviewTile` draws it at a card's
+    // side). The width that stands two cards side by side is 2 × 260 + 6 + 12 = 538 px (two 260 px columns, the gap, two
+    // pads). The key is a literal because the build drops a rule whose key is a constant. The selector names the card
+    // so that it is stronger than the tile's own side rule. Each rule sets both inline insets to 0 and leaves the width
+    // to them, so the line spans the card; the block inset it does not name goes back to `auto`, else the tile's
+    // `inset-block: 0` would hold the line at the top of an `after` card too.
+    '@container (inline-size < 538px)': {
+      '& [data-account-card][data-drop-edge="before"]::after': { insetInline: 0, insetBlockStart: '-1px', insetBlockEnd: 'auto', width: 'auto', height: '2px' },
+      '& [data-account-card][data-drop-edge="after"]::after': { insetInline: 0, insetBlockEnd: '-1px', insetBlockStart: 'auto', width: 'auto', height: '2px' },
+    },
   }),
   emptyCards: css.class({ gridColumn: '1 / -1', margin: 0, padding: 1, fontSize: 'xs', color: 'fg-muted' }),
   cardsFoot: css.class({
@@ -1184,9 +1315,45 @@ const styles = {
     '&[data-limit]': { borderColor: 'danger' },
     '&[data-disabled] > [data-part="account-card-body"]': { opacity: 0.5 },
     '&[data-disabled] [data-part="account-card-name"]': { color: 'fg-muted' },
+    // With a mouse the grip takes the icon's place on the card's hover or focus: the icon fades, nothing moves.
+    hoverable: {
+      '&[data-movable]:hover [data-mark]': { opacity: 0 },
+      '&[data-movable]:focus-within [data-mark]': { opacity: 0 },
+    },
   }),
   cardBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
-  cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  cardHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    position: 'relative',
+    // Keeps the grip's stacking inside the head: the faded icon must not lie over the grip and take its press.
+    isolation: 'isolate',
+  }),
+  /**
+   * A card's drag handle. With a mouse it lies over the icon's place at rest as well (invisible, no room taken), so every
+   * icon and name stands where it stands on a card without one; on a touch screen or a phone it keeps its own room, always
+   * shown under a finger.
+   */
+  cardGrip: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    opacity: 0,
+    hoverable: {
+      position: 'absolute',
+      insetBlock: 0,
+      insetInlineStart: 0,
+      zIndex: 1,
+      justifyContent: 'flex-start',
+      '[data-account-card]:hover &': { opacity: 1 },
+    },
+    '[data-account-card]:focus-within &': { opacity: 1 },
+    // A touch screen or a phone keeps the grip in flow; `rowGrip`'s touch area hangs on it, so it stays `relative`.
+    touch: { position: 'relative', insetBlock: 'auto', insetInlineStart: 'auto', zIndex: 'auto', opacity: 1 },
+    phone: { position: 'relative', insetBlock: 'auto', insetInlineStart: 'auto', zIndex: 'auto', opacity: 1 },
+  }),
   cardMenu: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -1201,7 +1368,7 @@ const styles = {
     color: 'fg-muted',
     cursor: 'pointer',
     opacity: 0,
-    '[data-account-card]:hover &': { opacity: 1 },
+    hoverable: { '[data-account-card]:hover &': { opacity: 1 } },
     '[data-account-card]:focus-within &': { opacity: 1 },
     '&:focus': { opacity: 1 },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
@@ -1351,6 +1518,8 @@ const Model = Schema.Struct({
   checking: Schema.String,
   /** A card's name being renamed in place: the account and its draft. */
   renaming: Schema.NullOr(Schema.Struct({ account: Schema.String, draft: Schema.String })),
+  /** The card a drag carries and the place it would land among the drawn cards without it (`RowDrags`); `null`, none. */
+  drag: Schema.NullOr(Schema.Struct({ id: Schema.String, index: Schema.Int })),
   /** The budget rules on accounts, as sentences (`LoadRules`). */
   rules: Schema.Array(AccountRule),
   /** `ai-accounts.statusBar`: `known` hides the accounts whose quota the bar cannot name, `all` draws every account. */
@@ -1374,14 +1543,23 @@ const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
 
 const planLabel = AccountParts.planLabel
 
-/** The account menu of a card of the usage popover: the shared entries with Hide from this list before Remove. */
-const cardMenuEntriesOf = (chip: Chip | undefined, checking: string): ReadonlyArray<AccountMenuEntry> => {
+/**
+ * The account menu of a card of the usage popover: the shared entries, with Hide from this list right before the two
+ * moves (`AccountMenu.entries` explains why their words differ from a row's), and Remove last.
+ */
+const cardMenuEntriesOf = (
+  chip: Chip | undefined,
+  checking: string,
+  move: { readonly earlier: boolean; readonly later: boolean },
+): ReadonlyArray<AccountMenuEntry> => {
   if (chip === undefined) return []
   const shared = AccountMenu.entries({
     place: 'card',
     checking: checking === chip.id,
     launchCommand: chip.launchCommand,
     profileDir: chip.profileDir,
+    earlier: move.earlier,
+    later: move.later,
   })
   const hide: AccountMenuEntry = {
     value: 'hide',
@@ -1389,8 +1567,12 @@ const cardMenuEntriesOf = (chip: Chip | undefined, checking: string): ReadonlyAr
     icon: 'eyeOff',
     ...(chip.enabled ? { note: 'The account stays on' } : {}),
   }
+  const removeAt = shared.findIndex(entry => entry.value === 'remove')
+  const before = removeAt === -1 ? shared : shared.slice(0, removeAt)
+  const moveAt = before.findIndex(entry => entry.value === 'earlier')
+  const withHide = moveAt === -1 ? [...before, hide] : [...before.slice(0, moveAt), hide, ...before.slice(moveAt)]
 
-  return shared.flatMap(entry => (entry.value === 'remove' ? [hide, entry] : [entry]))
+  return removeAt === -1 ? withHide : [...withHide, ...shared.slice(removeAt)]
 }
 
 /**
@@ -1412,6 +1594,14 @@ const quotaCard = <M>(
     readonly rename?: View.Content<M>
     /** The card's account menu is open for it: its ⋯ button stays visible. */
     readonly menuOpen?: boolean
+    /** The card may change places with a neighbour: it draws the grip at the start of its head. */
+    readonly grip?: boolean
+    /** A drag carries this card: it fades where it was (`dragPreviewTile`). */
+    readonly dragging?: boolean
+    /** Where the drag would land on this card, which draws the line on that edge (`RowDrags.edge`). */
+    readonly dropEdge?: DropEdge | undefined
+    /** Alt+arrow on any button of the card: one place earlier (`-1`) or later (`1`), the focus staying on that button. */
+    readonly onMove?: (step: number) => M
     /**
      * Its own "Updated …" line: the cards say it once in their foot, and a card only when its reading lags (default on).
      * A card that reads amounts (Mistral's credit in EUR) always says it: an amount nobody spent from stays flat, and only
@@ -1429,17 +1619,40 @@ const quotaCard = <M>(
   const lanes = full ? [] : each.windows.filter(window => QuotaSummary.isSpent(window, input.now) && QuotaLanes.lanesOf(window).length > 0)
   const card = h.article
     .key(each.id)
-    .class(styles.card)
+    .class(classes(styles.card, dragPreviewTile))
+    // The drag's row (`DragRows`): carried it fades, and the row its landing names draws the line on one edge.
     .attr('data-account-card', each.id)
+    .attr('data-dragging', input.dragging === true ? '' : undefined)
+    .attr('data-drop-edge', input.dropEdge)
+    // A card that can be dragged: its grip takes the icon's place on hover (`styles.card`).
+    .attr('data-movable', input.grip === true ? '' : undefined)
     .attr('data-limit', full && each.enabled ? '' : undefined)
     .attr('data-disabled', each.enabled ? undefined : '')
+    // Alt+arrows move the card while any of its buttons has the focus; the name field keeps its own keys.
+    .on(
+      'keydown',
+      ({ key, alt, editable }) => {
+        if (!alt || editable || input.onMove === undefined) return undefined
+        const step = moves.get(key)
+        return step === undefined ? undefined : input.onMove(step)
+      },
+      { preventDefault: true },
+    )
     .children(
       // The switch ends the name's line, as a list of integrations toggles each row in place: no row of its own.
       h.div.class(styles.cardHead).children(
+        ...(input.grip === true
+          ? [
+              h.span
+                .class(classes(rowGrip, styles.cardGrip))
+                .attr('data-account-grip', each.id)
+                .attr('data-tip', 'Drag to reorder')
+                .attr('aria-hidden', 'true')
+                .children(h.span.class(gripGlyph)),
+            ]
+          : []),
         chipMark(h, each),
-        ...(input.rename === undefined
-          ? [h.p.class(styles.cardName).attr('data-part', 'account-card-name').children(each.name)]
-          : [input.rename]),
+        ...(input.rename === undefined ? [h.p.class(styles.cardName).attr('data-part', 'account-card-name').children(each.name)] : [input.rename]),
         ...(each.plan === null
           ? []
           : [
@@ -1470,6 +1683,7 @@ const quotaCard = <M>(
                 .attr('aria-label', `Actions for ${each.name}`)
                 .attr('aria-haspopup', 'menu')
                 .attr('aria-expanded', input.menuOpen === true ? 'true' : 'false')
+                .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight')
                 .class(styles.cardMenu)
                 .on('click', () => onMenu({ x: 0, y: 0 }))
                 .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
@@ -1545,7 +1759,9 @@ const quotaCard = <M>(
     ? card
     : card
         .attr('data-press-menu', '')
-        .on('contextmenu', ({ x, y }) => onMenu({ x, y }), { preventDefault: true })
+        // A press on the grip carries the card at once (`DragRows` reports it), so a finger holding there starts a drag
+        // and no menu: only a press that carries nothing opens the card's own.
+        .on('contextmenu', ({ x, y }) => (input.dragging === true ? undefined : onMenu({ x, y })), { preventDefault: true })
 }
 
 /** The status bar's account card, for the pages and tests that draw one on its own. */
@@ -1621,6 +1837,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       cardMenu: null,
       pendingHide: null,
       checking: '',
+      drag: null,
       renaming: null,
       rules: [],
       bar: defaultBar,
@@ -1676,14 +1893,9 @@ export const AccountStatusNoDeps = StatusDef.make({
       return $.evolve({ pointerOnBar: true, heldBar: held })
     },
     LeftBar: $ => $.evolve({ pointerOnBar: false, ...($.model.menuOpen ? {} : { heldBar: [] }) }),
-    PressedBar: ($, { touch }) =>
-      touch ? $.evolve({ barTouch: true, pointerOnBar: false, heldBar: [] }) : $.evolve({ barTouch: false }),
+    PressedBar: ($, { touch }) => (touch ? $.evolve({ barTouch: true, pointerOnBar: false, heldBar: [] }) : $.evolve({ barTouch: false })),
     OpenedChipMenu: ($, { account }) => {
-      const held = $.model.barTouch
-        ? []
-        : $.model.heldBar.length > 0
-          ? $.model.heldBar
-          : orderIds($.model.chips, $.model.prefs, $.model.now)
+      const held = $.model.barTouch ? [] : $.model.heldBar.length > 0 ? $.model.heldBar : orderIds($.model.chips, $.model.prefs, $.model.now)
       return $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '', heldBar: held })
     },
     ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
@@ -1714,11 +1926,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         pendingToast: false,
         prefsEdits: $.model.prefsEdits + 1,
         prefsSaving: $.model.prefsSaving + 1,
-        ...(nextOrder === null
-          ? $.model.open
-            ? {}
-            : { heldCards: [] }
-          : { heldCards: $.model.open ? nextOrder : [] }),
+        ...(nextOrder === null ? ($.model.open ? {} : { heldCards: [] }) : { heldCards: $.model.open ? nextOrder : [] }),
         heldBar: $.model.pointerOnBar ? (nextOrder ?? $.model.heldBar) : [],
       }).run(
         SavePrefs.make({
@@ -1784,18 +1992,14 @@ export const AccountStatusNoDeps = StatusDef.make({
         usageHidden,
         prefsEdits: $.model.prefsEdits + writes,
         prefsSaving: $.model.prefsSaving + writes,
-      }).run(
-        ...(hadPrefs ? [SavePrefs.make({ prefs })] : []),
-        ...(hadUsage ? [SaveUsageHidden.make({ accounts: usageHidden, undo: null })] : []),
-      )
+      }).run(...(hadPrefs ? [SavePrefs.make({ prefs })] : []), ...(hadUsage ? [SaveUsageHidden.make({ accounts: usageHidden, undo: null })] : []))
     },
     OpenedCardMenu: ($, { account, x, y }) => {
       const saved = pendingHideSave($.model)
       const opened = $.evolve({ cardMenu: { account, x, y, open: true }, ...(saved === null ? {} : saved.fields) })
       return saved === null || saved.command === null ? opened : opened.run(saved.command)
     },
-    ClosedCardMenu: $ =>
-      $.model.cardMenu === null ? $.evolve({}) : $.evolve({ cardMenu: { ...$.model.cardMenu, open: false } }),
+    ClosedCardMenu: $ => ($.model.cardMenu === null ? $.evolve({}) : $.evolve({ cardMenu: { ...$.model.cardMenu, open: false } })),
     PickedCardMenu: ($, { value }) => {
       const menu = $.model.cardMenu
       const account = menu?.account ?? ''
@@ -1804,14 +2008,23 @@ export const AccountStatusNoDeps = StatusDef.make({
       if (account === '' || chip === undefined) return closed
       if (value === 'hide') return closed.evolve({ pendingHide: account })
       if (value === 'check') return closed.evolve({ checking: account }).run(CheckAccount.make({ account }))
-      if (value === 'usage') return closed.evolve({ open: false, heldCards: [], hiddenOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
+      if (value === 'usage')
+        return closed.evolve({ open: false, heldCards: [], hiddenOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
       if (value === 'copy-command' || value === 'copy-folder') {
         const copied = AccountMenu.copyOf({ value, launchCommand: chip.launchCommand, profileDir: chip.profileDir, host: chip.host })
         if (copied === null) return closed
         return closed.run(CopyCardText.make(copied))
       }
       if (value === 'rename') return closed.evolve({ renaming: { account, draft: chip.name } })
-      if (value === 'remove') return closed.evolve({ open: false, heldCards: [], hiddenOpen: false, renaming: null }).run(RemoveAccount.make({ account, name: chip.name }))
+      if (value === 'earlier' || value === 'later') {
+        const step = value === 'earlier' ? -1 : 1
+        const other = stepTargetOf($.model, account, step)
+        if (other === null) return closed
+        const move = cardMoveOf($.model, account, { target: other, edge: step < 0 ? 'before' : 'after' })
+        return move === null ? closed : closed.evolve(move.fields).run(move.command)
+      }
+      if (value === 'remove')
+        return closed.evolve({ open: false, heldCards: [], hiddenOpen: false, renaming: null }).run(RemoveAccount.make({ account, name: chip.name }))
       return closed
     },
     // Drawn as the menu settles closed, then hidden: Hide takes away the card the menu hangs from.
@@ -1821,6 +2034,21 @@ export const AccountStatusNoDeps = StatusDef.make({
       const closed = $.evolve({ cardMenu: null, ...(saved === null ? {} : saved.fields) })
       return saved === null || saved.command === null ? closed : closed.run(saved.command, focusHiddenToggle)
     },
+    Dragged: ($, { drag }) => {
+      if (drag._tag === 'Over') return $.evolve({ drag: { id: drag.id, index: drag.index } })
+      if (drag._tag === 'Cancel') return $.evolve({ drag: null })
+      const move = cardMoveOf($.model, drag.id, dragLandingOf($.model, drag.id, drag.index))
+      return move === null ? $.evolve({ drag: null }) : $.evolve(move.fields).run(move.command)
+    },
+    MovedCard: ($, { account, step }) => {
+      const way = step < 0 ? -1 : 1
+      const other = stepTargetOf($.model, account, way)
+      const move = other === null ? null : cardMoveOf($.model, account, { target: other, edge: way < 0 ? 'before' : 'after' })
+      return move === null ? $.evolve({}) : $.evolve(move.fields).run(move.command)
+    },
+    // The server refused the order: the cards and the bar draw the order they had, and the toast said why (the command).
+    OrderRefused: ($, { prefs }) =>
+      $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1, prefsSaving: $.model.prefsSaving - 1, heldCards: [], heldBar: [], drag: null }),
     TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, draft: value } })),
     CancelledRename: $ => $.evolve({ renaming: null }),
     SubmittedRename: $ => {
@@ -2063,13 +2291,18 @@ export const AccountStatusNoDeps = StatusDef.make({
     const cardsOrdered = keepHeldOrder(sorted, model.heldCards)
     const inProvider = cardsOrdered.filter(chip => activeProvider === 'all' || chip.kind === activeProvider)
     const hiddenByPerson = (chip: Chip) => model.prefs.hidden.includes(chip.id) || model.usageHidden.includes(chip.id)
-    const shownCards = inProvider.filter(chip => !hiddenByPerson(chip))
+    const shownCards = drawnCardsOf(model)
     const hiddenCards = inProvider.filter(hiddenByPerson)
     const hiddenInUse = hiddenCards.filter(each => each.inUse).length
     const hiddenWords = `${hiddenCards.length} hidden${hiddenInUse === 0 ? '' : ` · ${hiddenInUse} used by this thread`}`
     // One "Updated …" for the cards, from the newest reading; a card whose reading lags it by more than a refresh says
     // its own (Opus, council r1: every card repeated the same line), and so does one older than an hour (owner 2026-12-24).
     const newest = Math.max(0, ...shownCards.map(each => each.checkedAt ?? 0))
+    // The drag: the card carried and the row its landing line sits on, both among the cards as drawn.
+    const drag = model.drag
+    const draggedAt = drag === null ? -1 : shownCards.findIndex(chip => chip.id === drag.id)
+    // The line's edge for the card at a drawn index (`RowDrags.edge`), no line while no drag runs.
+    const dropEdgeAt = drag === null || draggedAt === -1 ? undefined : (row: number) => RowDrags.edge({ from: draggedAt, over: drag.index, row })
     const lags = (each: Chip) => each.checkedAt !== null && (newest - each.checkedAt > lagAllowance || model.now - each.checkedAt > oldReading)
     const hiddenToggle = h.button
       .attr('type', 'button')
@@ -2077,32 +2310,36 @@ export const AccountStatusNoDeps = StatusDef.make({
       .attr('aria-expanded', String(model.hiddenOpen))
       .class(styles.hiddenToggle)
       .on('click', Message.ToggledHiddenList())
-      .children(
-        h.span.children(hiddenWords),
-        h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'),
-      )
+      .children(h.span.children(hiddenWords), h.span.class(panelGlyphs.chevronDown, styles.chevron).attr('aria-hidden', 'true'))
     const sortSwitch: { readonly sort: 'most-left' | 'mine'; readonly label: string } | undefined =
       model.prefs.sort === 'mine'
         ? { sort: 'most-left', label: 'Most left first' }
         : model.prefs.order.length > 0
           ? { sort: 'mine', label: 'Use my order' }
           : undefined
-    const sortLine = h.div.class(styles.sortRow).attr('data-part', 'account-sort').children(
-      h.span.class(styles.sortLabel).children(model.prefs.sort === 'mine' ? 'My order' : 'Most left first'),
-      ...(sortSwitch === undefined
-        ? []
-        : [
-            h.button
-              .attr('type', 'button')
-              .class(styles.sortButton)
-              .on('click', Message.ChangedSort({ sort: sortSwitch.sort }))
-              .children(sortSwitch.label),
-          ]),
-    )
+    const sortLine = h.div
+      .class(styles.sortRow)
+      .attr('data-part', 'account-sort')
+      .attr('aria-live', 'polite')
+      .children(
+        h.span.class(styles.sortLabel).children(model.prefs.sort === 'mine' ? 'My order' : 'Most left first'),
+        ...(sortSwitch === undefined
+          ? []
+          : [
+              h.button
+                .attr('type', 'button')
+                .class(styles.sortButton)
+                .on('click', Message.ChangedSort({ sort: sortSwitch.sort }))
+                .children(sortSwitch.label),
+            ]),
+      )
     // The card's account menu, drawn inside the cards popover so the focus stays there and the cards stay open.
     const cardMenuAt = model.cardMenu
     const cardMenuChip = cardMenuAt === null ? undefined : model.chips.find(each => each.id === cardMenuAt.account)
-    const cardMenuEntries = cardMenuEntriesOf(cardMenuChip, model.checking)
+    const cardMenuEntries = cardMenuEntriesOf(cardMenuChip, model.checking, {
+      earlier: cardMenuAt !== null && stepTargetOf(model, cardMenuAt.account, -1) !== null,
+      later: cardMenuAt !== null && stepTargetOf(model, cardMenuAt.account, 1) !== null,
+    })
     const anchorProps =
       cardMenuAt === null
         ? {}
@@ -2246,6 +2483,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                         h.div
                           .class(styles.cardsGrid)
                           .attr('data-part', 'account-cards-grid')
+                          .onMount(DragRows({ row: 'data-account-card', grip: 'data-account-grip' }).pipe(Mount.map(each => Message.Dragged({ drag: each }))))
                           .children(
                             ...(shownCards.length === 0
                               ? [
@@ -2253,7 +2491,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                                     .class(styles.emptyCards)
                                     .children(hiddenCards.length === 0 ? 'No saved account for this provider.' : 'No account to show.'),
                                 ]
-                              : shownCards.map(each =>
+                              : shownCards.map((each, index) =>
                                   quotaCard(h, {
                                     chip: {
                                       ...each,
@@ -2266,6 +2504,10 @@ export const AccountStatusNoDeps = StatusDef.make({
                                     onBudgets: Message.PressedBudgets({ account: each.id }),
                                     onMenu: at => Message.OpenedCardMenu({ account: each.id, x: at.x, y: at.y }),
                                     menuOpen: model.cardMenu !== null && model.cardMenu.open && model.cardMenu.account === each.id,
+                                    grip: shownCards.length > 1 && shownCards.some(other => other.id !== each.id && maySwap(model, each, other)),
+                                    dragging: drag !== null && drag.id === each.id,
+                                    dropEdge: dropEdgeAt === undefined ? undefined : dropEdgeAt(index),
+                                    onMove: step => Message.MovedCard({ account: each.id, step }),
                                     ...(model.renaming !== null && model.renaming.account === each.id
                                       ? {
                                           rename: h.input
@@ -2307,10 +2549,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                           .class(styles.hiddenFoot)
                           .attr('data-part', hiddenCards.length === 0 ? 'account-sort-row' : 'account-hidden-list')
                           .children(
-                            h.div.class(styles.cardsTailRow).children(
-                              ...(hiddenCards.length === 0 ? [] : [hiddenToggle]),
-                              sortLine,
-                            ),
+                            h.div.class(styles.cardsTailRow).children(...(hiddenCards.length === 0 ? [] : [hiddenToggle]), sortLine),
                             ...(hiddenCards.length === 0 || !model.hiddenOpen
                               ? []
                               : [
@@ -2332,15 +2571,18 @@ export const AccountStatusNoDeps = StatusDef.make({
                                     ),
                                     ...(hiddenCards.length >= 2
                                       ? [
-                                          h.li.key('show-all').class(styles.hiddenRow).children(
-                                            h.span.class(styles.hiddenName),
-                                            h.button
-                                              .attr('type', 'button')
-                                              .attr('data-part', 'account-show-all')
-                                              .class(styles.footLink)
-                                              .on('click', Message.ShowedHidden({ accounts: hiddenCards.map(each => each.id) }))
-                                              .children('Show all'),
-                                          ),
+                                          h.li
+                                            .key('show-all')
+                                            .class(styles.hiddenRow)
+                                            .children(
+                                              h.span.class(styles.hiddenName),
+                                              h.button
+                                                .attr('type', 'button')
+                                                .attr('data-part', 'account-show-all')
+                                                .class(styles.footLink)
+                                                .on('click', Message.ShowedHidden({ accounts: hiddenCards.map(each => each.id) }))
+                                                .children('Show all'),
+                                            ),
                                         ]
                                       : []),
                                   ),
@@ -2405,23 +2647,25 @@ export const AccountStatusNoDeps = StatusDef.make({
         )
       },
     })
-    return h.div
-      .class(styles.wrap)
-      // The element `FitChips` sizes to every chip, folded ones too: the bar lets the item that holds it give its room
-      // first, so the accounts fold rather than take a pixel from each neighbour (`chrome.ts`, `data-gives-way`).
-      .attr('data-gives-way', listed.length === 0 ? undefined : '')
-      .onMount(FitChips({}).pipe(Mount.map(fit => Message.Fitted(fit))))
-      .children(
-        menu,
-        cards,
-        overflowList,
-        model.adding &&
-          AddAccountChild(h, {
-            key: 'add-account',
-            props: { scope: 'account-status-add' },
-            onEmit: event => Message.ClosedAddAccount({ added: event.added }),
-          }),
-      )
+    return (
+      h.div
+        .class(styles.wrap)
+        // The element `FitChips` sizes to every chip, folded ones too: the bar lets the item that holds it give its room
+        // first, so the accounts fold rather than take a pixel from each neighbour (`chrome.ts`, `data-gives-way`).
+        .attr('data-gives-way', listed.length === 0 ? undefined : '')
+        .onMount(FitChips({}).pipe(Mount.map(fit => Message.Fitted(fit))))
+        .children(
+          menu,
+          cards,
+          overflowList,
+          model.adding &&
+            AddAccountChild(h, {
+              key: 'add-account',
+              props: { scope: 'account-status-add' },
+              onEmit: event => Message.ClosedAddAccount({ added: event.added }),
+            }),
+        )
+    )
   },
 })
 

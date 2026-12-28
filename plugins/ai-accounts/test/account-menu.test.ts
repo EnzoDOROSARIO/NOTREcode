@@ -25,18 +25,23 @@ describe('AccountMenu.entries', () => {
     ])
   })
 
-  it('card: neither catalog nor earlier and later', () => {
-    assert.deepStrictEqual(AccountMenu.entries({ ...base, place: 'card' }), [
+  it('card: the two moves in this list’s own words, dead unless a neighbour can change places', () => {
+    // A card's move changes the drawn order (`web.statusChips`), not routing: hence "in this list" against a row's words.
+    assert.deepStrictEqual(AccountMenu.entries({ ...base, place: 'card', earlier: true }), [
       { value: 'rename', label: 'Rename account', icon: 'pencil' },
       { value: 'check', label: 'Check again', icon: 'refresh', disabled: false },
       { value: 'usage', label: 'Show usage', icon: 'chart' },
+      { value: 'earlier', label: 'Move earlier in this list', icon: 'arrowUp', disabled: false },
+      { value: 'later', label: 'Move later in this list', icon: 'arrowDown', disabled: true },
       { value: 'remove', label: 'Remove profile…', icon: 'trash' },
     ])
   })
 
   it('offers the command and folder only when there is one to copy, in every place', () => {
     for (const place of ['row', 'header', 'card'] as const) {
-      const values = AccountMenu.entries({ place, checking: false, launchCommand: 'codex', profileDir: '/profiles/work', at: 0, count: 1 }).map(entry => entry.value)
+      const values = AccountMenu.entries({ place, checking: false, launchCommand: 'codex', profileDir: '/profiles/work', at: 0, count: 1 }).map(
+        entry => entry.value,
+      )
       assert.includeMembers(values, ['copy-command', 'copy-folder'])
       assert.isBelow(values.indexOf('usage'), values.indexOf('copy-command'))
       assert.isBelow(values.indexOf('copy-folder'), values.indexOf(values.includes('catalog') ? 'catalog' : place === 'row' ? 'earlier' : 'remove'))
