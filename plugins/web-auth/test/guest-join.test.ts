@@ -149,7 +149,10 @@ describe('shared links', () => {
       assert.strictEqual((yield* poll(kernel, third.requestId))._tag, 'Denied')
       assert.strictEqual((yield* Effect.flip(redeem(kernel, code)))._tag, 'WebFailure')
       const listed = yield* kernel.invoke(webGuestSessions, { prefix }).pipe(withInvocation(root))
-      assert.deepStrictEqual(listed.sessions.map(session => session.revokedAt), [null])
+      assert.deepStrictEqual(
+        listed.sessions.map(session => session.revokedAt),
+        [null],
+      )
     }),
   )
 
