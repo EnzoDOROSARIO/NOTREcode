@@ -420,6 +420,45 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] Try the longest tree guards on the helper: they are not in the shard queue, and the helper starts only after about 62 s. Not measured; `shard-plan.ts` belongs to the guards line until it lands (mail 641df23e) ^h7hqp8nd
 - [ ] Measure what the hand-back of a slow landing saves: gate and waiting time of the first ten lines handed back, against the same day's gates that stayed on the slower machine. ^hb5tm3sv
 
+### The landing gate: what is open (2026-12-28)
+
+- [ ] Queue notices (`main_check_leads`, refused, red and held lines) go out through the `notre` command with the queue itself as the sender. The deferred-system and main-check warnings print a command that works and changes one `landq.conf` key, shows the change and keeps every other line and comment. Tests: a notice on a scratch server; a conf with unknown keys (ask y77chphw, mail d92a7397) ^nt6cfk2w
+- [x] A gate verdict names the unit files it left out and says how many nobody runs, not "main-check owns them". Proof: step 1 of [land-rebuild](land-rebuild.md), as built ^ntrn5w7k
+- [ ] A test for the wiring that hands `LANDQ_STACK_LINES` to the two real lanes (`landing-host-steps.ts`, `stack` and `stackable`): 0 gates on main always, 2 lets lane 2 stand on lane 1. The lanes and the setting are tested apart, the line between them is not (ask y77chphw, mail 84c2ddac) ^wr8stk5t
+- [ ] Measure from gate logs what a round on a helper host costs outside its tests, and set `defaultRemoteRoundMs` (12 s, `tooling/land-shard/shard-unit.ts`) to it. Waits: one host lands now. Starts when a second one helps again (ask y77chphw, mail 7eef01c9) ^hrp5m8wd
+- [x] A refusal names the folder or process a test run left behind, and blames only what that run started. Proof: 916c0c67cb93 ^wn4kd7rs
+- [ ] When main moved by a merge on GitHub and not by the queue, the ledger row of the batch that is gated again and the status say so, with the pull request number. On 2026-12-24 (e4ac091b5065) both said "the other lane pushed first". With the next change that touches the ledger or the status text, not a line of its own (ask y77chphw, mail 784bcd8e) ^ghm7rg3p
+- [ ] Passes of a run that is cut in the middle: a file keeps its pass only if it reported its end after teardown, all its tests passed, no unhandled error came before the cut and no unfinished file shared its process; unknown stores nothing. Waits: a gate's unit files are threads of one process, so today nothing would be stored. Built: a file that skips itself counts as ended (474a2cf1d9f1). Not built: 40 s for storing (ask y77chphw, mail 1e126cbb) ^ct4dwn7k
+- [ ] A lone host runs a rest longer than 300 s in 2 or 3 complete rounds instead of one (`aloneMs` in `tooling/land-shard/shard-plan.ts`), so a cut loses the passes of one round only. Each extra start costs about 12 s (assumed: measure it first) (ask y77chphw, mail f76b3874) ^rnd3kw7p
+- [ ] The longest unit files start first in a gate (`detached.test.ts` 58–140 s, `job-runner.test.ts`, render-parity 35–45 s). First measure the time between the last test and the end of the step (10–16 s on cachyos). After `^dtc6stb3` (ask y77chphw, mail dcea0f95) ^fw6grst3
+- [ ] `detached.test.ts` gets short without losing a claim: the decisions in `order`, `places`, `limit` and `memory` (82 s of its parts on cachyos) are asked of the functions of `host.sh` as `turns` does, and one real run per decision's way in stays. The checks before and after are listed side by side, a planted fault per moved check is still caught. Lands after narrow boots (ask y77chphw, mail 35c3f07b) ^dtc6stb3
+- [ ] `packages/kernel/test/hash.test.ts` failed once, at 10.6 s, in a measuring run on a loaded cachyos (2026-12-25, load 23); beside other work it took 5.0 s and passed. A time limit is likely, not proven: the log kept no reason. The next red gets its message read first (ask y77chphw, mail 35c3f07b) ^hsh4t7mk
+- [ ] `run-root-removal.system.test.ts` can reach its 60 s limit when a gate starts beside it, on main too (cachyos, 2026-12-24): find what it waits on, then make it faster or give it its own limit with the reason (ask y77chphw) ^rr5tmv8d
+- [ ] The second gate after a lost push runs only what the first one passed and has no valid pass now, every file both pushes reach, the guards and all steps; it names the first gate's leftovers and does not try them again. Yes in principle, last in line: only with main-check running and `^ct4dwn7k` live and measured, then a replay of 3734 and 3736 without a push. Dropped if a second gate is under 6 minutes by then (ask y77chphw, mail c8674a62) ^rg2sm4wt
+- [ ] The line that lets likely-red files lead the rest (`late_to_rest`, 144422f753cd) showed no gain over ten m1 gates (median 200 s before, 224 s after). With the next change to that part of `land-git.sh`: take it out if the code gets simpler (ask y77chphw, mail 5c51f9f2) ^tkb4mv2n
+- [ ] One comparison on a scratch checkout, no push: 4 against 2 system workers, two rounds each in alternating order, with no gate or urgent run there; the reasons of every red are kept. Dropped unless the whole gate gets 30 s shorter. The guards end later the longer the gate's own system step runs (numbers below). Starts after narrow boots (ask y77chphw, mail 837a0803) ^grd6cs3w
+- [ ] `test:remote` reruns once a file that hit a time limit while its run overlapped a landing gate's first part, and says so. Decided by the orchestrator (conditions below). Starts after narrow boots (ask y77chphw, mail f7ebb469) ^gst4wm7k
+  - A failed assertion stays red. One rerun, never two. The last line reads "passed on the second try, after a time limit beside a landing gate" with the file names, both results are kept, and it never reads as a plain green.
+  - Each case is counted per file; a file that needs it three times in 7 days goes on a list for its owner. A rerun that would wait more than 5 minutes does not wait: the run ends red with the reason and the command for that file.
+  - Landing gates and host settings stay as they are. After two days: reruns, how many turned green, minutes spent; it goes out again when fewer than half turn green.
+
+**Numbers behind these items.** Measured on the 39 green gates from 2026-12-24 19:52 to 2026-12-25 01:00 (m1 25, cachyos 14), from the `phases.tsv` and `steps.tsv` each gate keeps. Both hosts landed then; the gates have changed since.
+
+| Part of a gate                     | m1, average | cachyos, average |
+| ---------------------------------- | ----------- | ---------------- |
+| Guards, from the start of the gate | 86 s        | 147 s            |
+| Other unit tests, after the guards | 158 s       | 206 s            |
+| Second run of red tests            | 17 s        | 4 s              |
+| Other steps after the last test    | 5 s         | 2 s              |
+| Final work                         | 2 s         | 0 s              |
+| Whole gate                         | 268 s       | 358 s            |
+
+1. Choosing and planning the files takes 48 s on m1 and 65 s on cachyos while the guards run, so it added nothing.
+2. The guards end later the longer the gate's own system step runs, which starts up to 4 more workers: on cachyos 124 s for a step of 30 to 90 s (21 gates), 167 s for 90 to 200 s (33) and 238 s above (8); on m1 75, 104 and 98 s. This is a correlation: a busy host makes both long.
+3. The guards are work, not waiting for one file. Six files of `apps/cli/test` take 43 % of all guard seconds, `render-parity-runs` and `render-parity-triggers` alone 20 %. 6 workers instead of 4 gained nothing (83 against 74 s, one round each).
+4. Unit runs of `test:remote` beside a gate's first part showed a time limit in 30 of 112 runs on cachyos and 20 of 79 on m1; with no gate there, in 42 of 473 and 28 of 704. Part of it is that long runs overlap a gate more easily.
+5. `detached.test.ts` starts short shell processes: one question to the host is 150 to 600 shell commands, so its time follows the load of the host. Fixed waits are small (2.3 s in `memory`).
+
 ### Numbers behind the ssh items (2026-12-25)
 
 - **h7sshk4a.** Typed `ssh` from the Mac to cachyos and m1 shares open connections (nixfiles 4a90e4d3: `assets/ssh/share.pl`, `modules/ssh.nix`). Live on the Mac since 2026-12-24 19:19:51. In turn with the old config, 20 commands each: cachyos 0.22 to 0.15 s, m1 0.33 to 0.29 s; `test:remote ls` is unchanged, and the first five gates took a median of 4m54s, 5m10s before. The gain is about 4 minutes a day (calculated), so cachyos and m1 get it with their next regular switch, not one of their own (the orchestrator agreed; way back in the nixfiles `AGENTS.md`)
