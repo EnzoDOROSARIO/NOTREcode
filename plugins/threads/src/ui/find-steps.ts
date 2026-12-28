@@ -133,7 +133,6 @@ const unfoldedFor = (model: ThreadViewModel, messageId: string): ThreadViewModel
   return [...model.expanded, key]
 }
 
-
 /** The scopes the segmented control shows after one press: All selects every kind (again, back to the default two), a kind toggles. */
 const scopedKinds = (current: ReadonlyArray<FindKind>, kind: 'all' | FindKind): ReadonlyArray<FindKind> => {
   if (kind === 'all') return current.length === 3 ? [...FindInThread.defaultKinds] : ['user', 'agent', 'tools']
@@ -371,8 +370,7 @@ const findCases = (model: ThreadViewModel) => ({
   FindOpened: (message: Msg<'FindOpened'>): ThreadViewStep => {
     // The shortcut over an open bar only takes the field again: the match and the place to go back to stay.
     const reopened = model.find.open
-    if (reopened && message.query === undefined && message.kinds === undefined)
-      return only({ ...model, find: { ...model.find, opens: model.find.opens + 1 } })
+    if (reopened && message.query === undefined && message.kinds === undefined) return only({ ...model, find: { ...model.find, opens: model.find.opens + 1 } })
     // The place the reader stood at when the bar opened (`null`: at the newest message), to put them back on close.
     return startFind(
       model,
