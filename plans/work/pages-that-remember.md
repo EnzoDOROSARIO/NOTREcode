@@ -39,12 +39,15 @@ will want that too".
 - [ ] Find what Pi Roam has that we lack, decide what to take, and build it. Closes when slices 1 to 6 are on main or refused (ask 6aazpwzb) ^pagekeep
 - [x] Step 0: ten pages by agents, before any code. Shows whether agents keep names and keys stable when they change a page. Proof: nine of ten with fresh agents on 2026-12-27, see "What step 0 showed" (from pagekeep) ^pgtest0a
 - [ ] Slice 1: the shared part for any panel, and its first user: a page keeps what people set, on every device, and the agent can read it (asks n0evg2bb, cc4vy4f5) ^pgkeep1a
-- [ ] Slice 2: the whiteboard is saved per shape and followed live, the second user. Also here: a call with which an installed plugin's server code sets values, for a panel with `writers: 'anyone'`. Starts when slice 1 is on main and a council has read its design (ask n0evg2bb) ^pgdraw5e
+- [ ] Slice 2: the whiteboard is saved per shape and followed live, the second user. Starts when slice 1 is on main and a council has read its design (ask n0evg2bb). Its first line also carries a test that a page which points its own frame at another address stays, and no request leaves ^pgdraw5e
+- [ ] The old drawing column of the whiteboard (`scene_json`, renamed `scene_before_sharing` by slice 2) is removed. Kept through slice 2 as the original its copy is compared with; it copies the boards nobody opened, then removes both columns. Starts two weeks after slice 2 is on main (from pagekeep) ^pgsc3ne8
+- [ ] An installed plugin's server code sets values, only for the kinds it declares itself, with the rights of the call it is answering and signed with the plugin's name. Left out of slice 2 by its council, which no board needs it for. Starts when slice 2 is on main (from pagekeep) ^pgsrv8et
+- [ ] After a lost connection a panel is sent only what changed since (`since` on `sharedPanels.watch`). Its answer must also say when it is complete, or own changes would wait for ever. Left out of slice 2 by its council: sending everything is correct. Starts when a measurement shows that opening large boards again is slow (from pagekeep) ^pgsnce4r
 - [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
-- [ ] A change made without a connection survives a reload of the browser tab (`packages/web-plugin/src/outbox.ts` with `keep: 'tab'` could hold it). Left out to keep slice 1 small; until then the panel says to keep it open. Starts with slice 2 (from pagekeep) ^pgkeept5
+- [ ] A change made without a connection survives a reload of the browser tab (`packages/web-plugin/src/outbox.ts` with `keep: 'tab'` could hold it). Kept under the installation and the signed-in person: another sign-in in the same tab never reads or sends it, signing out says what is unsent and then deletes it, and after 30 days it is gone. Left out of slices 1 and 2 to keep them small; until then the panel says to keep the tab open. Starts when slice 2 is on main (from pagekeep) ^pgkeept5
 - [ ] An installed plugin that imports a module the host does not provide is told which one: today `notre plugins add` says only "Fix counter's setup" (`packages/plugin-host/src/isolation/isolated-plugin.ts`), and the guide's example view (`plugins/reviews/src/ui/review.ts`) imports parts that are not lent. Found with the counter; left out to keep slice 1 small. Starts when slice 1 is on main (from pagekeep) ^pgerrs7x
 - [ ] Check whether one wrong panel entry of an installed plugin keeps the whole page from opening, and if so skip that entry and name it. Seen while the counter was built: with an `instanceKey` that was not in `params`, sign-in did not finish; the cause is likely, not proven. Starts when slice 1 is on main (from pagekeep) ^pgbadent
 - [ ] A plugin says beside its own operation which right on the thread it needs, so the list has one home per plugin; starts with slice 4 (from pagekeep) ^pgrght6f
@@ -188,7 +191,7 @@ of it is on main. Eight things are corrected before anything else uses it; the f
 
 **Added later, each a new optional field, so slice 1 stays small:** a write that names the revisions it depends on and is
 refused whole when one changed (slice 2: an agent's `draw` moves shapes it has read); going on from a revision after a lost
-connection instead of sending every value (slice 2); a panel that belongs to a project (slice 2); the values a kind's check must
+connection instead of sending every value (`^pgsnce4r`); a panel that belongs to a project (slice 2); the values a kind's check must
 see, such as a card's lock (slice 3); one value per person, whose key the server makes (slice 3); a kind's own measure of a place (slice 4).
 
 Every element of `watch` has a tag, `Values` today, so slice 4 adds `People` without changing the first. **A kind nobody
@@ -374,6 +377,175 @@ person confirms it, not at each letter.
 **No month of waiting.** The first plan let slices 4 and 5 wait for proof that pages are opened again. The owner wants them
 (gmcz6735), so they follow in order.
 
+## Slice 2 in detail: the whiteboard
+
+A design, read against the code on 2026-12-28; nothing of it is built. A council read it once (5 and 5 out of 10) and this text holds
+its repairs; the table at the end says what became of each finding. Building starts when slice 1 is on main.
+
+**What a person gets.** Two people draw on one board and both drawings stay. An agent's `draw` appears while they draw. "Changed
+elsewhere" and "Load newer version" are gone, because nobody has to choose between two boards any more. Old boards open as before.
+
+**What is one value.** The kind is `whiteboard`, the id is the board's, `writers: 'anyone'`.
+
+| Key | Value |
+| --- | --- |
+| `shape:<id>` | One Excalidraw element, whole, with the same id inside. A removed one stays, marked `isDeleted`, as Excalidraw does |
+| `file:<id>` | The picture's address in the file store and its type, never its bytes |
+| `view:background`, `view:grid` | The two settings a board stores today |
+
+The boards list keeps its table (title, project, thread, dates, deleted). A board's revision becomes the panel's, and may be 0.
+
+### Which change stays
+
+**The one the store took first; the other is told, and puts its own change on top when both fit.** The store decides alone, inside its transaction,
+and every screen shows what is stored. Excalidraw's version numbers decide nothing, and its `reconcileElements` is not used: a change that wins by its
+number throws away one that was already answered as saved, without a word to whoever made it.
+
+```ts
+startsFrom: 'shape:'   // for these keys a change names the revision it was made on; the others keep slice 1's rule, the last write stays
+```
+
+1. A change of a shape names the revision it was made on (`from`; 0 for a new shape). When that is still the stored one, it is taken.
+2. Otherwise it gives way, and the answer brings the kept value and its revision. That holds for a removal too, for a change made on a shape that was
+   removed meanwhile, and for one made without a connection; slice 1's `held` is not needed for these keys.
+3. Changes that belong together (a box, its label, an arrow with its two ends) go in one call with `together: true`: when one gives way or is refused,
+   none is saved. Such a call is never taken apart, as slice 1 does with single values.
+4. A change without a value is refused for these keys: a removed shape stays, marked. The owner's check is given the key with the value, and refuses a shape
+   whose id is not the one in its key.
+
+**After giving way the canvas tries to keep both.** It compares what this person changed with what the other one did, by these parts of a shape: place, size, angle and
+points together; text and its size together; place in the drawing order; the list of arrows and labels tied to it, joined by id; each other
+setting by itself, such as a colour. Parts only this person changed go on top of the kept value and are sent again from its revision, three times at
+most. So somebody can drag a box while an agent ties an arrow to it or another person colours it. When both changed the same part, or the shape was removed,
+the kept one stays and the panel says so: "1 shape you changed was changed by somebody else at the same time" or "… was removed by somebody else".
+
+A tab sends one call at a time. A change made while one is under way starts from the revision that call's answer brings. A call whose answer was lost is sent again and
+gets its first answer, as in slice 1. A large paste goes in parts of at most 500 changes, cut between groups; when a part is refused the
+rest is not sent, and the panel says how many shapes are not saved.
+
+### The canvas
+
+1. It draws what is stored, with this person's own unsent changes on top. That is what `openSharedPanel` gives already. After an
+   answer that says "gave way", what fits goes on top of the kept value, and the rest of the own change goes.
+2. It sends only shapes this person changed, when they let go; a text when its field closes. Strokes are not sent while they are drawn.
+3. A shape in the hand (dragged, resized, drawn or its text open; the canvas notes this itself, Excalidraw's own guard knows only two of the four) is not replaced
+   until it is let go.
+4. What arrives does not enter the undo history: undo takes back my own change, never somebody else's. It is not sent back either, nor are
+   the repairs Excalidraw makes when it loads elements.
+5. The drawing order follows from what is stored alone: `index`, then the shape's id. When two people add a shape at the same moment, both get the
+   same `index`; the canvas and `export` then give the editor distinct places by one and the same rule, without a new version. Who puts a shape between two such
+   neighbours stores the neighbours' distinct places in the same call, as changes that belong together; otherwise the shape would jump. When a neighbour changed
+   meanwhile, the place is worked out again from the new values.
+
+### Agents
+
+`draw` reads the board, gives each new shape a place after the last one (`index`, with the fractional indexing Excalidraw itself uses, adopted), and
+binds arrows by changing the shapes they touch: one group, each change from the revision that was read. The id of a removed shape is refused like one in use. When a shape changed
+meanwhile, `draw` reads again, three times at most; then it changes nothing and its error names those shapes, by id and by their text. The server
+raises Excalidraw's `version` and `versionNonce` on every shape it changes, because the editor sees by them that it has to draw anew.
+
+`draw` takes an optional `idempotencyKey`. It is kept with the write and its answer (the store's record of repeated writes, 30 days), so a call sent again after a lost answer
+returns the ids of the first one and does not draw twice. Without it a repeat draws again, as today, and the description says so.
+
+`whiteboard.update` changes the shapes it is given and removes the ids it is given; it no longer replaces the whole drawing. It must name the revision
+of each one, and is refused whole with the names of those that changed, so an agent never writes over a person's newer change.
+
+### Whose board it is
+
+`sharedPanels.*` name one owner: a thread, a project or the installation (`scope`, a column the store has already). A board with both follows its
+thread. **Nobody may read or change more than today, and nobody who reads a board today loses it.** The right is asked by `shared-panels`
+itself, on every `get`, `watch` and `set`, also when the whiteboard plugin is off. A picture's address is only taken from somebody who may read that file. One test per
+operation (`list`, `read`, `create`, `update`, `draw`, `export`, `remove`, `restore`, and `get`, `watch`, `set`), each for all four sorts of board, as owner, as
+a member with the right, as a member without it and as a guest.
+
+**When its thread is deleted for good, a board stays**, as today. Before the thread's values go, the board moves to the installation, for whoever manages
+it; not to the project, because that could show it to more people. The preview of the deletion names it. A board whose thread is gone already when it is
+copied goes the same way.
+
+### Pictures
+
+The canvas stores the bytes with `artifacts.put`, then sets `file:<id>` and the shape. The board holds the file (`artifacts.hold`) as long as it exists. Somebody
+who sees the shape first sees Excalidraw's placeholder until the file is there.
+
+### Old boards
+
+1. The start copies nothing, and nothing is copied in the background. `list`, `read` and `export` use the original until there is a copy.
+2. A board is copied when it is opened in the panel or first drawn on: pictures into the file store, then all values with one internal call, in one transaction. Until then its panel is closed,
+   so nobody writes into half a copy, and a copy that broke off is simply made again. Two that come at once copy it once.
+3. A missing `index` is given in the order of the elements. The copy is compared with the original: ids, number and content. When it
+   does not match, the board opens read-only from the original, says why and offers **Try again**.
+4. Then the original moves from `scene_json` to a second column, for this board alone.
+
+**When an older version of the plugin comes back** (`plugins.revert`, or by itself after faults), it still lists every board and opens those that were not copied. A copied one it cannot open,
+because its `scene_json` is empty: it reports a storage error, and neither shows an old drawing nor saves over the new one. The newer changes stay in
+the shared panel, `sharedPanels.get` reads them, and they are back with the newer version. The old version's hint is misleading there (it speaks of the
+database file); it cannot be changed any more. A test runs the older code against a copied board. A later line copies the last boards and removes both columns (`^pgsc3ne8`).
+
+**Without `shared-panels`** the list still opens, and so does a board that was not copied, to look at; any other says that it needs that plugin and offers to turn it on.
+
+### Limits and the first load
+
+20,000 shapes, 1 MB for one shape and 8 MB for one board without its pictures, or `maxSceneBytes` where somebody set that higher. Removed shapes stay and
+count; a full board says so. All three are above slice 1's defaults or near them, and hold only if the trial shows it.
+
+**The first load does not grow.** The code goes into the chunk a board loads by itself (`src/ui/canvas.ts`). The limit of 425,000 bytes is not
+raised; the existing budget test is the proof.
+
+### The trial, before the store is fixed
+
+On a scratch home, not kept as product code:
+
+| Question | It passes when |
+| --- | --- |
+| Two editors and a `draw` loop change the same ten shapes 1,000 times, some removed, with drops of the connection | Both screens and the store end equal, no removed shape comes back by itself, and every change is either in the store or was reported to whoever made it |
+| Boards of 5,000 and 20,000 shapes: open, move 500 at once, one write | 5,000 opens no slower than today; if 20,000 does, the limit goes down to what holds |
+| The owner's check inside the write (slice 3 needs it) | A lock set between check and write refuses the write, and no two calls wait for each other |
+
+### Tests that must exist
+
+Two browsers draw at once and both keep everything. Each rule of "Which change stays"; two change one shape in different parts and both stay; in the same part and the second is told. A shape in the hand, for all four ways. Undo leaves the other person's shape. Two
+shapes with one `index`, and a third put between them, end in one order on both screens and in `export`. A refused box arrives neither with nor without its label.
+A `draw` sent again with its key draws once. A tab away for a day brings nothing back. An old board with a picture opens the same; a copy that fails can be tried again. A board
+outlives its thread. Two panels of one board stay in step. One phone run at 390 px. And for pages: **a page that points its own frame at another address stays
+where it is, and no request leaves**, on a local listener that counts requests.
+
+**In this order, each its own line:** the tests of pages and rights; the trial; the store (owners, `startsFrom`, groups); old boards and pictures; the canvas;
+`draw` and `update`.
+
+**Not in it, each with its line or slice:** sending only what changed after a lost connection (`^pgsnce4r`), changes that survive a reload (`^pgkeept5`), the call for an installed
+plugin's server code (`^pgsrv8et`), cursors and names (slice 4), strokes while they are drawn, joining two people's letters inside one text shape: the text saved first stays, and the other person is told.
+
+### What the council found
+
+Two seats, Opus 5.6 and Astra 6.3, read design and code on 2026-12-28 and ran nothing.
+
+| Finding | Raised by | What became of it |
+| --- | --- | --- |
+| Deleting a thread for good would delete its boards | Opus | The board moves to the installation first |
+| A removed shape can come back from a tab that was away | Astra | Rule 2; removed shapes are no longer forgotten |
+| An agent's change without new numbers is dropped | both | Numbers no longer decide |
+| `update` with old values overwrites a person | Opus | It must name the revisions |
+| `reconcileElements` works against our order, and at equal numbers keeps the screen's copy | both | Not used; the store's answer counts |
+| A shape put between two with one place jumps | Opus | The neighbours' places are stored with it |
+| Copying on opening had no way in, and could be written into | Opus | One internal call, one transaction, closed until then |
+| The rule did not fit pictures and settings, and removing went round it | both | It holds for the shapes' keys only; the check sees the key |
+| Groups are sent in pieces after a refusal | both | Groups are never taken apart |
+| `held` is a second rule | Opus | Replaced for these keys |
+| An answer with only the changes would leave own changes waiting for ever | Astra | Not built here; noted at `^pgsnce4r` |
+| With its plugin off, a board's rights would not be asked | Astra | `shared-panels` asks them itself |
+| An empty board has revision 0, which the contract refuses | Opus | Allowed |
+| Renaming the column closes every board to the older version | Opus; Astra would accept it | Per board, when it is copied |
+| 256 KB for a shape can be less than an old board holds | Opus | 1 MB |
+| Too much in one slice: kept changes, `since`, installed plugins, copying in the background | both | Lines of their own, or gone |
+
+Astra then looked only for a sequence of two screens and an agent that ends different or loses a change without a word. It found three, and none for the copying of old boards:
+
+| Sequence | What became of it |
+| --- | --- |
+| A's red is saved and answered; B's move, made without seeing it, wins by its number; A is never told | The rule of the numbers is gone: what was saved first stays, both parts are kept where they fit, and otherwise the second is told |
+| Somebody puts a shape between two neighbours while an agent changes one; the agent's text is undone | The neighbours' places are changes that belong together, each from the revision that was seen |
+| The answer to a `draw` is lost, the agent sends it again, and the drawing is there twice | `idempotencyKey` |
+
 ## The later slices
 
 Each has a council before its code.
@@ -386,13 +558,7 @@ Each has a council before its code.
 | 5 | Write "what is left?" and the agent already knows three values changed; press a button on a page and find its text ready to send; see the agent repair a page whose script failed | Small to medium | The line cards already add to the next message (`plugins/notreui/src/unsent.ts`) also names pages, and never starts a turn; a prepared text is never sent by itself; an error reaches the agent once; the agent's write shows live |
 | 6 | Use a plugin's sandboxed panel together, like a page | Small | A sandboxed panel shares a value and cannot name another thread |
 
-**Slice 2, what its council settles.** Each shape is one key, and joining uses Excalidraw's own `reconcileElements` (MIT). The
-review found four things the first text had wrong or left out: pictures are stored inside the board today
-(`plugins/whiteboard/src/contracts.ts`, `files`) and have to move to the file store first; shapes an agent draws have no place
-in the drawing order and need one, because separate keys have none; Excalidraw marks a removed shape itself, so a shape is
-marked, not removed; a board may hold 20,000 elements today, more than the 5,000 keys above. Boards of a project need a
-shared panel that belongs to a project; boards with neither keep today's saving until that council decides. The rights of a board come
-from its thread or project (`pgrght6f`). Nothing is ported from Pi Roam: no code of theirs is used.
+**Slice 2** has its own section above, "Slice 2 in detail". Nothing is ported from Pi Roam: no code of theirs is used.
 
 **Slice 3.** A card's lock and its answer are checked on the server inside the write, or a second window could write past
 them; a small trial of that check comes before slice 2 fixes the store.
@@ -486,4 +652,4 @@ closed wrongly. What they found new, checked in the code:
 | A page's own conversion can overwrite a newer value the page has not seen yet | Opus | Repaired in slice 1: the page says which values it knew |
 | A call refused as late would be sent again in pieces | Flash | Repaired in slice 1; the view cannot reach it |
 | The owner is asked before the write, not inside it | Flash | Harmless for pages; with slice 3, where a lock needs it |
-| An installed plugin's server code cannot set a value | both | Written in the README; built with slice 2 |
+| An installed plugin's server code cannot set a value | both | Written in the README; `^pgsrv8et` |
