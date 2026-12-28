@@ -1,4 +1,4 @@
-import { Participants } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { ownCleanup } from '@notrecode/runtime-contracts/force-stop'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
@@ -94,18 +94,28 @@ export const accountTurn = Effect.fn('account turn')(function* (input: {
   const startedAt = yield* Clock.currentTimeMillis
   const interrupt = (force: boolean) => kernel.invoke(agentInterrupt, { runId, reason: 'the caller stopped this turn', force }).pipe(ownCleanup, Effect.ignore)
   yield* Effect.addFinalizer(() => interrupt(true))
+  const invocation = yield* CurrentInvocation
+  const promptWouldBeItsOwnMessage = invocation.participant.kind === 'agent' && invocation.participant.id === `agent:${input.agent}`
+  const running = kernel
+    .invoke(agentRun, {
+      threadId: thread.id,
+      runId,
+      agent: input.agent,
+      route: { model: input.model, account: input.account, effort: input.effort },
+      isolation: input.isolation,
+      message: { parts: [{ _tag: 'Text', text: input.prompt }] },
+      wait: true,
+    })
+    .pipe(Effect.mapError(said))
   const turn = yield* Effect.forkScoped(
-    kernel
-      .invoke(agentRun, {
-        threadId: thread.id,
-        runId,
-        agent: input.agent,
-        route: { model: input.model, account: input.account, effort: input.effort },
-        isolation: input.isolation,
-        message: { parts: [{ _tag: 'Text', text: input.prompt }] },
-        wait: true,
-      })
-      .pipe(Effect.mapError(said)),
+    promptWouldBeItsOwnMessage
+      ? running.pipe(
+          withInvocation({
+            ...invocation,
+            participant: { id: `account-turn:${input.agent}`, kind: 'automation', onBehalfOf: invocation.participant },
+          }),
+        )
+      : running,
   )
   const settled = yield* Fiber.join(turn).pipe(Effect.timeoutOption(Duration.seconds(input.timeoutSeconds)))
   if (Option.isNone(settled)) {

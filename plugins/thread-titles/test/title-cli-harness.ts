@@ -8,7 +8,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, local } from '@notrecode/runtime'
+import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { threadTitlesPlugin } from '@notrecode/thread-titles'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 
@@ -40,6 +40,7 @@ const leasedAs = (account: string) =>
 export interface TitleCliOptions {
   readonly model: string
   readonly cli: { readonly binary: string; readonly args: ReadonlyArray<string> }
+  readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
 
 export const withTitleCli = <A, E>(
@@ -75,6 +76,7 @@ export const withTitleCli = <A, E>(
       pluginLoad: 'off',
       builtins: distribution => [...distribution.filter(entry => !['thread-titles', 'agent-runtimes', 'ai-accounts'].includes(entry.id)), ...extra],
       plugins: [
+        ...(options.plugins ?? []),
         leasedAs('claude-default'),
         threadTitlesPlugin({ model: { model: options.model, account: null, effort: null } }),
         withServices(claudeCodeRuntime(options.cli), NodeServices.layer),
