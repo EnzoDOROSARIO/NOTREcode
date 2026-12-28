@@ -10,9 +10,11 @@ import { placeBeside } from './placement.ts'
 
 /**
  * The walkthrough renderer: a ring around the current control and a small card beside it, never dimming or blocking the
- * page. Its own chunk, loaded with the first walkthrough started (`walkthrough.start`). The step lives in the shell's
- * model; this mount resolves the target inside the focused panel of the walkthrough's kind (two boards keep their own
- * controls), skips a missing or hidden control both ways, and reports Done, Esc, ✕ and an empty step through events.
+ * page. Its own chunk, loaded with the first walkthrough started (`walkthrough.start`). While it is mounted the card alone
+ * owns its step: Next, Back and the arrows move it and report each move as `Stepped`, and the shell's copy only follows.
+ * A late echo of an older step never moves the card. This mount resolves the target inside the focused panel of the
+ * walkthrough's kind (two boards keep their own controls), skips a missing or hidden control both ways, and reports
+ * Done, Esc, ✕ and an empty step through events.
  * Shared with the tooltip host: `anchoredPanel` for the card, `placeBeside` for its placement, `buttonClasses`,
  * `phoneTargets` and `iconMasks` for its controls.
  */
@@ -330,8 +332,8 @@ const WalkthroughMount = Mount.makeStream(
         }
 
         /**
-         * Shows the step the model holds. A control comes into view only when its step first shows: a scroll, a resize
-         * or a change in the panel moves the ring and the card, never the page.
+         * Shows the card's own step (`current`). A control comes into view only when its step first shows: a scroll, a
+         * resize or a change in the panel moves the ring and the card, never the page.
          */
         const evaluate = (moveIntoView = false) => {
           if (closed) return
@@ -504,14 +506,10 @@ const WalkthroughMount = Mount.makeStream(
         yield* changes.pipe(
           Stream.runForEach(next =>
             Effect.sync(() => {
+              // The card owns its step (`current`): a new props value only refreshes the copy it draws from.
               args = next
               if (closed) return
-              if (next.step !== current) {
-                current = next.step
-                evaluate(true)
-              } else {
-                reposition()
-              }
+              reposition()
             }),
           ),
           Effect.forkScoped,

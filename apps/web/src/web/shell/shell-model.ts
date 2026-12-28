@@ -125,6 +125,8 @@ const WalkthroughState = Schema.Struct({
   panelId: Schema.String,
   steps: Schema.Array(WalkthroughStepState),
   step: Schema.Int,
+  /** Counts the starts of this walkthrough: starting it again while it is open mounts a new card at step 1. */
+  run: Schema.Int,
 })
 
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })

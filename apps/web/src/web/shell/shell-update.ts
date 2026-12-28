@@ -1614,6 +1614,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             panelId: message.panelId ?? ShellRead.walkthroughPanelId(model, message.panel),
             steps: message.steps,
             step: 0,
+            run: (model.walkthrough?.run ?? 0) + 1,
           },
         }),
       WalkthroughStepped: (message): ShellStep => {

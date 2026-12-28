@@ -10,7 +10,7 @@ import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
 import type { Walkthrough } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Schema } from 'effect'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
-import { bootModel, bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
+import { bootModel, bootShell, shellRegistry, until, untilDrawn } from './fixtures/shell-root.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
@@ -116,14 +116,6 @@ const fireKey = (target: EventTarget, key: string) => {
 }
 
 const nextFrame = () => Effect.promise(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
-
-/** Waits on a DOM condition that no attribute change announces, such as the focus the card moves on its own frame. */
-const waitFor = (holds: () => boolean) =>
-  Effect.gen(function* () {
-    for (let frame = 0; frame < 200 && !holds(); frame += 1) yield* nextFrame()
-    assert.isTrue(holds(), 'the expected DOM state arrived')
-  })
-
 /** Room for the frames this page waits on: a loaded host runs these beside a hundred other files. */
 const testTimeout = 20_000
 
@@ -215,7 +207,7 @@ describe('the walkthrough on the page', () => {
         assert.strictEqual(card.querySelector('[data-walkthrough-count]')?.textContent, '1 of 4')
         assert.isNull(card.querySelector('[data-walkthrough-prev]'), 'Back is not there on the first step')
         assert.strictEqual(card.querySelector('[data-walkthrough-next]')?.textContent, 'Next')
-        yield* until(page.element, () => document.activeElement === card)
+        yield* untilDrawn(page.element, () => document.activeElement === card)
 
         const snapshot = webUiSnapshot(page.model(), place, 1)
         assert.deepStrictEqual(
@@ -226,7 +218,7 @@ describe('the walkthrough on the page', () => {
         yield* click(page.element, '[data-walkthrough-next]')
         yield* appeared(page.element, '[data-walkthrough-title]', 'Filter the board')
         yield* appeared(page.element, '[data-walkthrough-count]', '2 of 4')
-        yield* until(page.element, () => page.model().walkthrough?.step === 1)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 1)
         assert.strictEqual(card.querySelector('[data-walkthrough-count]')?.textContent, '2 of 4')
         const prevButton = card.querySelector<HTMLButtonElement>('[data-walkthrough-prev]')
         assert.isNotNull(prevButton, 'Back is there from the second step on')
@@ -234,7 +226,7 @@ describe('the walkthrough on the page', () => {
 
         yield* click(page.element, '[data-walkthrough-prev]')
         yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
-        yield* until(page.element, () => page.model().walkthrough?.step === 0)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 0)
         assert.isNull(card.querySelector('[data-walkthrough-prev]'), 'Back comes out again on the first step')
 
         // Arrows move; a field being typed in keeps its own arrows.
@@ -244,9 +236,9 @@ describe('the walkthrough on the page', () => {
         assert.strictEqual(page.model().walkthrough?.step, 0, 'a typed field keeps the right arrow')
         card.focus()
         fireKey(card, 'ArrowRight')
-        yield* waitFor(() => page.model().walkthrough?.step === 1)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 1)
         fireKey(card, 'ArrowLeft')
-        yield* waitFor(() => page.model().walkthrough?.step === 0)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 0)
 
         yield* click(page.element, '[data-walkthrough-next]')
         yield* click(page.element, '[data-walkthrough-next]')
@@ -255,22 +247,22 @@ describe('the walkthrough on the page', () => {
         assert.strictEqual(card.querySelector('[data-walkthrough-count]')?.textContent, '4 of 4')
         assert.strictEqual(card.querySelector('[data-walkthrough-next]')?.textContent, 'Done')
         yield* click(page.element, '[data-walkthrough-next]')
-        yield* until(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
         assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
 
         start(page)
         yield* appeared(page.element, '[data-walkthrough-card]')
         fireKey(document, 'Escape')
-        yield* until(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
         assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
 
         start(page)
         yield* appeared(page.element, '[data-walkthrough-card]')
-        yield* until(page.element, () => document.activeElement?.hasAttribute('data-walkthrough-card') === true)
+        yield* untilDrawn(page.element, () => document.activeElement?.hasAttribute('data-walkthrough-card') === true)
         yield* click(page.element, '[data-walkthrough-close]')
-        yield* until(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
         assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
-        yield* until(page.element, () => document.activeElement === extra)
+        yield* untilDrawn(page.element, () => document.activeElement === extra)
       }),
     testTimeout,
   )
@@ -315,7 +307,7 @@ describe('the walkthrough on the page', () => {
         prev?.focus()
         prev?.click()
         yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
-        yield* waitFor(() => page.model().walkthrough?.step === 0)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 0)
         assert.isNull(card.querySelector('[data-walkthrough-prev]'), 'step 1 draws no Back again')
         assert.strictEqual(document.activeElement, card.querySelector('[data-walkthrough-next]'), 'focus falls on Next, never the page body')
       }),
@@ -366,7 +358,7 @@ describe('the walkthrough on the page', () => {
         yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
         const card = page.element.querySelector<HTMLElement>('[data-walkthrough-card]')
         if (card === null) return
-        yield* waitFor(() => document.activeElement === card)
+        yield* untilDrawn(page.element, () => document.activeElement === card)
 
         target?.focus()
         fireKey(target ?? document, 'ArrowRight')
@@ -375,15 +367,15 @@ describe('the walkthrough on the page', () => {
 
         target?.blur()
         fireKey(document.body, 'ArrowRight')
-        yield* waitFor(() => page.model().walkthrough?.step === 1)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 1)
 
         card.focus()
         fireKey(card, 'ArrowLeft')
-        yield* waitFor(() => page.model().walkthrough?.step === 0)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 0)
 
         target?.focus()
         fireKey(target ?? document, 'Escape')
-        yield* waitFor(() => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
       }),
     testTimeout,
   )
@@ -400,22 +392,22 @@ describe('the walkthrough on the page', () => {
         yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
         const card = page.element.querySelector<HTMLElement>('[data-walkthrough-card]')
         if (card === null) return
-        yield* waitFor(() => document.activeElement === card)
+        yield* untilDrawn(page.element, () => document.activeElement === card)
 
         const field = page.element.querySelector<HTMLElement>('#wt-field')
         field?.focus()
         fireKey(field ?? document, 'Escape')
-        yield* waitFor(() => page.model().walkthrough === null)
-        yield* waitFor(() => page.element.querySelector('[data-walkthrough-card]') === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.element.querySelector('[data-walkthrough-card]') === null)
         assert.strictEqual(document.activeElement, field, 'the field keeps the cursor when the card closes')
 
         extra?.focus()
         start(page)
         yield* appeared(page.element, '[data-walkthrough-card]')
-        yield* waitFor(() => document.activeElement?.hasAttribute('data-walkthrough-card') === true)
+        yield* untilDrawn(page.element, () => document.activeElement?.hasAttribute('data-walkthrough-card') === true)
         fireKey(document.activeElement ?? document, 'Escape')
-        yield* waitFor(() => page.model().walkthrough === null)
-        yield* waitFor(() => document.activeElement === extra)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => document.activeElement === extra)
       }),
     testTimeout,
   )
@@ -472,7 +464,7 @@ describe('the walkthrough on the page', () => {
             message: LayoutMessage.OpenedPanel({ kind: 'test.board', params: {}, to: { _tag: 'Edge', group: firstGroup.id, edge: 'right' } }),
           }),
         )
-        yield* until(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length === 2)
+        yield* untilDrawn(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length === 2)
         const boards = Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board')
         const secondPanel = boards.find(panel => panel.id !== firstPanel.id)
         assert.isDefined(secondPanel)
@@ -534,7 +526,7 @@ describe('the walkthrough on the page', () => {
             message: LayoutMessage.OpenedPanel({ kind: 'test.board', params: {}, to: { _tag: 'Edge', group: firstGroup.id, edge: 'right' } }),
           }),
         )
-        yield* until(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length === 2)
+        yield* untilDrawn(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length === 2)
         const boards = Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board')
         const secondPanel = boards.find(panel => panel.id !== firstPanel.id)
         assert.isDefined(secondPanel)
@@ -553,11 +545,11 @@ describe('the walkthrough on the page', () => {
         const ring = page.element.querySelector<HTMLElement>('[data-walkthrough-ring]')
         assert.isNotNull(ring)
         if (ring === null) return
-        yield* waitFor(() => ring.getAttribute('data-walkthrough-panel') === firstPanel.id)
+        yield* untilDrawn(page.element, () => ring.getAttribute('data-walkthrough-panel') === firstPanel.id)
         assert.strictEqual(ring.style.left, '17px')
 
         page.root.send(ShellMessage.WalkthroughStarted({ id: 'test.board', title: 'Show me around', panel: 'test.board', panelId: secondPanel.id, steps }))
-        yield* waitFor(() => {
+        yield* untilDrawn(page.element, () => {
           const current = page.element.querySelector<HTMLElement>('[data-walkthrough-ring]')
           return current !== null && current !== ring && current.getAttribute('data-walkthrough-panel') === secondPanel.id
         })
@@ -568,7 +560,7 @@ describe('the walkthrough on the page', () => {
         assert.strictEqual(moved.style.left, '597px')
         const secondTarget = secondRoot.querySelector('#wt-layout')
         secondTarget?.setAttribute('hidden', '')
-        yield* waitFor(() => page.model().walkthrough?.step === 1)
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 1)
       }),
     testTimeout,
   )
@@ -617,18 +609,77 @@ describe('the walkthrough on the page', () => {
         yield* click(page.element, '[data-walkthrough-next]')
         yield* click(page.element, '[data-walkthrough-next]')
         yield* click(page.element, '[data-walkthrough-next]')
-        yield* until(page.element, () => page.model().walkthrough === null)
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
 
         // Reload: the fresh model starts with nothing open.
         assert.isNull(bootModel().walkthrough)
         // Another board opened on the same page.
         page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'test.board', params: {} }) }))
-        yield* until(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length >= 1)
+        yield* untilDrawn(page.element, () => Object.values(page.model().panels.layout.panels).filter(panel => panel.kind === 'test.board').length >= 1)
         assert.isNull(page.model().walkthrough)
         assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
         // Started again from the menu or the palette: it comes back.
         start(page)
         yield* appeared(page.element, '[data-walkthrough-card]')
+      }),
+    testTimeout,
+  )
+
+  it.effect(
+    'a late echo of an older step does not move the card: the next key counts from the step the card shows',
+    () =>
+      Effect.gen(function* () {
+        const page = yield* bootWithProbe()
+        start(page)
+        yield* appeared(page.element, '[data-walkthrough-card]')
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
+        const card = page.element.querySelector<HTMLElement>('[data-walkthrough-card]')
+        if (card === null) return
+        yield* click(page.element, '[data-walkthrough-next]')
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Filter the board')
+        yield* click(page.element, '[data-walkthrough-next]')
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Open display options')
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 2)
+
+        // The shell's copy of an older step comes back after the card has moved on: the card keeps its own step.
+        page.root.send(ShellMessage.WalkthroughStepped({ step: 1 }))
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 1)
+        yield* nextFrame()
+        yield* nextFrame()
+        assert.strictEqual(card.querySelector('[data-walkthrough-count]')?.textContent, '3 of 4', 'the card still shows its own step')
+        assert.strictEqual(card.querySelector('[data-walkthrough-title]')?.textContent, 'Open display options')
+
+        yield* click(page.element, '[data-walkthrough-next]')
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Add an item')
+        assert.strictEqual(card.querySelector('[data-walkthrough-count]')?.textContent, '4 of 4')
+        yield* untilDrawn(page.element, () => page.model().walkthrough?.step === 3)
+      }),
+    testTimeout,
+  )
+
+  it.effect(
+    'starting the walkthrough again while it is open mounts one new card at step 1, focused, and Esc closes it',
+    () =>
+      Effect.gen(function* () {
+        const page = yield* bootWithProbe()
+        start(page)
+        yield* appeared(page.element, '[data-walkthrough-card]')
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
+        yield* click(page.element, '[data-walkthrough-next]')
+        yield* click(page.element, '[data-walkthrough-next]')
+        yield* appeared(page.element, '[data-walkthrough-count]', '3 of 4')
+
+        start(page)
+        yield* appeared(page.element, '[data-walkthrough-title]', 'Pick a layout')
+        yield* until(page.element, () => page.element.querySelectorAll('[data-walkthrough-card]').length === 1)
+        const card = page.element.querySelector<HTMLElement>('[data-walkthrough-card]')
+        assert.strictEqual(card?.querySelector('[data-walkthrough-count]')?.textContent, '1 of 4')
+        yield* untilDrawn(page.element, () => document.activeElement?.hasAttribute('data-walkthrough-card') === true)
+        assert.strictEqual(document.activeElement, card, 'the focus is in the one card')
+
+        fireKey(document, 'Escape')
+        yield* untilDrawn(page.element, () => page.model().walkthrough === null)
+        assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
       }),
     testTimeout,
   )
@@ -646,7 +697,7 @@ describe('the walkthrough on the page', () => {
         assert.isNull(page.element.querySelector('[data-walkthrough-card]'))
         // The palette still opens and lists commands.
         page.root.send(ShellMessage.OpenedPalette({ from: '' }))
-        yield* until(page.element, () => page.model().palette.open)
+        yield* untilDrawn(page.element, () => page.model().palette.open)
         assert.isNull(page.model().walkthrough)
       }),
     testTimeout,
