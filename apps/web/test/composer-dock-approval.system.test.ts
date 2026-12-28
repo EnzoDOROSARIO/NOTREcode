@@ -141,6 +141,10 @@ const look = (page: Page) =>
     }),
   )
 
+/** Every call of the card is on the page: the card can be drawn a moment before the last call arrives. */
+const callsLoaded = (page: Page) =>
+  Effect.promise(() => page.locator('#approval-calls').filter({ hasNotText: 'is not loaded on this page yet' }).waitFor({ timeout: 30_000 }))
+
 /** The last listed call, which deletes: what its row says, and whether the whole row is inside the part that shows. */
 const deletingRow = (page: Page) =>
   Effect.promise(() =>
@@ -328,17 +332,20 @@ describe('web: the composer makes room for a request waiting on a person', () =>
           const three = yield* created('Three commands')
           yield* ask(page, three, 'Run the three')
           yield* seeVisible(page, '#approval-calls')
+          yield* callsLoaded(page)
           const together = yield* Effect.promise(() => page.locator('#approval [data-part="approval-call"]').allInnerTexts())
           yield* shoot(page, 'desktop-light-06-several.webp')
 
           const release = yield* created('Release commands')
           yield* ask(page, release, 'Run the release')
+          yield* callsLoaded(page)
           const releaseOnDesktop = yield* deletingRow(page)
           yield* shoot(page, 'desktop-light-08-several-long.webp')
 
           const small = yield* open(phone)
           yield* shows(small, three)
           yield* seeVisible(small, '#approval-calls')
+          yield* callsLoaded(small)
           const effectsOnPhone = yield* Effect.promise(() =>
             small.locator('#approval').evaluate(card => {
               const line = card.querySelector('#approval-effects')
@@ -350,6 +357,7 @@ describe('web: the composer makes room for a request waiting on a person', () =>
           const threeOnPhone = yield* deletingRow(small)
           yield* shoot(small, 'phone-light-07-several.webp')
           yield* shows(small, release)
+          yield* callsLoaded(small)
           const releaseOnPhone = yield* deletingRow(small)
           yield* shoot(small, 'phone-light-09-several-long.webp')
           yield* shows(small, long)

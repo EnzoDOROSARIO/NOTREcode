@@ -94,7 +94,7 @@ describe('the run control card draws the run the thread panel publishes', () => 
       const facts = { ...parked, pendingApproval: { key: 'call:a', reason, request }, alike: [second, null] }
       const s = yield* opened('rc-alike', facts)
       s.expect(Locator.attr('id', 'approval-title')).toHaveText(/ · 3 calls$/u)
-      s.expect(Locator.attr('id', 'approval-calls')).toHaveText(/notes\.txt.*plan.*todo\.txt.*milk.*Call 3 is not loaded on this page yet/u)
+      s.expect(Locator.attr('id', 'approval-calls')).toHaveText(/notes\.txt.*plan.*todo\.txt.*milk.*Call 3 is not loaded on this page yet\. It shows here when it arrives/u)
       s.expect(Locator.attr('id', 'approval-effects')).toHaveText('Not loaded: 1 (call 3)')
       s.expect(Locator.attr('id', 'approval-reason')).toHaveText('writes ask first')
       s.expect(Locator.attr('id', 'reject')).toHaveText('Reject all')

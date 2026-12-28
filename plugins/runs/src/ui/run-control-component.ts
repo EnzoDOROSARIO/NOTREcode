@@ -1009,7 +1009,7 @@ export const RunControl = RunControlDef.make({
       const row = h.li.attr('data-part', 'approval-call').class(classes(styles.oneCall, index === pinned && styles.pinnedCall))
       const number = h.span.class(styles.callNumber).children(`${index + 1}`)
       if (each === null)
-        return row.children(number, h.span.class(styles.reason).children(`Call ${index + 1} is not loaded on this page yet. Reload the page to read it.`))
+        return row.children(number, h.span.class(styles.reason).children(`Call ${index + 1} is not loaded on this page yet. It shows here when it arrives; if it does not, reload the page.`))
       const { call, read } = each
       const target = read.target || call.target || ''
       // A command of several lines reads as one text; what a file gets has a block of its own under the file's name.
