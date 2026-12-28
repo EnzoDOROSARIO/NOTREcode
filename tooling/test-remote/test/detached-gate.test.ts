@@ -10,6 +10,7 @@ stubRows('runs beside a landing gate or on another host', {
   gate: 5,
   seat: 3,
   'seat-turns': 11,
+  'seat-behind': 13,
   'line-length': 2,
   renamed: 1,
   moves: 7,

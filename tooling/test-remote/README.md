@@ -94,6 +94,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
   goes before both, the oldest first. `echo 1800 > ~/.cache/notrecode/test-remote/detached/overtake-seconds` on a host makes that 30 there, at the next pick. On a host with no room, one unit run of at most 240 seconds
   (`NOTRECODE_TEST_DETACHED_SEAT_SECONDS`) at a time still starts,
   with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never goes ahead this way.
+  With the file `~/.cache/notrecode/test-remote/detached/seat-behind-long` (`touch` to switch it on, `rm` to switch it off), such a run also
+  takes that seat when a longer run is first in line and cannot start. That one is held up by one short run at most: the seat is given
+  only while a long run is going on, and not in the 6 seconds after a run in it has ended.
 - **A landing run waits for one old run at most.** Landing runs and urgent ones go first, but a run that has waited 45 minutes
   (`NOTRECODE_TEST_DETACHED_PATIENCE_SECONDS`) goes before them, the oldest first, while no other unranked run is going on and
   none of the landing or urgent runs that wait was passed this way before. The nightly run is left out here too.

@@ -355,6 +355,89 @@ gate_ends; starts 9000
 check "and starts once no gate runs" '[ "${first% *}" = types ]'
 fi
 
+# A short unit run takes the seat that a long run leaves beside it, while the file `seat-behind-long` is there. Asked of the queue's
+# own loop: its starts are real, a run script that ends at once stands for each run (fake-run.sh), and TAKEN lists `ID WORKERS` of
+# every start.
+if want 'seat-behind'; then
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d; mkdir -p "$d"
+echo 'set -u; [ "$1" = _run ] || exit 2; echo 0 >"$NOTRECODE_TEST_DETACHED_ROOT/runs/$2/rc"; echo done >"$NOTRECODE_TEST_DETACHED_ROOT/runs/$2/state"' >"$d/fake-run.sh"
+# No idle CPU at all: no run has room, so a start is a seat or nothing.
+busy() { local _; for _ in 1 2 3 4 5; do echo 0; done >"$d/idle"; }
+# A run of this queue: ID STATE PROJECT SECONDS OWNER MINUTES-AGO (its order). A running one holds a lane and a process of its own.
+put() {
+  local dir=$d/runs/$1; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo "$3" >"$dir/project"; printf '%s\n0\n' "$4" >"$dir/seconds"
+  echo "$5" >"$dir/owner"; echo 1 >"$dir/want"; echo fake-run.sh >"$dir/script"; echo $(( ($(date +%s) - $6 * 60) * 1000 )) >"$dir/order"
+  if [ "$2" = running ]; then sleep 900 & echo $! >"$dir/pid"; echo 1 >"$dir/workers"; echo 1 >"$dir/lane"; echo $(( $(date +%s) - 120 )) >"$dir/start"; fi
+}
+fresh_queue() { local p; for p in "$d"/runs/*/pid; do [ -e "$p" ] && kill "$(cat "$p")" 2>/dev/null; done; rm -rf "$d/runs" "$d/seat-behind-long" "$d/host-limits"; busy; }
+# One drain of this host. Looks are counted from 1. The look KILL_AT still picks and starts its run, then the drain ends. The look
+# END_AT ends the run RUN (a long one) inside its pick; the walk of the look started before, so the next look is the first to see
+# it gone. From the second look on, a short run that started has ended before the look is asked.
+queue_looks() { # KILL_AT [END_AT RUN]
+  : >"$T/looks"; : >"$T/taken"
+  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=${MB:-9000} NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0 LOOKS=$T/looks TAKEN=$T/taken RUNS=$d/runs REST=${REST:-600} KILL_AT=$1 END_AT=${2:-0} END_RUN=${3:-none} CLOSED=${CLOSED:-} bash -c '. "$1"
+    eval "real_$(declare -f next_run)"; eval "real_$(declare -f take)"
+    seat_rest_seconds=$REST; if [ -n "$CLOSED" ]; then closed() { return 0; }; fi
+    busy_short() { local f; for f in "$RUNS"/short-*/state; do [ -e "$f" ] && grep -qx running "$f" && return 0; done; return 1; }
+    next_run() {
+      if [ $# = 0 ]; then
+        echo look >>"$LOOKS"; n=$(grep -c look "$LOOKS")
+        [ "$n" -lt 2 ] || for _ in $(seq 1 200); do busy_short || break; sleep 0.05; done
+        [ "$n" -ne "$END_AT" ] || { echo done >"$RUNS/$END_RUN/state"; kill "$(cat "$RUNS/$END_RUN/pid")"; }
+        [ "$n" -lt "$KILL_AT" ] || kill -TERM $$
+        echo >&8
+      fi
+      real_next_run "$@"
+    }
+    take() { echo "$1 $free" >>"$TAKEN"; real_take "$@"; }
+    sample_cpu() { :; }; cores() { echo 10; }; young() { echo 0; }
+    drain' _ "$T/functions.sh"
+}
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; queue_looks 2
+check "with the switch, a short unit run starts with one worker beside a long one that goes on, when the long one is first in line, and passes nobody" '[ "$(cat "$T/taken")" = "short-behind 1" ] && [ ! -e "$d/runs/long-first/passed" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+queue_looks 2
+check "without the switch file nothing starts" '[ ! -s "$T/taken" ]'
+fresh_queue; put busy-short running unit 60 mine 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; queue_looks 2
+check "a short run that goes on is no long one, so no seat is granted beside it" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; queue_looks 2
+check "with nothing running the first in line starts, and not the short run behind it" '[ "$(head -1 "$T/taken")" = "long-first 1" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20
+for n in 1 2 3 4 5; do put "short-$n" waiting unit 60 "o$n" $((6 - n)); done
+touch "$d/seat-behind-long"; queue_looks 4 3 long-run
+check "never starved: one seat is granted, none in the pause after it ended, and once the long run ended the first in line starts" '[ "$(paste -sd, "$T/taken")" = "short-1 1,long-first 1" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20
+for n in 1 2 3 4 5; do put "short-$n" waiting unit 60 "o$n" $((6 - n)); done
+touch "$d/seat-behind-long"; REST=0 queue_looks 5 3 long-run # the owner of short-1 had the last start, so the next one goes first
+check "after the pause the next short one gets it, and the first in line still starts next once the long run ended" '[ "$(head -3 "$T/taken" | paste -sd, -)" = "short-2 1,short-3 1,long-first 1" ]'
+fresh_queue; put long-run running unit 900 lead 30; put heavy-first waiting preflight 300 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; NOTRECODE_TEST_DETACHED_HEAVY_MB=99999 queue_looks 2
+check "a heavy run that waits for memory is passed too" '[ "$(cat "$T/taken")" = "short-behind 1" ]'
+fresh_queue; put long-run running unit 900 lead 30
+put nightly-short waiting unit 60 nightly-main 2; put system-short waiting system 60 sys 2; put handover-short waiting handover 60 ho 2; put unit-long waiting unit 300 mine 2
+touch "$d/seat-behind-long"; queue_looks 2
+check "a nightly, a system or a handover run, and a unit run over 240 seconds, get no seat" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; gate_starts; queue_looks 2; gate_ends
+check "beside a landing gate no seat is granted" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; CLOSED=1 queue_looks 2
+check "a closed host starts nothing, so it grants no seat" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; MB=1 queue_looks 2
+check "with no free memory for a second worker no seat is granted" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-first waiting unit 900 big 20; put short-behind waiting unit 60 small 1
+echo 'workers 1' >"$d/host-limits"; touch "$d/seat-behind-long"; queue_looks 2
+check "and none when the host's worker limit is used up by the long run" '[ ! -s "$T/taken" ]'
+fresh_queue; put long-run running unit 900 lead 30; put long-landing waiting unit 900 lead 20; : >"$d/runs/long-landing/landing"; put short-behind waiting unit 60 small 1
+touch "$d/seat-behind-long"; queue_looks 4 2 long-run
+check "a long landing run first in line: the short run takes the seat, and the landing run starts once the long one ended, with no pass mark" '[ "$(paste -sd, "$T/taken")" = "short-behind 1,long-landing 1" ] && [ ! -e "$d/runs/long-landing/passed" ]'
+fresh_queue
+fi
+
 # The wait a host names, over lines recorded on 2026-12-26 at 10:02:35. The oldest run on the first host had waited 80 minutes.
 if want 'line-length'; then
 { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d

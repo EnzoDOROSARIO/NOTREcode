@@ -40,6 +40,9 @@ overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-900}
 patience_seconds=${NOTRECODE_TEST_DETACHED_PATIENCE_SECONDS:-2700}
 # A unit run of at most this many recorded seconds may start beside the long ones of a host with no room (`short_seat`).
 seat_seconds=${NOTRECODE_TEST_DETACHED_SEAT_SECONDS:-240}
+# After a run in the seat has ended, no run passes the first in line for this long: the idle CPU is a mean of five seconds, so until
+# then the ended run still hides the free core from it.
+seat_rest_seconds=6
 # Where `beside-gate` counts, only a run recorded at less than this starts beside a landing gate (`is_brief`).
 brief_seconds=300
 # So many commands of one owner may wait here; the next one is refused. A long queue of one workspace is runs it could have sent as one.
@@ -447,7 +450,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT BRIEF
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id project owner order busy r workers last seconds class now rank got overtake patient=yes spare= taken= pass=" " seat=
+  local id project owner order busy r workers last seconds class now rank got overtake patient=yes spare= taken= pass=" " seat= only=${1:-}
   now=$(date +%s)
   line_of "$root/overtake-seconds"; overtake=$got; [[ $overtake =~ ^(0|[1-9][0-9]*)$ ]] || overtake=$overtake_seconds
   # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
@@ -464,6 +467,8 @@ next_run() {
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
     # Under the same limit it would end the same way.
     [[ -n ${gate:-} && -e $runs/$id/alone ]] && continue
+    # The seat (`drain`) goes only to a short unit run of anyone but the nightly one.
+    if [[ $only = seat ]]; then [[ $project = unit && $owner != nightly-main ]] && is_short "$id" "$seat_seconds" || continue; fi
     [[ -z $seat ]] || { takes_seat "$project" && is_brief "$id"; } || continue
     heavy_kind "$project"; [[ $pass = *" $got "* ]] && continue
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
@@ -707,6 +712,7 @@ drain() {
   # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
   local ending=; trap 'ending=yes' TERM
   local id lane l r used free want waited brief oldest disk gate last_gate='' holder got held room_is spare_is noted noted_at clock cores_is note_lines
+  local behind= seat_run= seat_ended=0 other
   prune; lanes_after_restart 8>&- 9>&- >>"$root/drain.log" 2>&1; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
   # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
@@ -755,10 +761,19 @@ drain() {
       waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy still serves: one worker at low priority, memory permitting.
       [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
-      [[ $free -lt 1 ]] && short_seat "$id" && free=1
+      behind=; other=
+      [[ $free -lt 1 ]] && short_seat "$id" && free=1 other=$id
       held=; heavy_waits "$(cat "$runs/$id/project")" && free=0 held=heavy
       # After the two rules above, which start a run on a host with no room.
       closed >/dev/null && free=0 held=closed
+      # Where the host's file `seat-behind-long` is, the seat goes to a short run behind when the first in line cannot start. Only beside
+      # a long run (`seat_free` wants no short one): once the long ones have ended the first in line waits for one short run at most.
+      if [[ -e $root/seat-behind-long && $free -lt 1 && $held != closed && -z $gate && -n $lane && $used != " " ]]; then
+        if [[ -n $seat_run && $(state_of "$seat_run") != running ]]; then seat_run=; seat_ended=$(date +%s); fi
+        if [[ -z $seat_run && $(( $(date +%s) - seat_ended )) -ge $seat_rest_seconds ]] && seat_free; then
+          other=$(next_run seat); [[ -z $other ]] || { id=$other free=1 behind=yes; want=1; }
+        fi
+      fi
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         # The gate may have ended since this look began, and the room is then that of a free machine. The limit holds one
@@ -771,7 +786,9 @@ drain() {
         fi
         take "$id" taken || { exec 7>&-; continue; } # its client took it back this moment
         rm -f -- "$root/owed" "$runs/$id"/{limit,lost}
-        rank_of "$id"; [[ $got != 2 ]] || for r in $(ids waiting); do rank_of "$r"; [[ $got = 2 ]] || : >"$runs/$r/passed"; done
+        [[ -z $other ]] || seat_run=$id
+        # One in the seat takes nobody's turn, so it leaves no mark.
+        rank_of "$id"; [[ $got != 2 || -n $behind ]] || for r in $(ids waiting); do rank_of "$r"; [[ $got = 2 ]] || : >"$runs/$r/passed"; done
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
         last_gate=
         if [[ -n $gate ]] && limits_memory; then
