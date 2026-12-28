@@ -9,7 +9,7 @@
 // plugin package stays external, so the bundle reports it as not installed when a command reaches it.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Clock, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Console, Clock, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -30,7 +30,10 @@ import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
  * Every file under `from` into `to` with its mode, except the tests: a `test/` folder and a `*_test.go` file are left out.
  * The approval setup builds its window and helper from these folders (`plugins/approved-command/src/programs.ts`).
  */
-const copyWithoutTests = Effect.fn('build copy without tests')(function* (from: string, to: string) {
+const copyWithoutTests = Effect.fn('build copy without tests')(function* (
+  from: string,
+  to: string,
+): Effect.fn.Return<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(to, { recursive: true })
