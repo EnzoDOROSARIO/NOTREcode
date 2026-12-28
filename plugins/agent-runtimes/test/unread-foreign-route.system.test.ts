@@ -268,7 +268,8 @@ describe('a follow-up turn that is refused', () => {
               const settled = yield* messagesOf(threadId).pipe(
                 Effect.repeat({
                   schedule: Schedule.spaced('50 millis'),
-                  until: messages => messages.some(message => message.author.id === 'agent:codex') || textOf(messages).includes('have not been read'),
+                  until: messages =>
+                    textOf(messages.filter(message => message.author.id === 'agent:codex')) !== '' || textOf(messages).includes('have not been read'),
                 }),
                 Effect.timeout('10 seconds'),
               )
