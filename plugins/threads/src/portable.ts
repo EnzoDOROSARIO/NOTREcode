@@ -507,6 +507,9 @@ export const makePortableThreadsPlugin = (
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
+      // Before any search answers: the entries of service messages hold the words a reader is shown. `noteInserted` comes first, so the hold reaches every one of them.
+      yield* ThreadSearchIndex.noteInserted(sql)
+      yield* ThreadSearchIndex.holdShownWords(sql)
       const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
       const wordsComing = yield* Ref.make(false)
       // Search takes the index the moment it is whole; until then it reads the entries' text.
@@ -545,6 +548,15 @@ export const makePortableThreadsPlugin = (
         )
       }
       const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
+      // Archived segments follow in the background, one file after another, and go on after a restart.
+      if (serves && Option.isSome(messageArchive))
+        yield* Effect.forkScoped(
+          Effect.andThen(handle.ready, messageArchive.value.holdShownWords()).pipe(
+            Effect.catchCause(cause =>
+              Effect.logWarning('threads: the archived search words are not corrected yet; the next server start goes on with them', cause),
+            ),
+          ),
+        )
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
         onNone: () => makeStore({ sql, turnsFilled: serves }),
@@ -709,6 +721,8 @@ export const makePortableThreadsPlugin = (
             includeArchived: input.includeArchived,
             // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
             startedBy: storedStartedBy(input.startedBy),
+            // A reader who may not approve tool calls searches only archived threads whose words a reader is shown.
+            asRedacted: input.asRedacted === true,
           })
           const threads = new Map((yield* store.threadsOf(found.map(hit => hit.thread))).map(thread => [thread.id, thread]))
           const answer = withNamed(

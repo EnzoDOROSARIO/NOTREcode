@@ -1703,6 +1703,28 @@ export const makeAccess = (options: AccessOptions) => {
         },
       }),
     }),
+    // Only a caller every check lets through searches without `asRedacted`; every other caller searches the words `messages.list`
+    // shows them. A failed check sets `asRedacted`.
+    contributeEach({
+      select: operation => operation.id === 'threads.search',
+      build: () => ({
+        phase: 'around',
+        name: 'redact-threads-search',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.flatMap(
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+
+              return invocation.participant === lookup || (yield* PromptRead) || exempt(yield* current, invocation)
+            }).pipe(Effect.orElseSucceed(() => false)),
+            whole => {
+              const answer = whole ? next(input) : next({ ...input, asRedacted: true })
+              return Effect.isEffect(answer) ? answer : Effect.die('threads.search is a query, not a stream')
+            },
+          ),
+      }),
+    }),
     contributeEach({
       select: operation => isGuarded(operation.id),
       build: operation => ({

@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./message-archive-contracts": "./src/message-archive-contracts.ts",
+    "./message-archive": "./src/message-archive.ts",
     "./follow-contracts": "./src/follow-contracts.ts",
     "./model-changes": "./src/model-changes.ts",
     "./contracts/compacted-summary": "./src/compacted-summary-contracts.ts",

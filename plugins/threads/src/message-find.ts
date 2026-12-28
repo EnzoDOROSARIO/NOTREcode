@@ -18,12 +18,28 @@ const shownWords = (parts: string): string =>
         .join(' '),
   })
 
+/** The words a message's stored parts hold: its `Text` parts' own `text`, joined with ' '. */
+const storedWords = (parts: string): string =>
+  Option.match(DecodeParts(parts), {
+    onNone: () => '',
+    onSome: list =>
+      list
+        .filter((part): part is Extract<MessagePart, { readonly _tag: 'Text' }> => part._tag === 'Text')
+        .map(part => part.text)
+        .join(' '),
+  })
+
 interface FindRow {
   readonly text: string | null
   readonly parts?: string | null | undefined
+  /** The stored parts of a background command, for an owner: searched in full, where a reader sees `redacted` only. */
+  readonly original?: string | null | undefined
 }
 
-const textOfRow = (row: FindRow): string | undefined => (row.parts !== undefined && row.parts !== null ? shownWords(row.parts) : (row.text ?? undefined))
+const textOfRow = (row: FindRow): string | undefined => {
+  if (row.original !== undefined && row.original !== null) return storedWords(row.original)
+  return row.parts !== undefined && row.parts !== null ? shownWords(row.parts) : (row.text ?? undefined)
+}
 
 /** What one question of `messages.find` may read: the defaults the contract promises; tests may lower them. */
 interface MessageFindBounds {

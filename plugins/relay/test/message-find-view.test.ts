@@ -2,13 +2,13 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
-import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
+import { membersAdd, orgsCreate, threadsShare } from '@notrecode/members/contracts'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
-import { type MessagePart, messagesFind, messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesFind, messagesList, messagesSend, threadsCreate, threadsList, threadsSearch } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -28,6 +28,8 @@ import { relayPlugin } from '../src/plugin.ts'
 
 const root = human('root', { correlationId: 'relay-find-view' })
 const asRoot = withInvocation(root)
+/** The background command's own writer, as the agent loop writes it. */
+const background: Invocation = { participant: { id: 'agent-loop', kind: 'service' }, scope: {}, correlationId: 'relay-find-view-background' }
 
 const database = Layer.unwrap(
   Effect.gen(function* () {
@@ -63,6 +65,7 @@ const stage = Effect.gen(function* () {
   )
   yield* Deferred.await(connected)
   yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+  yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'agent-loop', role: 'member' }).pipe(asRoot)
   const given = yield* kernel.invoke(threadsCreate, { title: 'Given to the view device' }).pipe(asRoot)
   const other = yield* kernel.invoke(threadsCreate, { title: 'Not given' }).pipe(asRoot)
   const send = (thread: string, parts: ReadonlyArray<MessagePart>) => kernel.invoke(messagesSend, { thread, parts }).pipe(asRoot)
@@ -72,6 +75,12 @@ const stage = Effect.gen(function* () {
   yield* send(given.id, [{ _tag: 'Text', text: 'x' }])
   yield* send(given.id, [{ _tag: 'Text', text: 'x'.repeat(600) }])
   yield* send(given.id, [{ _tag: 'Text', text: 'originalword shown only elsewhere', redacted: 'shownword in the words shown' }])
+  yield* kernel
+    .invoke(messagesSend, {
+      thread: given.id,
+      parts: [{ _tag: 'Text', text: 'stopped a background command: pnpm harbour.', redacted: 'stopped a background command.' }],
+    })
+    .pipe(withInvocation(background))
   yield* send(other.id, [{ _tag: 'Text', text: 'findme secret in the other thread' }])
 
   const device = yield* (yield* KeyIdentities).generate
@@ -191,6 +200,47 @@ describe('messages.find for a device paired with the view preset', () => {
             [[4, '', 1]],
           )
           assert.isNull(older.searchedTo)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a view device finds a background command by its shown words only, and gets the same answer as for a word nowhere in the thread',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { given, client } = yield* stage
+          const listed = yield* client.invoke(messagesList, { thread: given.id })
+          assert.notInclude(JSON.stringify(listed), 'harbour', 'messages.list shows the redacted words')
+
+          const kindSets: ReadonlyArray<ReadonlyArray<'user' | 'agent' | 'tools'>> = [
+            ['user', 'agent'],
+            ['user', 'agent', 'tools'],
+          ]
+          for (const kinds of kindSets) {
+            const nowhere = yield* client.invoke(messagesFind, { thread: given.id, query: 'nowhereword', kinds })
+            assert.deepStrictEqual(yield* client.invoke(messagesFind, { thread: given.id, query: 'harbour', kinds }), nowhere)
+            const shown = yield* client.invoke(messagesFind, { thread: given.id, query: 'stopped', kinds })
+            assert.deepStrictEqual(
+              shown.found.map(hit => [hit.seq, hit.callId, hit.count]),
+              [[7, '', 1]],
+            )
+          }
+
+          // threads.search through the same device: with `thread` and across all threads.
+          const inThreadNowhere = yield* client.invoke(threadsSearch, { query: 'nowhereword', thread: given.id })
+          assert.deepStrictEqual(yield* client.invoke(threadsSearch, { query: 'harbour', thread: given.id }), inThreadNowhere)
+          const inThreadShown = yield* client.invoke(threadsSearch, { query: 'stopped', thread: given.id })
+          assert.notInclude(JSON.stringify(inThreadShown), 'harbour')
+          assert.include(JSON.stringify(inThreadShown), 'stopped a background command.')
+          const everywhereNowhere = yield* client.invoke(threadsSearch, { query: 'nowhereword' })
+          assert.deepStrictEqual(yield* client.invoke(threadsSearch, { query: 'harbour' }), everywhereNowhere)
+          const everywhereShown = yield* client.invoke(threadsSearch, { query: 'stopped' })
+          assert.include(
+            everywhereShown.hits.map(hit => hit.thread.id),
+            given.id,
+          )
         }),
       ),
     20_000,

@@ -383,6 +383,17 @@ export const migrations: ReadonlyArray<Migration> = [
         ),
       ),
   }),
+  {
+    // 1 once the search entries of an archived segment hold the words a reader is shown; the background hold sets it, one segment at a time.
+    // migration-guard-allow: the index has one row per archived segment; building it takes 0 ms over 500 rows and 1 ms over 5,000 (m1, 2026-12-28), once
+    id: '037-thread-cold-shown-words',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE thread_cold_messages ADD COLUMN shown_words INTEGER NOT NULL DEFAULT 0`,
+        sql`CREATE INDEX thread_cold_messages_shown_words ON thread_cold_messages (shown_words, archived_at, thread_id)`,
+      ),
+    ),
+  },
 ]
 
 /**
@@ -475,6 +486,7 @@ const decodeFindMessages = Schema.decodeUnknownEffect(
       seq: Schema.Number,
       text: Schema.NullOr(Schema.String),
       parts: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      original: Schema.optionalKey(Schema.NullOr(Schema.String)),
       author: Schema.NullOr(Schema.String),
     }),
   ),
@@ -1502,7 +1514,18 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly project?: string | undefined
       readonly includeArchived?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
-    }) => searchReads.threads({ ...input, filter: filter(input) }).pipe(Effect.mapError(storageFailure)),
+      readonly asRedacted?: boolean | undefined
+    }) =>
+      searchReads
+        .threads({
+          ...input,
+          // With `asRedacted`, an archived thread is searched once its segment is marked `shown_words`.
+          filter:
+            input.asRedacted === true
+              ? sql.and([filter(input), sql`NOT EXISTS (SELECT 1 FROM thread_cold_messages cold WHERE cold.thread_id = threads.id AND cold.shown_words = 0)`])
+              : filter(input),
+        })
+        .pipe(Effect.mapError(storageFailure)),
 
     /** The messages of one thread that hold a word of the query, best first; the text read is that of the best matches. */
     searchMessages: (input: {
@@ -1575,6 +1598,12 @@ const makeOwnStore = (options: StoreOptions) => {
       const redacted = input.asRedacted === true
       const pageParts = redacted ? sql`, m.parts AS parts, instr(m.parts, '"redacted"') > 0 AS has_redacted` : sql``
       const partsColumn = redacted ? sql`, CASE WHEN page.has_redacted THEN page.parts END AS parts` : sql``
+      // An owner finds what a background command stored, not only the words a reader is shown: the parts, for a service
+      // message with `redacted` words only (its stored words are the ones the owner can read). Other rows carry none.
+      const originalPage = redacted
+        ? sql``
+        : sql`, CASE WHEN json_extract(m.author, '$.kind') = 'service' AND instr(m.parts, '"redacted"') > 0 THEN m.parts END AS original`
+      const originalColumn = redacted ? sql`` : sql`, page.original AS original`
       const textColumn = (pattern: string | undefined) =>
         pattern === undefined
           ? redacted
@@ -1588,14 +1617,14 @@ const makeOwnStore = (options: StoreOptions) => {
           ? sql`page.author_kind`
           : redacted
             ? sql`CASE WHEN page.has_redacted THEN page.author_kind WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN page.author_kind END`
-            : sql`CASE WHEN e.text LIKE ${pattern} ESCAPE '\\' THEN page.author_kind END`
+            : sql`CASE WHEN page.original IS NOT NULL OR e.text LIKE ${pattern} ESCAPE '\\' THEN page.author_kind END`
       const read = (pattern: string | undefined) => sql`WITH page AS (
-              SELECT m.id AS id, m.seq AS seq${pageParts}, json_extract(m.author, '$.kind') AS author_kind
+              SELECT m.id AS id, m.seq AS seq${pageParts}, json_extract(m.author, '$.kind') AS author_kind${originalPage}
               FROM messages m
               WHERE m.thread_id = ${input.thread} ${among} ${below} ${above}
                 AND EXISTS (SELECT 1 FROM thread_search_entries e WHERE e.id = m.id AND e.kind = 'message')
               ORDER BY m.seq DESC LIMIT ${input.limit})
-            SELECT page.id AS id, page.seq AS seq, ${textColumn(pattern)} AS text${partsColumn}, ${authorColumn(pattern)} AS author
+            SELECT page.id AS id, page.seq AS seq, ${textColumn(pattern)} AS text${partsColumn}${originalColumn}, ${authorColumn(pattern)} AS author
             FROM page JOIN thread_search_entries e ON e.id = page.id AND e.kind = 'message'
             ORDER BY page.seq DESC`
 

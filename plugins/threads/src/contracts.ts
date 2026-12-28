@@ -272,6 +272,9 @@ export const threadsSearch = defineOperation({
     toolOutput: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'With `thread`: search its tool calls and output even when a message holds every word. Up to two seconds in a very long thread.',
     }),
+    asRedacted: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Search the words a reader who may not approve tool calls sees.',
+    }),
   }),
   output: Schema.Struct({
     hits: Schema.Array(ThreadSearchHit),

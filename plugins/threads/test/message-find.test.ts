@@ -1,6 +1,6 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Deferred, Effect, Fiber, type Schema } from 'effect'
@@ -16,6 +16,9 @@ const find = (kernel: KernelShape, input: typeof messagesFind.input.Type) => ker
 
 const sendParts = (kernel: KernelShape, thread: string, parts: ReadonlyArray<MessagePart>) =>
   kernel.invoke(messagesSend, { thread, parts }).pipe(withInvocation(agent))
+
+/** The background command's own writer, the only author whose redacted text is searched by its stored words. */
+const background: Invocation = { participant: { id: 'agent-loop', kind: 'service' }, scope: {}, correlationId: 'background-command-find' }
 
 const call = (callId: string, tool: string, input: Schema.Json): MessagePart => ({ _tag: 'ToolCall', callId, tool, input })
 const result = (callId: string, output: Schema.Json): MessagePart => ({ _tag: 'ToolResult', callId, output, isError: false })
@@ -158,7 +161,9 @@ describe('messages.find', () => {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
       yield* Effect.forEach([1, 2, 3, 4, 5, 6, 7, 8, 9], index => send(kernel, thread.id, `row ${index}`), { discard: true })
-      yield* sendParts(kernel, thread.id, [{ _tag: 'Text', text: 'storedhiddenword', redacted: 'shownword' }])
+      yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'storedhiddenword', redacted: 'shownword' }] })
+        .pipe(withInvocation(background))
       const store = makeStore({ sql: yield* SqlClient.SqlClient })
       const run = (query: string, asRedacted: boolean) =>
         MessageFind.run({
@@ -326,7 +331,12 @@ describe('messages.find', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
-      yield* sendParts(kernel, thread.id, [{ _tag: 'Text', text: 'originalword in the words stored', redacted: 'shownword in the words shown' }])
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [{ _tag: 'Text', text: 'originalword in the words stored', redacted: 'shownword in the words shown' }],
+        })
+        .pipe(withInvocation(background))
 
       const shown = yield* find(kernel, { thread: thread.id, query: 'shownword', kinds: ['user', 'agent'], asRedacted: true })
       assert.deepStrictEqual(found(shown), [[1, '', 1]])
@@ -338,6 +348,29 @@ describe('messages.find', () => {
       const stored = yield* find(kernel, { thread: thread.id, query: 'originalword', kinds: ['user', 'agent'] })
       assert.deepStrictEqual(found(stored), [[1, '', 1]])
       assert.deepStrictEqual((yield* find(kernel, { thread: thread.id, query: 'shownword', kinds: ['user', 'agent'] })).found, [])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('the owner finds a background command\u2019s stored words with a pattern and without one, a reader only the shown words', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [{ _tag: 'Text', text: 'stopped a background command: pnpm café harbour.', redacted: 'stopped a background command.' }],
+        })
+        .pipe(withInvocation(background))
+
+      // An ASCII needle takes the pattern branch; `café` is not ASCII and takes the one that reads the text itself.
+      assert.deepStrictEqual(found(yield* find(kernel, { thread: thread.id, query: 'harbour', kinds: ['user', 'agent'] })), [[1, '', 1]])
+      assert.deepStrictEqual(found(yield* find(kernel, { thread: thread.id, query: 'café', kinds: ['user', 'agent'] })), [[1, '', 1]])
+      assert.deepStrictEqual(found(yield* find(kernel, { thread: thread.id, query: 'stopped', kinds: ['user', 'agent'] })), [[1, '', 1]])
+
+      const reader = (query: string) => find(kernel, { thread: thread.id, query, kinds: ['user', 'agent'], asRedacted: true })
+      assert.deepStrictEqual(found(yield* reader('stopped')), [[1, '', 1]])
+      assert.deepStrictEqual(found(yield* reader('harbour')), [])
+      assert.deepStrictEqual(found(yield* reader('café')), [])
     }).pipe(Effect.provide(database)),
   )
 

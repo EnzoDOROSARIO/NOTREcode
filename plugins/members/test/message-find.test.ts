@@ -17,6 +17,9 @@ const agent: Invocation = {
   correlationId: 'corr-agent',
 }
 
+/** The background command's own writer: the only author whose redacted text is searched by its stored words. */
+const background: Invocation = { participant: { id: 'agent-loop', kind: 'service' }, scope: {}, correlationId: 'background-command-members-find' }
+
 const toolCall = (command: string): MessagePart => ({ _tag: 'ToolCall', callId: 'c1', tool: 'shell.run', input: { command } })
 
 const share = (kernel: KernelShape, thread: string, rights: ReadonlyArray<Right>, with_: string) =>
@@ -35,7 +38,7 @@ const setUp = Effect.gen(function* () {
       thread: spoken.id,
       parts: [{ _tag: 'Text', text: 'originalword in the words stored', redacted: 'shownword in the words shown' }],
     })
-    .pipe(withInvocation(root))
+    .pipe(withInvocation(background))
   yield* share(kernel, spoken.id, ['read'], 'guest:inv_v:*')
   yield* share(kernel, spoken.id, ['read', 'approve'], 'guest:inv_p:*')
   for (const [thread, command] of [
