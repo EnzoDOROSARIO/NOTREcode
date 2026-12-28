@@ -90,7 +90,8 @@ export const installationPrograms = Effect.gen(function* () {
     platform: host.platform,
     arch: host.arch,
     data: `${config.dataDir}/approved-command`,
-    support: `${config.home}/Library/Application Support/NOTREcode approved command`,
+    // The window's own folder is below the person's home, whatever folder this installation is in (`config.home`).
+    support: `${env['HOME'] ?? ''}/Library/Application Support/NOTREcode approved command`,
     sources: sourcesFolderOf({ modulePath: yield* path.fromFileUrl(new URL(import.meta.url)), execPath: host.execPath, path }),
     go: yield* findProgram(env['PATH'], 'go'),
     nix: yield* findProgram(env['PATH'], 'nix', [nixFolder]),

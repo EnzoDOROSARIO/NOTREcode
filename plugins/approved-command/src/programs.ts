@@ -18,7 +18,7 @@ export interface ApprovedCommandPrograms {
   readonly arch: string
   /** This plugin's own data folder: the built window, the built helper and the approver public key. */
   readonly data: string
-  /** Where the approval window keeps its own files (`key.blob`, `machines.json`). */
+  /** Where the approval window keeps its own files (`key.blob`, `machines.json`): below the person's home, as macOS gives it to the window. */
   readonly support: string
   /** This plugin's folder, holding `mac/`, `native/` and `install/`: what `prepare` builds and copies. */
   readonly sources: string
