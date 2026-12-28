@@ -271,6 +271,42 @@ describe('web: the opened machine of the fleet', () => {
             ),
           )
           assert.isFalse(wraps, 'machine resources fit on one line at 1280 px')
+          // The longest closed line a real machine can show, whatever host runs this: 128 cpus and 9999 GB free (the page prints
+          // a size with every digit it needs, so more than 999 GB is possible). One line of the page holds it for a moment; the
+          // same measure reads the line with its processor kind, and the old text goes back at once.
+          const longest = { text: 'darwin · 128 cpus · 9999 GB free', withKind: 'darwin arm64 · 128 cpus · 9999 GB free' }
+          type Fit = { readonly width: number; readonly wraps: boolean }
+          type Probe = {
+            readonly real: Fit & { readonly text: string; readonly room: number }
+            readonly longest: Fit
+            readonly withKind: Fit
+            readonly rows: ReadonlyArray<string>
+          }
+          const probe = yield* Effect.promise(() =>
+            page.evaluate<Probe>(`(() => {
+              const line = document.querySelector('[data-fleet-resources]')
+              const width = () => { const range = document.createRange(); range.selectNodeContents(line); return range.getBoundingClientRect().width }
+              const wrapped = () => line.clientHeight > parseFloat(getComputedStyle(line).lineHeight) + 1
+              const saved = line.innerHTML
+              const realText = line.textContent
+              const measure = text => { line.textContent = text; return { width: width(), wraps: wrapped() } }
+              const real = { text: realText, room: line.getBoundingClientRect().width, ...measure(realText) }
+              const longest = measure(${JSON.stringify(longest.text)})
+              const withKind = measure(${JSON.stringify(longest.withKind)})
+              line.innerHTML = saved
+              const rows = [...document.querySelectorAll('[data-fleet-resources]')].map(row => row.textContent)
+              return { real, longest, withKind, rows }
+            })()`),
+          )
+          yield* Effect.logInfo(
+            `fleet line at 1280 px: room ${probe.real.room.toFixed(1)} px; real line "${probe.real.text}" ${probe.real.width.toFixed(1)} px; ` +
+              `longest "${longest.text}" ${probe.longest.width.toFixed(1)} px; with the processor kind "${longest.withKind}" ${probe.withKind.width.toFixed(1)} px, wraps ${probe.withKind.wraps}`,
+          )
+          assert.isFalse(probe.longest.wraps, `the longest closed line fits in ${probe.real.room.toFixed(1)} px: ${probe.longest.width.toFixed(1)} px`)
+          assert.isFalse(
+            probe.rows.some(text => /\b(x64|arm64)\b/.test(text)),
+            'a closed row does not name the processor kind',
+          )
           yield* shoot('01-hosts', '[data-fleet-panel]')
           yield* toggle(row)
           yield* both(on => seeText(on, tool('git'), 'needs 2.45.0'))

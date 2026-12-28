@@ -581,9 +581,16 @@ const statusOf = (host: FleetHost, now: number, report: HostToolsReport | undefi
 const awayOnPurpose = (host: FleetHost) =>
   host.paused || (host.hours?.open === false && (host.absence === null || absentLabels[host.absence.cause].tone !== 'warning'))
 
-/** What the host is, in one line: platform, cores and free disk. Its meters beside it say memory and slots. */
+/**
+ * What the host is, in one line: its platform, cores and free disk. Its meters beside it say memory and slots. The processor kind
+ * is left out: a Mac's arm64 made the line longer than the room at 1280 px, and the opened machine's System line names it.
+ */
 const resourcesOf = (host: FleetHost) =>
-  [systemOf(host), host.cpus > 0 ? plural(host.cpus, 'cpu') : '', host.freeDiskBytes === null ? '' : `${gb(host.freeDiskBytes)} free`]
+  [
+    host.platform === 'unknown' ? '' : host.platform,
+    host.cpus > 0 ? plural(host.cpus, 'cpu') : '',
+    host.freeDiskBytes === null ? '' : `${gb(host.freeDiskBytes)} free`,
+  ]
     .filter(Boolean)
     .join(' · ')
 
