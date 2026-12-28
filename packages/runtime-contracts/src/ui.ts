@@ -196,9 +196,9 @@ export const uiOperations = defineOperation({
   kind: 'query',
   exposure: ['ui', 'guest'],
   description:
-    'The operation ids the current generation serves, so a page whose credential cannot read `plugins.list` (an invited guest) still decides which slot items draw. Read-only.',
+    'The operation ids the current generation serves, split into the queries that only read and the others, so a page whose credential cannot read `plugins.list` (an invited guest) still decides which slot items draw, and a call by id knows which ids only read. Read-only.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ operations: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ queries: Schema.Array(Schema.String), others: Schema.Array(Schema.String) }),
 })
 
 /** The id of `ui.contributions` (`ui-contribution.ts`), which `contributeUi` names without loading every kind's schema. */
