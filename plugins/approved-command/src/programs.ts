@@ -24,7 +24,7 @@ export interface ApprovedCommandPrograms {
   readonly sources: string
   /** The Go toolchain found on `PATH`, or null. */
   readonly go: string | null
-  /** The Nix program found on `PATH`, or null: the second way to get Go. */
+  /** The Nix program found on `PATH` or where its installer puts it, or null: the second way to get Go. */
   readonly nix: string | null
   /** How long ssh may take to reach a machine. Default 10. */
   readonly connectSeconds: number

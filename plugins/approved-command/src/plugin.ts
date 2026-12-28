@@ -53,10 +53,20 @@ const sshHintOf = (target: string) =>
 /** What ssh takes as a name: no leading `-`, and nothing a shell would read as more than one word. */
 const isSshName = (name: string) => sshNamePattern.test(name) && name.length <= 255
 
-/** A machine found on this server's `PATH`, by absolute path, or null. */
-const programOnPath = Effect.fn('approved-command program on path')(function* (pathEnv: string | undefined, name: string) {
+/** Where Nix's installer puts its programs. A server started outside a login shell often lacks it on its `PATH`. */
+const nixFolder = '/nix/var/nix/profiles/default/bin'
+
+/**
+ * A program by absolute path, or null: the first folder of this server's `PATH` that holds it, then the first of
+ * `standardFolders`, the places its own installer uses.
+ */
+export const findProgram = Effect.fn('approved-command find program')(function* (
+  pathEnv: string | undefined,
+  name: string,
+  standardFolders: ReadonlyArray<string> = [],
+) {
   const fs = yield* FileSystem.FileSystem
-  for (const entry of (pathEnv ?? '').split(':').filter(each => each.startsWith('/'))) {
+  for (const entry of [...(pathEnv ?? '').split(':').filter(each => each.startsWith('/')), ...standardFolders]) {
     if (yield* fs.exists(`${entry}/${name}`)) return `${entry}/${name}`
   }
 
@@ -82,8 +92,8 @@ export const installationPrograms = Effect.gen(function* () {
     data: `${config.dataDir}/approved-command`,
     support: `${config.home}/Library/Application Support/NOTREcode approved command`,
     sources: sourcesFolderOf({ modulePath: yield* path.fromFileUrl(new URL(import.meta.url)), execPath: host.execPath, path }),
-    go: yield* programOnPath(env['PATH'], 'go'),
-    nix: yield* programOnPath(env['PATH'], 'nix'),
+    go: yield* findProgram(env['PATH'], 'go'),
+    nix: yield* findProgram(env['PATH'], 'nix', [nixFolder]),
     connectSeconds: 10,
     exchangeMs: 300_000,
   } satisfies ApprovedCommandPrograms

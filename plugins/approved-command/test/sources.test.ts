@@ -1,9 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, FileSystem, Path } from 'effect'
 import { ApprovedCommandFailure } from '../src/contracts.ts'
+import { findProgram, installationPrograms } from '../src/plugin.ts'
 import { prepareMachine as prepareTheMachine } from '../src/prepare.ts'
 import { sourcesFolderOf } from '../src/programs.ts'
-import { live, programsOf, scratch } from './harness.ts'
+import { live, programsOf, scratch, script } from './harness.ts'
 
 /**
  * Where the built app finds `mac/`, `native/` and `install/`: the plugin's own folder in a checkout, the folder beside the
@@ -92,6 +95,60 @@ describe('the sources folder of the code that runs', () => {
           assert.include(failed.hint, 'approved-command')
           assert.include(failed.hint, 'source checkout')
           assert.isFalse(yield* fs.exists(programs.data))
+        }),
+      ),
+    20_000,
+  )
+})
+
+/** A server started outside a login shell often has a `PATH` without Nix, while Nix is where its installer put it. */
+describe('a program this plugin looks for', () => {
+  it.live(
+    'is the one on PATH first, then the one in its standard folder, then none',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.makeDirectory(dir.path('on-path'))
+          yield* fs.makeDirectory(dir.path('standard'))
+          const onPath = yield* script(dir, 'on-path/nix', 'exit 0')
+          const standard = yield* script(dir, 'standard/nix', 'exit 0')
+          const folders = [dir.path('standard')]
+
+          assert.strictEqual(yield* findProgram(`relative:${dir.path('on-path')}`, 'nix', folders), onPath)
+          assert.strictEqual(yield* findProgram(dir.path('empty'), 'nix', folders), standard)
+          assert.strictEqual(yield* findProgram(undefined, 'nix', folders), standard)
+          assert.isNull(yield* findProgram(dir.path('empty'), 'nix'))
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'is Nix where its installer puts it, for a server whose PATH lacks it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const host = yield* Host
+          const standard = '/nix/var/nix/profiles/default/bin/nix'
+
+          const programs = yield* installationPrograms.pipe(
+            Effect.provideService(Host, { ...host, env: Effect.succeed({ PATH: dir.path('empty') }) }),
+            Effect.provideService(RuntimeConfig, {
+              home: dir.root,
+              project: null,
+              participant: { id: 'owner', kind: 'human' },
+              dataDir: dir.path('data'),
+              sqlite: dir.path('data/none.sqlite'),
+              approvals: { mode: 'ask' },
+            }),
+          )
+
+          assert.isNull(programs.go)
+          assert.strictEqual(programs.nix, (yield* fs.exists(standard)) ? standard : null)
         }),
       ),
     20_000,
