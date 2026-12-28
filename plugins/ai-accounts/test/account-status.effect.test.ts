@@ -3,7 +3,7 @@ import { Query, Renderer, Subscription } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
-import { Menu, MenuEvents } from '@effect/ui-kit'
+import { Menu, MenuEvents, Popover, PopoverEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -1017,6 +1017,38 @@ describe('the status bar account chips', () => {
         .subscription('tick', AccountStatusMessage.SettledCardMenu({ open: false }))
         .resolve(SaveUsageHidden, AccountStatusMessage.SavedPrefs())
         .subscription(chipsRead(1), loaded([chip(), claude, mine], [], 'all', null, ['codex-default']))
+    }),
+  )
+
+  // Escape closes an open card menu first; the cards close on the next Escape, or on an outside press with the menu open.
+  // The cards' Popover emits its own RequestedClose, as a person's Escape does; the view maps it.
+  it.effect('scene: Escape closes the open card menu first, then the cards', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toExist()
+        .childEmit(Popover, 'account-cards', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+        .childEmit(Menu, 'account-card-menu', MenuEvents.Settled({ open: false }))
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toExist()
+        .childEmit(Popover, 'account-cards', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an outside press with the card menu open closes the cards and the menu', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.fire(Locator.attr('data-account-card', 'codex-default'), 'contextmenu')
+        .expect(Locator.attr('data-account-card-menu-for', 'codex-default'))
+        .toExist()
+        .childEmit(Popover, 'account-cards', PopoverEvents.RequestedClose({ reason: 'outside-press' }))
+        .expect(Locator.attr('data-part', 'account-cards'))
+        .toBeAbsent()
     }),
   )
 

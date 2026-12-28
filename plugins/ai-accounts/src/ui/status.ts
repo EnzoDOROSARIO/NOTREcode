@@ -2153,7 +2153,8 @@ export const AccountStatusNoDeps = StatusDef.make({
       },
       onEmit: {
         RequestedOpen: () => undefined,
-        RequestedClose: () => Message.ClosedCards(),
+        // Escape closes an open card menu first (the popover takes the key while the focus is not yet in the menu); the cards close on the next Escape or an outside press.
+        RequestedClose: ({ reason }) => (reason === 'escape-key' && model.cardMenu?.open === true ? Message.ClosedCardMenu() : Message.ClosedCards()),
         Settled: () => undefined,
       },
       view: popover => {
