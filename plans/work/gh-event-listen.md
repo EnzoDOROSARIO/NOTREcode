@@ -9,11 +9,31 @@ audience: internal
 # `gh event listen` for pull request waits
 
 Owner's ask zqxcdfty ("should we use this ?", 2026-12-28). Listening is built and off by default
-(`pullRequestEvents`, [plans/05](../05-execution-durability.md)); what is unproven is row TR3 of
-[plans/17](../17-verification-debt.md).
+(`pullRequestEvents`, [plans/05](../05-execution-durability.md)); what a real try proved, and what it did not, is below and
+in row TR3 of [plans/17](../17-verification-debt.md).
 
-- [ ] One real try on a new private scratch repository, with a separate copy of gh 2.108.0 (ask zqxcdfty, owner: "yes ok"). It waits for the orchestrator to have read the script. Afterwards: write the result into TR3, and ask the owner separately about deleting the archived repository ^jfgtc6st
-- [ ] gh 2.102.0 to 2.108.0 on the M4, the M1 and cachyos (ask zqxcdfty). It waits for a good try, then for the owner's yes to the sudo steps below by name; nothing else needs it. Untested: whether a password typed at the App Store step gets through; the prepared fix removes that step on the M4 and the M1, and only the way back still runs it. Details below ^vyg6wtk1
+- [x] One real try on a new private scratch repository, with a separate copy of gh 2.108.0 (ask zqxcdfty, owner: "yes ok"). Proof: run on 28 December, 77 s, every step passed; numbers under "The real try" ^jfgtc6st
+- [ ] Delete the archived private repository `notrecode-gh-listen-scratch` (ask zqxcdfty). It waits for the owner's own yes to the deletion; nothing else is left on GitHub ^dkp4vw7r
+- [ ] gh 2.102.0 to 2.108.0 on the M4, the M1 and cachyos (ask zqxcdfty). The try was good; it waits for the build and comparison on cachyos, then for the owner's yes to the sudo steps below by name; nothing else needs it. Untested: whether a password typed at the App Store step gets through; the prepared fix removes that step on the M4 and the M1, and only the way back still runs it. Details below ^vyg6wtk1
+
+## The real try
+
+One run on the M4 on 28 December through the real `github.pr` source with `pullRequestEvents: auto`, gh 2.108.0, on a
+private repository with invented content. One sample per event; times count from the start of the gh call that made the
+change, so they include that call (about 1.2 s).
+
+| Change | gh's event line | The source's event |
+| --- | --- | --- |
+| second commit | 3.7 s | 5.4 s |
+| conversation comment | 3.4 s | 5.1 s |
+| pull request closed | 2.0 s | 3.8 s |
+
+- GitHub accepted all six event types at the first call, `com.github.pull_request.comment.created.v1` included.
+- The connection was cut for 20 s and a commit made meanwhile. gh kept the same process and retried by itself; it was
+  attached again 20.4 s after the connection came back. No event line came for that commit. The look that follows gh's
+  new "Listening for events." found it 2.0 s later, 41.9 s after the commit.
+- The listener ended after the close. Its subscription was still listed and was deleted by the try; none is left.
+- Not tried: reviews, checks, merge conflicts, a comment by someone else, a longer cut, the 24 h expiry.
 
 ## The gh update
 
@@ -40,7 +60,8 @@ they call:
 `sudo -n` never asks for a password. `mas install` ran because `mas list` finds no app while Spotlight indexing is off,
 as on both Macs. `mas` 7.0.0 starts a plain `sudo` for it, which may ask; nixfiles stops the step after 120 s.
 
-cachyos is built and compared only after a good try, in a quiet moment from the landing lead: its test queue is long.
+cachyos is built and compared in a quiet moment from the landing lead: its test queue is long. After the try both Macs still
+ran the generations compared above (287 and 251), so those two comparisons stand.
 
 Before the owner gets a command: build again and compare again with each machine's live generation, because it or
 `~/.claude/settings.json` may have changed. That file is a separate one on the M4 (`fastMode: false`), and a switch
