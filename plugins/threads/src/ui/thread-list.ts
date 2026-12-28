@@ -1549,6 +1549,43 @@ const settledFacts = (model: SettleInput): Readonly<Record<string, Facts>> => {
   return aged.length === 0 ? model.facts : { ...model.facts, ...Object.fromEntries(aged.map(facts => [facts.thread, { ...facts, settled: true }])) }
 }
 
+type RunsInput = Parameters<typeof knownThreads>[0] & {
+  readonly facts: Readonly<Record<string, Facts>>
+  readonly counts: Counts | null
+  readonly activity: ReadonlyArray<ThreadActivity>
+  readonly countsReading: boolean
+  readonly project: string
+  readonly by: string
+}
+
+/**
+ * The threads whose facts say a turn works while the server's counts no longer name them: the turn ended while the page
+ * was offline, so no step of it ever said so. The status bar says what the counts say, so the list does too. A live step
+ * is newer than the counts, and counts that leave threads out (another scope, archived ones, a full list) say nothing.
+ */
+const endedUnheard = (model: RunsInput): ReadonlyArray<Facts> => {
+  const { counts } = model
+  if (counts === null || model.countsReading || model.by !== '' || counts.runningThreads.length >= maxActiveSubagents) return []
+  const working = Object.values(model.facts).filter(facts => facts.state === 'working' && ThreadRow.hostOf(facts.thread) === '')
+  if (working.length === 0) return []
+  const named = new Set([...counts.runningThreads.map(entry => entry.thread), ...model.activity.map(entry => entry.threadId)])
+  const unnamed = working.filter(facts => !named.has(facts.thread))
+  if (unnamed.length === 0) return []
+  const known = new Map(knownThreads(model).map(thread => [thread.id, thread]))
+  const project = soleProject(model.project)
+  return unnamed.filter(({ thread }) => {
+    const row = known.get(thread)
+    if (row === undefined) return project === ''
+    return row.archivedAt === null && (project === '' || serverProject(project) === (row.project ?? ''))
+  })
+}
+
+/** The rows' facts with the turns the counts say are over: idle until the row's own facts are read again. */
+const countedFacts = (model: RunsInput): Readonly<Record<string, Facts>> => {
+  const ended = endedUnheard(model)
+  return ended.length === 0 ? model.facts : { ...model.facts, ...Object.fromEntries(ended.map(facts => [facts.thread, { ...facts, state: 'idle' as const }])) }
+}
+
 const stateOfModel = (
   model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
   threadId: string,
@@ -5278,7 +5315,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
       },
       ReadingCounts: $ => $.evolve({ countsReading: true }),
-      LoadedCounts: ($, { counts }) => $.evolve({ counts, countsReading: false, painted: paintedAfter({ ...$.model, counts, countsReading: false }) }),
+      LoadedCounts: ($, { counts }) => {
+        const read = { counts, countsReading: false }
+        // How an unheard turn ended (failed, waiting) is only in the row's facts: they are read again, for those rows alone.
+        const ended = endedUnheard({ ...$.model, ...read })
+        const factsAt = ended.length === 0 ? $.model.factsAt : { ...$.model.factsAt, ...Object.fromEntries(ended.map(facts => [facts.thread, factsStale])) }
+        return $.evolve({ ...read, factsAt, painted: paintedAfter({ ...$.model, ...read }) })
+      },
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
@@ -5753,7 +5796,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       },
     },
     view: (h, read) => {
-      const model = { ...withGuesses(read), facts: settledFacts(read) }
+      const model = { ...withGuesses(read), facts: settledFacts({ ...read, facts: countedFacts(read) }) }
       const quietHead = model.quietHead && !model.compact && phoneScreen()
       const largeIcon = model.largeIcon && !model.dense
       // The pinned tab waits for its `project` island param before it reads any list: never an empty "All threads" first.

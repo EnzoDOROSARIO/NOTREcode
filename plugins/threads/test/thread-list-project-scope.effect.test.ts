@@ -231,7 +231,7 @@ describe('the thread list and the page’s project scope', () => {
             waitingAfter: 2 * 60_000,
             sections: { 'needs-you': 0, pinned: 0, active: 4, waiting: 0, failed: 0, idle: 5, done: 0 },
             activeSubagents: [{ thread: 'lead', ancestors: ['coord'] }],
-            runningThreads: [],
+            runningThreads: [{ thread: 'lead', ancestors: ['coord'] }],
             subagents: [],
           },
         }),
