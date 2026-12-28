@@ -1968,8 +1968,9 @@ const styles = {
   }),
   triggerLead: css.class({ margin: 0, color: 'fg-subtle' }),
   triggerText: css.class({ margin: 0, marginTop: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
-  foldRefused: css.class({ '&::before': { content: '"· "', color: 'fg-subtle' } }),
-  foldFailed: css.class({ color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
+  // A fold's counts never wrap and never shrink: the words beside them give way, with the row's own ellipsis.
+  foldRefused: css.class({ flex: 'none', whiteSpace: 'nowrap', '&::before': { content: '"· "', color: 'fg-subtle' } }),
+  foldFailed: css.class({ flex: 'none', whiteSpace: 'nowrap', color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   /** DSH's group head: quiet, its words underlined (r11-img3), the same height as a tool row. */
   callsHead: css.class({
     display: 'flex',
@@ -2019,7 +2020,7 @@ const styles = {
   }),
   /** The running call the head names, in mono like a call line; the head stays one line, so a long command is cut. */
   callsRunning: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
-  callsDone: css.class({ flex: 'none', '&::before': { content: '"· "', color: 'fg-subtle' } }),
+  callsDone: css.class({ flex: 'none', whiteSpace: 'nowrap', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   /** Open, the calls sit under the label, past the icon: DSH's indented list, no rule of its own. */
   callsBody: css.class({
     display: 'flex',
