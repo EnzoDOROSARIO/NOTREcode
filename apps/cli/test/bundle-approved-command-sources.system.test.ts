@@ -28,9 +28,7 @@ const filesUnder = (folder: string, relative = ''): Effect.Effect<ReadonlyArray<
     const names = yield* fs.readDirectory(path.join(folder, relative))
     const nested = yield* Effect.forEach(names, name => {
       const rel = relative === '' ? name : `${relative}/${name}`
-      return fs.stat(path.join(folder, rel)).pipe(
-        Effect.flatMap(info => (info.type === 'Directory' ? filesUnder(folder, rel) : Effect.succeed([rel]))),
-      )
+      return fs.stat(path.join(folder, rel)).pipe(Effect.flatMap(info => (info.type === 'Directory' ? filesUnder(folder, rel) : Effect.succeed([rel]))))
     })
 
     return nested.flat()

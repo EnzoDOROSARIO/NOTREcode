@@ -84,9 +84,7 @@ describe('the sources folder of the code that runs', () => {
           const absent = dir.path('nowhere/approved-command')
           const programs = programsOf(dir, { platform: 'darwin', sources: absent, data: dir.path('data') })
 
-          const failed = yield* Effect.scoped(
-            prepareTheMachine({ programs, machine: 'box', target: 'me@box', services: ['nginx.service'] }),
-          ).pipe(Effect.flip)
+          const failed = yield* Effect.scoped(prepareTheMachine({ programs, machine: 'box', target: 'me@box', services: ['nginx.service'] })).pipe(Effect.flip)
 
           assert.instanceOf(failed, ApprovedCommandFailure)
           assert.include(failed.message, absent)

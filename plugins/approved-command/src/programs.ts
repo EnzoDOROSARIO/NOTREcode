@@ -45,8 +45,7 @@ export const sourcesFolderOf = (input: { readonly modulePath: string; readonly e
   const { modulePath, execPath, path } = input
   if (modulePath.includes('/$bunfs/')) return path.join(path.dirname(execPath), shippedSourcesFolder)
   const directory = path.dirname(modulePath)
-  if (modulePath.endsWith('.mjs'))
-    return path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, shippedSourcesFolder)
+  if (modulePath.endsWith('.mjs')) return path.join(path.basename(directory) === 'chunks' ? path.dirname(directory) : directory, shippedSourcesFolder)
 
   return path.resolve(directory, '..')
 }
