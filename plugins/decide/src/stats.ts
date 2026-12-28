@@ -67,7 +67,7 @@ export const statsEntries = (since: number) => {
     }),
     contribute(decideStats).admit({
       name: 'owner',
-      guard: () => Effect.map(callerRootedAtOwner, owner => owner ? Verdict.allow : Verdict.deny('Ask the installation owner for decision statistics.')),
+      guard: () => Effect.map(callerRootedAtOwner, owner => (owner ? Verdict.allow : Verdict.deny('Ask the installation owner for decision statistics.'))),
     }),
     contribute(decideStats).impl({
       name: 'recent',

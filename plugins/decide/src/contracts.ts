@@ -90,22 +90,22 @@ export const decideStats = defineOperation({
   input: Schema.Struct({
     from: Schema.Int.annotate({ description: 'Include requests starting at this Unix timestamp in milliseconds.' }),
     until: Schema.Int.annotate({ description: 'Exclude requests at or after this Unix timestamp in milliseconds.' }),
-  }).check(
-    Schema.makeFilter(range => range.from < range.until || 'Choose a start before the end of the range.'),
-  ),
+  }).check(Schema.makeFilter(range => range.from < range.until || 'Choose a start before the end of the range.')),
   output: Schema.Struct({
     since: Schema.Int,
     truncated: Schema.Boolean,
-    rows: Schema.Array(Schema.Struct({
-      caller: Schema.String,
-      asked: Schema.Int,
-      answered: Schema.Int,
-      by: Schema.Array(Schema.Struct({ decidedBy: Schema.String, count: Schema.Int })),
-      elapsedMs: Schema.Number,
-      costMicros: Schema.Number,
-      reviewed: Schema.Int,
-      overruled: Schema.NullOr(Schema.Int),
-    })),
+    rows: Schema.Array(
+      Schema.Struct({
+        caller: Schema.String,
+        asked: Schema.Int,
+        answered: Schema.Int,
+        by: Schema.Array(Schema.Struct({ decidedBy: Schema.String, count: Schema.Int })),
+        elapsedMs: Schema.Number,
+        costMicros: Schema.Number,
+        reviewed: Schema.Int,
+        overruled: Schema.NullOr(Schema.Int),
+      }),
+    ),
   }),
 })
 

@@ -85,15 +85,17 @@ describe('decide.callers and config gates', () => {
       const report = yield* read(from)
       const stats = yield* Schema.decodeUnknownEffect(
         Schema.Struct({
-          rows: Schema.Array(Schema.Struct({
-            caller: Schema.String,
-            asked: Schema.Int,
-            answered: Schema.Int,
-            by: Schema.Array(Schema.Struct({ decidedBy: Schema.String, count: Schema.Int })),
-            elapsedMs: Schema.Number,
-            costMicros: Schema.Number,
-            overruled: Schema.NullOr(Schema.Number),
-          })),
+          rows: Schema.Array(
+            Schema.Struct({
+              caller: Schema.String,
+              asked: Schema.Int,
+              answered: Schema.Int,
+              by: Schema.Array(Schema.Struct({ decidedBy: Schema.String, count: Schema.Int })),
+              elapsedMs: Schema.Number,
+              costMicros: Schema.Number,
+              overruled: Schema.NullOr(Schema.Number),
+            }),
+          ),
         }),
       )(report)
       const row = stats.rows.find(item => item.caller === 'decide/gate:notes.post')

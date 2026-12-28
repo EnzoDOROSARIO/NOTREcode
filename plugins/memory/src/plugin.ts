@@ -8,7 +8,13 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { CurrentDecisionReview, DecisionAdvice, type DecisionQuestion, DecisionCallers, type DecisionReview } from '@notrecode/runtime-contracts/decision-advice'
+import {
+  CurrentDecisionReview,
+  DecisionAdvice,
+  type DecisionQuestion,
+  DecisionCallers,
+  type DecisionReview,
+} from '@notrecode/runtime-contracts/decision-advice'
 import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Context, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -167,7 +173,12 @@ const modelPassState = (input: {
  * timeout and an exhausted budget all abstain: the hit keeps the place retrieval gave it.
  */
 const judgeRelevant = (kernel: KernelShape, query: string, note: Note) =>
-  askJudge(kernel, { caller: 'memory/rerank', question: MemoryScoring.rerankQuestion(query), criteria: MemoryScoring.rerankCriteria, evidence: MemoryScoring.rerankEvidence(note) })
+  askJudge(kernel, {
+    caller: 'memory/rerank',
+    question: MemoryScoring.rerankQuestion(query),
+    criteria: MemoryScoring.rerankCriteria,
+    evidence: MemoryScoring.rerankEvidence(note),
+  })
 
 /**
  * Notes, ranked search and prompt-ready digests over SQLite. Setup needs the `SqlClient` the entry point provides and
@@ -277,7 +288,13 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const candidates = found.filter(hit => hit.note.id !== note.id).slice(0, supersedeCandidates)
           const verdicts = yield* Effect.forEach(
             candidates,
-            hit => askJudge(kernel, { caller: 'memory/supersede', question: supersedeQuestion(note), criteria: supersedeCriteria, evidence: supersedeEvidence(note, hit.note) }),
+            hit =>
+              askJudge(kernel, {
+                caller: 'memory/supersede',
+                question: supersedeQuestion(note),
+                criteria: supersedeCriteria,
+                evidence: supersedeEvidence(note, hit.note),
+              }),
             { concurrency: 1 },
           )
 

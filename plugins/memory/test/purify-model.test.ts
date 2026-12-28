@@ -124,7 +124,10 @@ describe('memory.purify model pass', () => {
       const judged = proposal.items.filter(item => item.reason.startsWith('Model judge: '))
       const [first, second, third] = judged
       if (!first || !second || !third) return assert.fail('expected three judge suggestions')
-      const stats = kernel.invoke(decideStats, { from: 0, until: Number.MAX_SAFE_INTEGER }).pipe(withInvocation(as), Effect.map(report => report.rows[0]))
+      const stats = kernel.invoke(decideStats, { from: 0, until: Number.MAX_SAFE_INTEGER }).pipe(
+        withInvocation(as),
+        Effect.map(report => report.rows[0]),
+      )
       const pick = (id: string) => ({ proposal: proposal.id, items: [id] })
       yield* kernel.invoke(memoryApply, { proposal: proposal.id }).pipe(withInvocation(as))
       assert.isNull((yield* stats)?.overruled)

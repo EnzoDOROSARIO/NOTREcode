@@ -206,7 +206,12 @@ const riskCriteria =
 const riskAdvice = (described: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const answer = yield* DecisionAdvice.ask(kernel, { caller: 'approvals/risk', question: riskQuestion, criteria: riskCriteria, evidence: riskEvidence(described) }).pipe(
+    const answer = yield* DecisionAdvice.ask(kernel, {
+      caller: 'approvals/risk',
+      question: riskQuestion,
+      criteria: riskCriteria,
+      evidence: riskEvidence(described),
+    }).pipe(
       // A judge that never answers must not hold an approval shut: the timer releases the park with no advice.
       Effect.timeoutOption('20 seconds'),
       Effect.catchCause(cause => Effect.logDebug('the approval risk advice abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
