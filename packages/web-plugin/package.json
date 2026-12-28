@@ -36,6 +36,8 @@
     "./card-tabs": "./src/card-tabs.ts",
     "./fold-line": "./src/fold-line.ts",
     "./test-run": "./src/test-run.ts",
+    "./file-change-row": "./src/file-change-row.ts",
+    "./file-icons": "./src/file-icons.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./hovered-row": "./src/hovered-row.ts",
     "./row-fold": "./src/row-fold.ts",

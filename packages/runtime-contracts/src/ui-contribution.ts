@@ -545,6 +545,9 @@ const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'rev
  * `address` names the page this server also shows the file on (`{ file: '{path}', thread: '{threadId}' }`: the parameters
  * of `/?…`, a plugin's `PageRoute`), so the path is a real link: a middle click opens it in a tab and the browser copies
  * it. With `newTab`, a plain press opens that page in a new tab too, with Copy link beside it, instead of the command.
+ *
+ * An opener with `change` shows what the thread changed in the file (its diff), and is asked only by a surface that
+ * lists changes; every other link ignores it.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
   plugin: Schema.NonEmptyString,
@@ -558,6 +561,7 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   unversioned: Schema.optionalKey(Schema.Boolean),
   address: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   newTab: Schema.optionalKey(Schema.Boolean),
+  change: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(opener => {
     if (opener.newTab === true && opener.address === undefined) return 'a path opener with `newTab` names the page it opens in `address`'
