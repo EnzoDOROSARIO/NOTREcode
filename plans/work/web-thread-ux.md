@@ -996,6 +996,14 @@ reads every frame of the opening and holds that.
 - [ ] In the turn after a Stop the page may show no Stop button: real Claude Code 2.1.354 did not show it within 45 s (2026-12-28, desktop; mail b8b9da46). Cause not found. `stop-after-stop` fixed one fault that hides it (another run's end idled the page), but here the log speaks against it: the stopped turn ended before the next began. The page dump came after the turn. At the next allowed check with real Claude: take a picture, the run id and the busy state as soon as the button is missing. ^stpaft2n
 - [x] "1 failed" in a turn's running tool line breaks letter by letter at 390 px and into two lines at 1280 px (asked for in mail b8b9da46). Done on bookmark `counts-one-line`: the counts never shrink or wrap, the command text takes the ellipsis. Page test red `dcb3414fc065dfec` (2 lines for `1 failed` at 1280 px), green `81a7d58ab832cb56`, typecheck `d3ce41c3ad85821e`; pictures at 390 and 1280 in .tmp/counts-one-line/2026-12-28/before/ and after/. ^cnt9wrap
 
+## Left by the quarantine of two browser tests (2026-12-28, Q34 and Q35)
+
+Both files left the gate on 2026-12-28. The repairs start after the thread notice and cache repairs; the latest date is
+2027-01-11, when the quarantine ends.
+
+- [ ] **NOT STARTED** On a phone that loads a thread while a turn runs, the Status button may be drawn for a moment and then fold, so a press on it is lost (Q34). `plugins/agent-loop/test/working-row.system.test.ts` saw "drawn folded" instead of "folded" once on main (`fa49a43ee2108306`), then five greens on cachyos. Not proven to be a fault of the page: record the frames of the load on a slow host first, then draw the button folded from its first frame. The entry goes after the repair. ^wrkstat7
+- [ ] **NOT STARTED** The first send of a new thread hung its test for 180 s once on main (Q35, `fa49a43ee2108306`), then two greens on cachyos. Cause not found: `apps/web/test/first-send-route.system.test.ts` waits without a limit of its own for the socket frame with the agent list after a reload. First give that wait a limit that prints the frames it saw; then repair what it shows. ^frstsnd8
+
 ## Draft files through a reload (outside read, 2026-12-27)
 
 - [ ] p2aaw8e7 — A reload drops every draft file when the combined data URLs exceed 10 Mi characters or storage refuses them (`plugins/threads/src/ui/draft-store.ts`). Keep pending files on this device as proposed below; review the warning first, then test a mixed draft over quota. ^drft7q2x
