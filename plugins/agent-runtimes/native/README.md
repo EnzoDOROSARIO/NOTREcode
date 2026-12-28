@@ -66,7 +66,8 @@ it. It fails when they change, until `helper.blood` follows and names the new fi
 ## Differences
 
 - It does not start OpenCode's own server beside its CLI (`steerServer`) nor stop a command Antigravity waits for
-  (`leftover`), nor record that a session only reads (`session.onlyReads`), so those turns never run under it.
+  (`leftover`), nor record that a session only reads (`session.onlyReads`) or the preset signature it is held to
+  (`session.presetSignature`), so those turns never run under it.
 - A CLI ended by a signal is reported by that signal's name; one that cannot start gets its own wording, and so does a refused write to the log. Nobody parses any of them.
 - Told to stop, it exits 0 instead of 130.
 - A log that something else cuts short while it runs is not written again, and the thread is not told. A removed one is put

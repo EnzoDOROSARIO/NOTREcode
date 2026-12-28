@@ -201,8 +201,10 @@ const start = Effect.fn('keeper start')(function* (
     })
   const { program, ...rest } = spec
   // The native keeper neither starts a CLI's own server beside it, nor watches for a command left running, nor records
-  // that a session only reads: without that record the thread's next turn would stop the session as one that can write.
-  const builtInOnly = spec.steerServer !== undefined || spec.leftover !== undefined || spec.session?.onlyReads === true
+  // that a session only reads or the preset tool list it is held to: without that record the thread's next turn would
+  // stop the session as one that can write or runs another list.
+  const builtInOnly =
+    spec.steerServer !== undefined || spec.leftover !== undefined || spec.session?.onlyReads === true || spec.session?.presetSignature !== undefined
   if (program !== undefined && !builtInOnly) {
     // The arguments are only read by a person: they name the process as the built-in keeper's title does.
     const native = yield* startOne(spawner, {
