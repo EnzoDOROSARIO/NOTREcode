@@ -430,31 +430,36 @@ describe('rail round 31', () => {
            * that never comes names the tiles drawn and the read behind.
            */
           const tilesAre = (count: number, more = '') =>
-            Effect.gen(function* () {
-              const matched = yield* Effect.promise(() =>
-                light
-                  .waitForFunction(
-                    want => {
-                      const drawn = [...document.querySelectorAll('[data-rail-thread]')]
-                      const counted = [...document.querySelectorAll('[data-rail-thread], [data-rail-threads-more]')].length
-                      const last = document.querySelector('[data-rail-threads-more]')?.textContent ?? ''
-                      return counted === want.count && last === want.more && drawn.some(tile => tile.querySelector('[data-state="waiting"]') !== null)
-                    },
-                    { count, more },
-                    { timeout: 120_000 },
+            Effect.forEach(
+              schemePages,
+              ({ shot, scheme }) =>
+                Effect.gen(function* () {
+                  const matched = yield* Effect.promise(() =>
+                    shot
+                      .waitForFunction(
+                        want => {
+                          const drawn = [...document.querySelectorAll('[data-rail-thread]')]
+                          const counted = [...document.querySelectorAll('[data-rail-thread], [data-rail-threads-more]')].length
+                          const last = document.querySelector('[data-rail-threads-more]')?.textContent ?? ''
+                          return counted === want.count && last === want.more && drawn.some(tile => tile.querySelector('[data-state="waiting"]') !== null)
+                        },
+                        { count, more },
+                        { timeout: 120_000 },
+                      )
+                      .then(
+                        () => true,
+                        () => false,
+                      ),
                   )
-                  .then(
-                    () => true,
-                    () => false,
-                  ),
-              )
-              if (matched) return
-              const labels = yield* Effect.promise(() =>
-                light.locator('[data-rail-thread], [data-rail-threads-more]').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label') ?? '')),
-              )
-              const answer = yield* call('threads.atWork', { includeFailed: true })
-              assert.fail(`${count} tiles expected, ${labels.length} drawn: ${labels.join(' | ')} · the read: ${JSON.stringify(answer)}`)
-            })
+                  if (matched) return
+                  const labels = yield* Effect.promise(() =>
+                    shot.locator('[data-rail-thread], [data-rail-threads-more]').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label') ?? '')),
+                  )
+                  const answer = yield* call('threads.atWork', { includeFailed: true })
+                  assert.fail(`${scheme}: ${count} tiles expected, ${labels.length} drawn: ${labels.join(' | ')} · the read: ${JSON.stringify(answer)}`)
+                }),
+              { discard: true },
+            )
           // (d) Nothing runs and nothing waits: the section is no box at all, and the rail is the one without one.
           for (const { shot } of schemePages) yield* foldAway(shot)
           // Whether this checkout draws the section at all: the before pictures come from one that does not.
