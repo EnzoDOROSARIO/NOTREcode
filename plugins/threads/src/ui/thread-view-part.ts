@@ -4312,6 +4312,8 @@ const holdPage = (
   next: number | null,
 ): ThreadViewModel => ({
   ...answeredPage(model, edge),
+  // A page asked at rest sets no due edge; its answer held by a scroll still has to land when the scroll rests.
+  due: { ...model.due, [edge]: true },
   kept: { ...model.kept, [edge]: { at: cursor, messages: [...messages], beyond: next } },
 })
 

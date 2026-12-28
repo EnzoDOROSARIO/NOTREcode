@@ -644,6 +644,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             let through = node.dataset.later
             let space = 0
             let anchors: ReadonlyArray<Anchor> = []
+            /** Each drawn row's distance from the column's end, as `settle` last measured it: `follow` holds a row by it. */
+            let remembered = new Map<Element, number>()
             /** The scroll offset the anchors were measured at. */
             let offset = box.scrollTop
             let asked = ''
@@ -687,6 +689,13 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
                   return [{ row, above: end - top, under: end - bottom }]
                 })
                 .toSorted((one, other) => Number(one.above > starting) - Number(other.above > starting))
+              if (!browserAnchors) {
+                remembered = new Map<Element, number>()
+                for (const row of column.querySelectorAll('[data-message-id]')) {
+                  const stable = stableRow(row)
+                  if (stable !== undefined) remembered.set(stable, end - stable.getBoundingClientRect().top)
+                }
+              }
             }
             const measuredBeforeChange = () => {
               if (!scrollMotion.isMoving()) settle()
@@ -722,10 +731,36 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
              */
             const follow = () => {
               if (scrollMotion.isMoving()) return
+              if (browserAnchors || box.scrollTop > -1) {
+                read()
+                return
+              }
+              if (box.scrollTop === offset) {
+                const anchor = anchors.find(({ row }) => column.contains(row))
+                if (anchor === undefined) read()
+                else keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
+                return
+              }
+              /**
+               * The reader stands elsewhere than where `anchors` were taken, so those are rows they have passed, and a
+               * height that came under them is not in the measure: keeping them would move the text by it. A row's distance
+               * from the column's end survives the scroll, and `settle` remembers it for every drawn row, so the first drawn
+               * row at or below the pane's top — the row the reader reads, since a row held by its top moves all that stands
+               * under it — keeps the place it had. Only when no drawn row starts in the pane does the one crossing that edge
+               * serve. `offset` takes the reader's place alone: `read` would drop what `grown` adds for a changed pane.
+               */
+              const shown = box.getBoundingClientRect()
+              const end = column.getBoundingClientRect().bottom
+              const drawn = [...remembered]
+                .filter(([row]) => column.contains(row))
+                .map(([row, distance]) => {
+                  const { top, bottom } = row.getBoundingClientRect()
+                  return { distance, top, bottom }
+                })
+              const held = drawn.find(({ top }) => top >= shown.top && top < shown.bottom) ?? drawn.find(({ bottom }) => bottom > shown.top)
               offset = box.scrollTop
-              const anchor = browserAnchors || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
-              if (anchor === undefined) read()
-              else keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
+              if (held !== undefined) keep(held.distance - (end - held.top))
+              settle()
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(laterRoom(box, node.dataset.below), gap() + 1))
             /** The block takes `wanted`, or no more than its limit (`cut`); the scroll offset takes what the block does not. */
@@ -870,8 +905,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               measureGap()
               // A fractional offset past the end is put back only now: during iOS rubber-banding a write stops the bounce.
               if (box.scrollTop > 0) box.scrollTop = 0
-              settle()
               follow()
+              settle()
               cut()
               settle()
             }
