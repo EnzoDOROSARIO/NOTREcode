@@ -738,6 +738,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   readonly onlyReads?: { readonly threadId: string; readonly held: HeldBy } | undefined
   /** The preset's tool list this turn is held to (`ExternalProtocolArgs.toolList`), or nothing when it names none. */
   readonly toolList?: ExternalToolList | undefined
+  /** The words the Claude Code compaction summary is held to this turn (`ExternalProtocolArgs.summaryWords`); absent holds nothing. */
+  readonly summaryWords?: number | undefined
   /** What a live warm session is matched on (`warmSessionSignature`): the agent preset its gateway carries and its list. */
   readonly presetSignature?: string | undefined
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -938,6 +940,7 @@ export const runExternalProcess = <E>(
         isolation: request.isolation ?? null,
         onlyReads: hold,
         toolList: request.toolList ?? null,
+        ...(request.summaryWords === undefined ? {} : { summaryWords: request.summaryWords }),
       })
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()

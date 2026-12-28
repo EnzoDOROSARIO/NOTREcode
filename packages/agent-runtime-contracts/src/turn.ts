@@ -142,6 +142,8 @@ export const ExternalTurnInput = Schema.Struct({
   sessionCompactWindow: Schema.optionalKey(Count),
   /** The compaction window drawn for a session this turn opens; a turn that only resumes `sessionId` never uses it. */
   newCompactWindow: Schema.optionalKey(Count),
+  /** The words the Claude Code compaction summary is held to this turn (`agent-runtimes.claudeSummaryWords`, the thread's or the installation's); 0 or absent holds nothing. */
+  summaryWords: Schema.optionalKey(Count),
   /** Local context budget. It never raises a provider limit. */
   contextCap: Schema.optionalKey(Count),
   /**

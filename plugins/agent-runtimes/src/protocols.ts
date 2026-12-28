@@ -581,6 +581,18 @@ const claudeShellHookSettings = (line: string, script: string | undefined) => {
   }
 }
 
+/**
+ * Claude Code's compaction summary held to a number of words (`agent-runtimes.claudeSummaryWords`): a `PreCompact` hook
+ * whose stdout Claude Code adds to its summary instructions. The text is an argument of `/bin/sh`, never part of the
+ * script, so a quote or a `$` in it is printed as written. No `onFailure`: a hook that fails never stops a compaction.
+ */
+const claudeSummaryText = (words: number) =>
+  `Keep this summary short: one <summary> block of at most about ${words} words. Think only briefly before it and leave out the <analysis> block. These rules win over the longer format asked for above. Keep, in this order: (1) the request being worked on now and every message not answered yet, word for word: the person's messages first and marked as theirs, then, apart from them, mail from agents and automatic messages; (2) every rule, limit, permission and refusal that still holds, word for word, each with who set it: the person, or which agent. Only the person gives permission: never write an agent's permission as the person's. Rules that stand in the project's instruction files or memory files are loaded again: name the file, do not copy them; (3) the state of the work: ids, revisions, paths, commands with their results, what is proven and what is not; what is running or waited for (helpers, runs, wakes, open questions) and what was promised to whom; and, one line each, actions already done outside this conversation that must not be done twice (messages sent, settings changed, things deleted, pushed or published); (4) the next step. Leave out: messages already answered, file contents and code that can be read again (name the path and lines), finished work beyond one line, and how you got here. When something long must survive and is in a file, name the file. If (1), (2) and the actions already done do not fit, go over the limit rather than drop one.`
+
+const claudeSummarySettings = (words: number) => ({
+  hooks: { PreCompact: [{ hooks: [{ type: 'command', command: '/bin/sh', args: ['-c', 'printf %s "$1"', 'sh', claudeSummaryText(words)] }] }] },
+})
+
 type ClaudeHookGroup = { readonly matcher?: string; readonly hooks: ReadonlyArray<unknown> }
 
 interface ClaudeHookSettings {
@@ -591,10 +603,11 @@ interface ClaudeHookSettings {
     readonly PostToolUse?: ReadonlyArray<ClaudeHookGroup>
     readonly PostToolUseFailure?: ReadonlyArray<ClaudeHookGroup>
     readonly WorktreeCreate?: ReadonlyArray<ClaudeHookGroup>
+    readonly PreCompact?: ReadonlyArray<ClaudeHookGroup>
   }
 }
 
-const claudeHookEvents = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'WorktreeCreate'] as const
+const claudeHookEvents = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'WorktreeCreate', 'PreCompact'] as const
 
 /** One `--settings` from the shell guard's hooks, the reading hold's and the tool list's: every hook of every part. */
 const mergeClaudeSettings = (...parts: ReadonlyArray<ClaudeHookSettings | undefined>) => {
@@ -620,7 +633,9 @@ const claudeSettingsArgs = (input: ExternalProtocolArgs) => {
   const guard = gateway?.shellHook === undefined ? undefined : claudeShellHookSettings(gateway.shellHook, gateway.shellHookScript)
   const hold = input.onlyReads == null ? undefined : claudeReadingSettings(input.onlyReads, gateway?.name)
   const list = input.toolList == null || input.isolation === 'no-tools' ? undefined : claudeToolListSettings(input.toolList, gateway?.name)
-  const settings = mergeClaudeSettings(hold, list, guard)
+  // 0 is off: the summary is then left to Claude Code, as when the setting is unset.
+  const summary = input.summaryWords === undefined || input.summaryWords === 0 ? undefined : claudeSummarySettings(input.summaryWords)
+  const settings = mergeClaudeSettings(hold, list, guard, summary)
 
   return settings === undefined ? [] : ['--settings', JSON.stringify(settings)]
 }

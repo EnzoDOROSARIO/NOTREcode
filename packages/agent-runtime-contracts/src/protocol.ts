@@ -141,6 +141,12 @@ export interface ExternalProtocolArgs {
   /** The thread only reads: the CLI starts so that nothing it runs can write, whatever its mode. Absent or null holds nothing. */
   readonly onlyReads?: ReadingHold | null
   /**
+   * Claude Code only: the word count its compaction summary is held to for this turn: the thread's
+   * `agent-runtimes.claudeSummaryWords`, else the installation's. 0 or absent holds nothing. A protocol whose CLI has no such
+   * hook ignores it.
+   */
+  readonly summaryWords?: number
+  /**
    * The tool list the thread's agent preset names (`ExternalToolList`): a protocol with `holdsToToolList` starts its CLI
    * held to it. Absent or null when the preset names no list, and on an isolated turn without tools.
    */

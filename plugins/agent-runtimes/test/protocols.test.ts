@@ -1165,6 +1165,52 @@ describe('the shell hook a CLI turn is handed', () => {
   })
 })
 
+describe('the summary a Claude Code compaction is held to', () => {
+  const installation = { home: '/tmp/a home/.notrecode', host: { execPath: '/nix/node', script: '/repo/apps/cli/dist/main.mjs' }, shellHook: true }
+  const gateway = McpGatewayServers.for(installation)
+  const turn = { prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: gateway, onlyReads: { shell: null } } as const
+  const settingsOf = (args: ReadonlyArray<string>) => JSON.parse(args[args.indexOf('--settings') + 1] ?? 'null')
+
+  it('one --settings holds the PreCompact hook beside the shell guard’s and the reading hold’s, and the text names the words', () => {
+    const args = claudeCodeProtocol.args({ ...turn, summaryWords: 800 })
+    assert.strictEqual(args.filter(arg => arg === '--settings').length, 1, 'the CLI reads only the last --settings')
+    const settings = settingsOf(args)
+    const plain = claudeCodeProtocol.args(turn)
+    const withoutSummary = settingsOf(plain)
+    assert.deepStrictEqual(settings.hooks.PreToolUse, withoutSummary.hooks.PreToolUse, 'the shell guard is unchanged')
+    assert.deepStrictEqual(settings.hooks.PostToolUse, withoutSummary.hooks.PostToolUse)
+    assert.deepStrictEqual(settings.hooks.PreCompact.length, 1)
+    assert.isUndefined(settings.hooks.PreCompact[0].matcher, 'no matcher: manual and automatic compactions')
+    const hook = settings.hooks.PreCompact[0].hooks[0]
+    assert.strictEqual(hook.command, '/bin/sh')
+    assert.deepStrictEqual(hook.args.slice(0, 3), ['-c', 'printf %s "$1"', 'sh'])
+    assert.include(hook.args[3], 'about 800 words')
+    assert.include(hook.args[3], 'Only the person gives permission')
+    assert.isUndefined(hook.onFailure, 'a failing hook never stops a compaction')
+  })
+
+  it('unset and 0 leave the arguments as they are today, with and without other hooks', () => {
+    const bare = { prompt: 'hi', sessionId: null, fullAccess: false }
+    for (const input of [bare, turn]) {
+      const today = claudeCodeProtocol.args(input)
+      assert.deepStrictEqual(claudeCodeProtocol.args({ ...input, summaryWords: 0 }), today)
+    }
+  })
+
+  it.effect('the hook prints its text exactly, through a real /bin/sh, whatever the text holds', () =>
+    Effect.gen(function* () {
+      const settings = settingsOf(claudeCodeProtocol.args({ ...turn, summaryWords: 800 }))
+      const hook = settings.hooks.PreCompact[0].hooks[0]
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const run = (text: string) =>
+        spawner.string(ChildProcess.make(hook.command, [hook.args[0], hook.args[1], hook.args[2], text], { env: { PATH: '/usr/bin:/bin' } }))
+      assert.strictEqual(yield* run(hook.args[3]), hook.args[3])
+      const tricky = 'a "quoted" $HOME \\ back\\slash `tick` \'single\''
+      assert.strictEqual(yield* run(tricky), tricky)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
 /** Provides a plugin's services from the test entry point, as an entry point does at boot. */
 const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({

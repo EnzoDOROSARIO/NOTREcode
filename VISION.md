@@ -149,6 +149,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 46. ◐ An agent can be told what it runs on: an optional five-line block at the end of its instructions names the model, the provider (a built-in runtime's CLI, never an account's name, id or profile folder), the reasoning effort and the thread's workspace, sends the same bytes on every turn while those facts hold so a provider cache still serves it, and leaves out a fact nobody knows instead of guessing it. missing: it is off by default (`instructions.environment`) and unproven in a real turn, and a `provider/model` pair of a CLI that is not a built-in runtime (OpenCode's, pi's) gets no provider because a key or a CLI can serve it, and no line names a sign-in kind, since a CLI takes a subscription or an API key alike.
 
 47. ◐ When an agent writes several calls of one kind in a turn and each needs my yes, one card lists them all and one answer decides them; a call whose question depends on what it changes keeps its own card. missing: an answer for some of the listed calls.
+48. ◐ Claude Code's compaction summary can be held to a number of words: a setting gives the summary a word limit and keeps the rules, limits and permissions it must hold first. missing: measured on real threads, then on by default.
 
 ## 4. Tools and code intelligence
 

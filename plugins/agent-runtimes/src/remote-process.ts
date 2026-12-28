@@ -183,6 +183,7 @@ export const runRemoteExternalProcess = <E>(
           // The run directory on the worker is a folder no trust list here knows, so a CLI that reads project
           // instructions only in trusted folders reads this project's AGENTS.md anyway.
           trustWorkspace: true,
+          ...(request.summaryWords === undefined ? {} : { summaryWords: request.summaryWords }),
         }),
       ]
       const scanner = makeOscScanner()

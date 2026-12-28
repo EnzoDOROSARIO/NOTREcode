@@ -70,6 +70,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. A person’s message moves it after 2 seconds. 0 leaves commands in the foreground until their own timeout. Default 30000.',
   }),
+  claudeSummaryWords: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 10_000 }))])).annotate({
+    description:
+      'Claude Code only: the word count its compaction summary is held to, in words (300 to 10000). Claude Code writes the summary when a session nears its context limit and continues from it; a short one costs less to write, to cache and to carry. The limit goes in as an instruction, and the rules, limits and refusals the summary must keep are listed first so the short summary does not drop them. A thread sets its own with `notre config set agent-runtimes.claudeSummaryWords N --thread <id>`; 0 leaves the summary to Claude Code, also for a thread that sets 0 while the installation holds it. A turn counts the value it launches with: with warm sessions (`agent-runtimes.claudeSessions`) a turn that starts an idle session reads the new value, while a turn that joins a session still answering or running background work keeps the value that session started with until it goes idle. Default 0 (off) until it is measured on real threads.',
+  }),
   piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])).annotate({
     description:
       'How long a command Pi runs may take when the agent named no timeout, in milliseconds (at least 1000). Past it the command is stopped, and the agent is told how to ask for longer. Pi itself sets no end, so a command that hangs would hold the turn until you stop it. Applies to turns on this machine. 0 sets no end. Default 1800000 (30 min).',
@@ -213,7 +217,7 @@ export const agentRuntimesBuiltin = {
   enabledByDefault: false,
   config: AgentRuntimesConfig,
   // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
-  threadSettings: ['quotaResume'],
+  threadSettings: ['quotaResume', 'claudeSummaryWords'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

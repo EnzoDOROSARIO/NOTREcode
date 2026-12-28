@@ -59,6 +59,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const detach = config.claudeDetachAfterMs === undefined ? {} : { claudeDetachAfterMs: config.claudeDetachAfterMs }
+  const summary = config.claudeSummaryWords === undefined ? {} : { claudeSummaryWords: config.claudeSummaryWords }
   const piLimit = config.piCommandLimitMs === undefined ? {} : { piCommandLimitMs: config.piCommandLimitMs }
   const leftoverLimit = config.antigravityWaitMs === undefined ? {} : { antigravityWaitMs: config.antigravityWaitMs }
   const unansweredLimit = {
@@ -87,6 +88,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...cacheWarm,
     ...pinLimit,
     ...detach,
+    ...summary,
     ...unansweredLimit,
     ...outputNotice,
     ...warmCap,

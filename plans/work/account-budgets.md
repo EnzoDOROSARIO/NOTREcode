@@ -126,3 +126,8 @@ Settings › Budgets today); "then stop" after N windows needs a follow-up rule 
 - [ ] An account pin records who set it. Today `ai_accounts_sticky` keeps no author, so the sweep for stopped subagents (`personPicked` in delegation) reads every pin as a person's choice and leaves the child waiting, even when an agent set the pin: seen 26 December. A turn's own follow-up does move on. Left: store person or agent with the pin, and let only a person's pin hold a child. Waits for the lead to start it (mail af0282c6) ^p3n7v9kt
 
 - [x] Label old or missing account limits explicitly (bdf878b5cdba). ^0hbtdfrk
+
+## Compaction summary
+
+- [x] Claude Code's compaction summary can be held to a number of words. ^m6tq2sbz
+- [ ] The short summary is on by default; waits for a trial on real threads that compares summary length, output per compaction and lost rules; starts again when the setting is live. ^r4dn8wcy

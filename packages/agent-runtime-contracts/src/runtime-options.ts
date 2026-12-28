@@ -126,6 +126,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])),
   /**
+   * Claude Code only: the word count its compaction summary is held to, through a `PreCompact` hook that adds the limit to
+   * the summary's instructions; 0 (or unset) leaves the summary to the CLI. 300 to 10000.
+   */
+  claudeSummaryWords: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 10_000 }))])),
+  /**
    * Pi only: how long a command may run when the agent named no timeout, in milliseconds; it is then stopped. 0 leaves it
    * without an end, as Pi does. Local turns only. Default 30 min.
    */

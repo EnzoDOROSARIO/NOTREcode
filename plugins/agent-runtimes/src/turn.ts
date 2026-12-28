@@ -2562,6 +2562,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             exportDir: null,
             approvalMode,
             toolList,
+            summaryWords: input.summaryWords,
             presetSignature,
             // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
             // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
@@ -2933,6 +2934,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               isolation: isolation ?? null,
               onlyReads: held ? { threadId: input.threadId, held: hold } : undefined,
               toolList,
+              summaryWords: input.summaryWords,
               presetSignature,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,

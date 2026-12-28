@@ -2023,6 +2023,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 protocol.id === claudeCodeProtocolId
                   ? yield* CompactWindowTrials.draw(definition.claudeCompactWindowTrial, requested ?? stored?.model ?? definition.model)
                   : undefined
+              // Per turn, so a thread's own value reaches its launch; the installation's is the fallback.
+              const summaryWords =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* resolveSetting({ key: 'agent-runtimes.claudeSummaryWords', threadId: thread.id, schema: Schema.Number, threadOnly: true }).pipe(
+                      Effect.map(Option.getOrElse((): number => definition.claudeSummaryWords ?? 0)),
+                    )
+                  : undefined
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
@@ -2046,6 +2053,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 spent: sessionSpent,
                 contextCap: defaults?.contextCap,
                 newCompactWindow,
+                summaryWords,
               }
             }),
           )
@@ -2090,6 +2098,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ...(claimed.contextCap == null ? {} : { contextCap: claimed.contextCap }),
             ...(kept === null ? {} : { sessionCompactWindow: kept }),
             ...(claimed.newCompactWindow === undefined ? {} : { newCompactWindow: claimed.newCompactWindow }),
+            ...(claimed.summaryWords === undefined ? {} : { summaryWords: claimed.summaryWords }),
           }
           const based = claimed.spent === null ? windowed : { ...windowed, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }

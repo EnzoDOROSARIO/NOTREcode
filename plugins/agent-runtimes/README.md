@@ -331,6 +331,31 @@ or an automation waits for the command. With the setting at 0 nothing is moved, 
 Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
 Copilot and Vibe are not covered.
 
+### A Claude Code compaction summary can be held to a number of words (`agent-runtimes.claudeSummaryWords`, default 0 = off)
+
+When a Claude Code session nears its context limit, the CLI writes a summary and continues from it, and that summary is
+paid for three times: written as output, written again into the cache, and carried until the next compaction. With the
+setting at 300 to 10000, a `PreCompact` hook adds "at most about N words" to the summary's instructions, with the
+rules to keep first: the request not answered yet, every rule, limit and permission that still holds (each with who set
+it), and the state of the work. The hook prints its text through `/bin/sh` as an argument, so the text is never part of a
+script, and a failing hook never stops a compaction. It joins the one `--settings` a turn passes, so the shell guard's
+hooks and the reading hold are unchanged. `0` (or unset) leaves the arguments exactly as they were.
+
+It is off until it has been measured on real threads: the comparison is summary length, output per compaction and
+whether any rule was lost. A thread sets its own value, and a thread's value wins over the installation's, so one thread
+can be held while the rest stay as they are:
+
+```sh
+notre config set agent-runtimes.claudeSummaryWords 1500 --thread <id>   # this thread only
+notre config set agent-runtimes.claudeSummaryWords 1500                 # every Claude Code turn, the installation's value
+```
+
+A thread set to `0` is off even when the installation holds every turn to a number. Each turn reads the value when it
+starts, so a change counts from the next turn. With warm sessions (`agent-runtimes.claudeSessions`) the hook is a launch
+argument of the CLI process: a turn that starts an idle session takes the new value, while a turn that joins a session
+still answering or running background work keeps the value that session started with until it goes idle. For
+`isolation: 'no-tools'` the hook still goes in (its `--settings` is still written).
+
 ### A command that hangs does not hold a Pi turn for good (`agent-runtimes.piCommandLimitMs`, default 30 min)
 
 Pi has no background to move a command to, and gives one no end unless the agent names a `timeout`. A turn on this machine
