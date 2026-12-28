@@ -2003,12 +2003,16 @@ const styles = {
     '& [data-ui-item]:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
     '&:not(:has(:is(button, a, p, li, [role], [data-banner-title])))': { display: 'none' },
   }),
-  /** The request the run is parked on: at most two fifths of the window, scrolling inside, so the messages stay in sight. */
+  /**
+   * The request the run is parked on, scrolling inside, so the messages stay in sight: two fifths of the window. An approval
+   * card (`data-approval-card`, never a question's) sizes itself instead, to 52 % of the window and on a phone 65 % of the
+   * visible height (`--app-height`, set while the soft keyboard is up), so a long command's sentence shows whole
+   * (`run-control-component.ts`, `approvalOne` and `approvalSeveral`).
+   */
   request: css.class({
     flex: 'none',
     maxHeight: '40dvh',
-    // One answer for several calls: a little over half, so the calls read before anything scrolls.
-    '&:has([id$="approval-calls"])': { maxHeight: '52dvh' },
+    '&:has([data-approval-card])': { maxHeight: 'none' },
     marginBottom: 1,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
