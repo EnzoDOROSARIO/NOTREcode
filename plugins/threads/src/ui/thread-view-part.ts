@@ -3125,6 +3125,13 @@ const readAgain = (model: ThreadViewModel, cursor: number): ThreadViewModel => {
   }
 }
 
+/**
+ * A turn's end belongs to this page while the run it names is the one it shows, or before that run has an id. A run the
+ * page stopped can end after the next turn began (the CLI settles its cancellation late): that answer is the end of a
+ * turn nobody shows any more, and the turn that runs keeps its Stop.
+ */
+const endsTheTurn = (model: ThreadViewModel, runId: string) => model.runId === '' || runId === model.runId
+
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   const next = afterAgentEvent(model, event)
   if (next.live.runId === model.live.runId && next.live.step === model.live.step) return next
@@ -3157,8 +3164,8 @@ const afterAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewM
       approvalCallId: model.approvalCallId === event.callId ? '' : model.approvalCallId,
     }),
     ApprovalNeeded: (event): ThreadViewModel => ({ ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }),
-    TurnFinished: (): ThreadViewModel => idleTurn(model),
-    Interrupted: (): ThreadViewModel => idleTurn(model),
+    TurnFinished: (event): ThreadViewModel => (endsTheTurn(model, event.runId) ? idleTurn(model) : model),
+    Interrupted: (event): ThreadViewModel => (endsTheTurn(model, event.runId) ? idleTurn(model) : model),
     SteerDelivery: (event): ThreadViewModel => ({
       ...model,
       steers: advanceSteer(event.state === 'queued' ? model.steers : landedRows(model, event.messageId), event.messageId, {
@@ -5635,6 +5642,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn(settledLive(model))) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
     Interrupted: (message): ThreadViewStep => {
+      // The answer names the run the page pressed Stop on: a turn it no longer shows, so the one that runs now keeps
+      // its Stop (`endsTheTurn`).
+      if (!endsTheTurn(model, message.runId)) return only(model)
       // A turn that has not reached a step boundary still runs: it stays busy, and stopping, until it settles.
       if (message.runId !== model.runId) return only({ ...model, busy: false, stopping: null })
       // A cancelled or paused turn is over here at once: its live step and the call it was running go with it, so the
