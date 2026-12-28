@@ -65,6 +65,8 @@ matches the previous head; a rollup still running (`state: PENDING`, or a `statu
 and so does a head with no checks yet (`none`) until its first check runs; a legacy commit `StatusContext`
 (`state: SUCCESS | FAILURE | ERROR | PENDING`, no `status`/`conclusion`) counts like a check run's `conclusion`. `checks` fires
 when the checks have finished, and stays quiet while the pull request has none.
+A one-time wait whose pull request is closed without a merge ends and says so; a pull request that is reopened later
+needs a new wait.
 
 `github.pr` looks with `gh pr view` every minute by default, or on `every`. With `pullRequestEvents: auto` it also
 hears GitHub's pull request events at once through `gh event listen` while the pull request is open on `github.com`

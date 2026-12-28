@@ -485,7 +485,17 @@ export const commandSources = (input: {
         const configuredEvery = config.every === undefined ? undefined : (Durations.parse(config.every) ?? 60_000)
         const everyMs = configuredEvery ?? 60_000
         const includesComments = wanted === undefined || wanted.includes('comment')
-        const over = (current: Json) => (Template.fieldOf(current, 'state') === 'MERGED' ? `PR ${config.repo}#${config.number} is merged` : null)
+        // A closed pull request can still be reopened, and its checks can still finish: only the events a closed pull
+        // request cannot bring (merged, closed, push, checks) let a closed one end the wait, and a running check keeps it.
+        const closedEnds = ['merged', 'closed', 'push', 'checks']
+        const over = (current: Json) => {
+          if (Template.fieldOf(current, 'state') === 'MERGED') return `PR ${config.repo}#${config.number} is merged`
+          const stillDue = wanted !== undefined && wanted.includes('checks') && String(Template.fieldOf(current, 'checks')) === 'pending'
+          const closedForGood = wanted !== undefined && wanted.every(name => closedEnds.includes(name)) && !stillDue
+          if (Template.fieldOf(current, 'state') === 'CLOSED' && closedForGood)
+            return `PR ${config.repo}#${config.number} was closed without a merge; if it is reopened, set a new wait`
+          return null
+        }
         const label = `PR ${config.repo}#${config.number}`
         const toEvents = (current: Json, before: Json | null) =>
           prEvents(current, before)
