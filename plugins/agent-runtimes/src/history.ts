@@ -44,6 +44,8 @@ const SessionData = Schema.Struct({
   effort: Schema.optionalKey(ReasoningEffort),
   instructions: Schema.optionalKey(SessionInstructions),
   compactWindow: Schema.optionalKey(Schema.Number),
+  /** The output cap the session was opened with (`claudeOutputCapTrial`), kept for life. */
+  outputCap: Schema.optionalKey(Schema.Number),
   /** The thread whose turn opened the session: a copy of the thread holds the same marker. */
   thread: Schema.optionalKey(Schema.String),
 })
@@ -512,6 +514,7 @@ export class ExternalThreadHistory {
     readonly effort: ReasoningEffort | null
     readonly instructions: SessionInstructions | null
     readonly compactWindow: number | null
+    readonly outputCap: number | null
     /** The thread that opened it (null on a marker older than that field), and where its marker sits in this one. */
     readonly thread: string | null
     readonly seq: number
@@ -531,6 +534,7 @@ export class ExternalThreadHistory {
             effort: decoded.value.effort ?? null,
             instructions: decoded.value.instructions ?? null,
             compactWindow: decoded.value.compactWindow ?? null,
+            outputCap: decoded.value.outputCap ?? null,
             thread: decoded.value.thread ?? null,
             seq: message.seq,
             at: message.at,

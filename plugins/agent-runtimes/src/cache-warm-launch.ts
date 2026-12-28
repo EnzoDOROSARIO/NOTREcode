@@ -107,6 +107,7 @@ export class CacheWarmLaunch {
       presetSignature: facts.presetSignature ?? undefined,
       exportDir: null,
       directories: facts.directories,
+      ...(facts.outputCap === undefined ? {} : { outputCap: facts.outputCap }),
       register: () => Effect.void,
       unregister: () => Effect.void,
       onEvents: () => Effect.void,

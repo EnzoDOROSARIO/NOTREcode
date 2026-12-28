@@ -243,7 +243,7 @@ export class McpGatewayServers {
       fallback: [...notre, 'agent-runtimes', 'shell-hook'],
       wait: options.shellHookWait ?? shellHookWaitDefault,
     })
-    const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script }
+    const hook = { shellHook: `/bin/sh -c ${shellQuote(script)}`, shellHookScript: script, outputCapProgram: [...notre, 'agent-runtimes', 'output-cap'] }
     return options.shellHookTrust === 'notrecodeHomes' ? { ...server, ...hook, shellHookTrust: options.shellHookTrust } : { ...server, ...hook }
   }
 

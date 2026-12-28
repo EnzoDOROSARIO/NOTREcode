@@ -593,6 +593,26 @@ const claudeSummarySettings = (words: number) => ({
   hooks: { PreCompact: [{ hooks: [{ type: 'command', command: '/bin/sh', args: ['-c', 'printf %s "$1"', 'sh', claudeSummaryText(words)] }] }] },
 })
 
+/**
+ * Claude Code's output cap (`agent-runtimes.claudeOutputCap`): a `PostToolUse` hook on Bash whose stdin is the tool's
+ * result. `/bin/sh` decides by size alone, and starts the CLI's cut only for a payload over the cap, so a short result never
+ * starts Node. The payload is passed on as it arrived, its trailing newlines too; the cut hook prints the replaced result,
+ * or nothing when the result fits. No `onFailure`: a hook that cannot run leaves the result as it is.
+ */
+const outputCapScript =
+  'LC_ALL=C; in=$(cat; printf x); in=${in%x}; [ "${#in}" -gt "$1" ] || exit 0; cap=$1; folder=$2; shift 2; printf %s "$in" | "$@" "$cap" "$folder"'
+
+const claudeOutputCapSettings = (output: { readonly cap: number; readonly folder: string; readonly program: ReadonlyArray<string> }) => ({
+  hooks: {
+    PostToolUse: [
+      {
+        matcher: 'Bash',
+        hooks: [{ type: 'command', command: '/bin/sh', args: ['-c', outputCapScript, 'sh', String(output.cap), output.folder, ...output.program] }],
+      },
+    ],
+  },
+})
+
 type ClaudeHookGroup = { readonly matcher?: string; readonly hooks: ReadonlyArray<unknown> }
 
 interface ClaudeHookSettings {
@@ -635,7 +655,11 @@ const claudeSettingsArgs = (input: ExternalProtocolArgs) => {
   const list = input.toolList == null || input.isolation === 'no-tools' ? undefined : claudeToolListSettings(input.toolList, gateway?.name)
   // 0 is off: the summary is then left to Claude Code, as when the setting is unset.
   const summary = input.summaryWords === undefined || input.summaryWords === 0 ? undefined : claudeSummarySettings(input.summaryWords)
-  const settings = mergeClaudeSettings(hold, list, guard, summary)
+  const output =
+    input.outputCap === undefined || input.isolation != null || gateway?.outputCapProgram === undefined
+      ? undefined
+      : claudeOutputCapSettings({ ...input.outputCap, program: gateway.outputCapProgram })
+  const settings = mergeClaudeSettings(hold, list, guard, summary, output)
 
   return settings === undefined ? [] : ['--settings', JSON.stringify(settings)]
 }
@@ -657,10 +681,13 @@ const claudePermissionMode = (fullAccess: boolean, asks: 'all' | 'commands' | nu
  * where an edit still asks (`default`) or is refused (`dontAsk`): with `acceptEdits`, `bypassPermissions` or an auto-edit
  * thread the added folders would also be written unasked.
  */
-const claudeDirectories = (input: ExternalProtocolArgs) =>
-  input.directories === undefined || input.directories.length === 0 || input.fullAccess || input.asks === 'commands' || input.editsAllowed === true
-    ? []
-    : ['--add-dir', ...input.directories]
+const claudeDirectories = (input: ExternalProtocolArgs) => {
+  const own = input.directories === undefined || input.fullAccess || input.asks === 'commands' || input.editsAllowed === true ? [] : input.directories
+  // The full texts of cut results are read from their folder, which exists before the CLI starts; one list, so one flag.
+  const folders = input.outputCap === undefined || input.isolation != null ? [] : [input.outputCap.folder]
+  const all = [...own, ...folders]
+  return all.length === 0 ? [] : ['--add-dir', ...all]
+}
 
 /** Isolation decides what the turn may do, whatever mode the caller asked for: no full access, nobody to ask. */
 const heldByIsolation = (input: ExternalProtocolArgs): ExternalProtocolArgs =>

@@ -1,4 +1,6 @@
 import { AskedAddress } from '@notrecode/runtime-contracts/asked-address'
+import { countEvent, fullTextsNamedIn, markFirstRead } from './output-cap-counts.ts'
+import { launchOutputCap, OutputCapTrials } from './output-cap.ts'
 import { Host } from '@notrecode/host'
 import { type AgentEvent, AskedHavingRead, postOnce } from '@notrecode/agent-loop'
 import { deliveryUncertain } from '@notrecode/agent-loop/delivery-uncertain'
@@ -1091,6 +1093,33 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The window a trial gave a session: the stored one's own, or the one drawn for a session this turn opens. The turn's
      * input holds both, so a resume, a wake and a replay after a restart all read the same one.
      */
+    // The output cap a session keeps: the one it was opened with (its marker), a new session's is the one drawn for it.
+    // SAFETY: a fresh record has no cap yet; `undefined` is the value a session that is not opened in this turn keeps.
+    const opened = { cap: undefined as number | undefined }
+    const capOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionOutputCap : opened.cap)
+    /**
+     * The output cap one launch runs with, decided per session: the thread's own value; else the cap the session kept (its
+     * marker); else, for a session this turn opens (`resumed` null), the one drawn from `claudeOutputCapTrial`; else the
+     * installation's; off by default. The cap a new session opened with is kept for the turn's later attempts. A launch
+     * gets the folder of full texts only when `folderAllowed`: the thread's own folder, made before the CLI starts.
+     */
+    const outputCapFor = (resumed: string | null, folderAllowed: boolean) =>
+      Effect.gen(function* () {
+        const trial = input.outputCapTrial !== undefined
+        // Only a session this turn opens draws, and only the marker keeps a drawn value: never the installation's.
+        const drawn =
+          resumed === null && input.outputCap === undefined && input.outputCapTrial !== undefined
+            ? yield* OutputCapTrials.draw(input.outputCapTrial)
+            : undefined
+        if (resumed === null) opened.cap = drawn
+        const stored = resumed === null ? undefined : resumed === input.sessionId ? input.sessionOutputCap : opened.cap
+        const cap = launchOutputCap({ thread: input.outputCap, trial, stored, drawn, installation: input.installationOutputCap })
+        if (cap === 0 || !folderAllowed || deps.keeperHome === null) return { cap, folder: undefined }
+        const folder = deps.path.join(deps.keeperHome, 'output-cap', input.threadId)
+        yield* deps.fileSystem.makeDirectory(folder, { recursive: true, mode: 0o700 })
+
+        return { cap, folder }
+      })
     const windowOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionCompactWindow : input.newCompactWindow)
     const protocolOf = (session: string | null) => {
       const window = windowOf(session)
@@ -1102,16 +1131,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * CLI that refuses `--model` on a resume (Vibe) keeps running. A turn that selected no model leaves the key out, so
      * the next turn reads "unknown" and the marker stays the shape a turn without a model always had.
      */
-    const markerData = (session: string, account: string | null, instructions: SessionInstructions | null) => ({
-      agent: input.agent,
-      thread: input.threadId,
-      sessionId: session,
-      account,
-      ...(runModel === null ? {} : { model: runModel }),
-      ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
-      ...(instructions === null ? {} : { instructions }),
-      ...(windowOf(session) === undefined ? {} : { compactWindow: windowOf(session) }),
-    })
+    const markerData = (session: string, account: string | null, instructions: SessionInstructions | null) => {
+      const window = windowOf(session)
+      const cap = capOf(session)
+      return {
+        agent: input.agent,
+        thread: input.threadId,
+        sessionId: session,
+        account,
+        ...(runModel === null ? {} : { model: runModel }),
+        ...(input.reasoningEffort === undefined ? {} : { effort: input.reasoningEffort }),
+        ...(instructions === null ? {} : { instructions }),
+        ...(window === undefined ? {} : { compactWindow: window }),
+        ...(cap === undefined ? {} : { outputCap: cap }),
+      }
+    }
     /** What the session this attempt runs was told of the documents plugins contribute, and whether its marker says so. */
     const sessionInstructions = yield* Ref.make<{ readonly state: SessionInstructions | null; readonly marked: boolean }>({ state: null, marked: true })
     const model = yield* Ref.make<string | null>(null)
@@ -1856,6 +1890,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ),
             )
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
+          // A Bash or Read call that names a saved full text reads a cut result again: one number, no content.
+          if (event._tag === 'ToolCall' && (event.tool === 'Bash' || event.tool === 'Read') && deps.keeperHome !== null) {
+            const named = fullTextsNamedIn(JSON.stringify(event.input), deps.path.join(deps.keeperHome, 'output-cap'))
+            // The counts take the turn's own file system and path: the stream's requirements stay what they were.
+            const withFiles = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+              effect.pipe(Effect.provideService(FileSystem.FileSystem, deps.fileSystem), Effect.provideService(Path.Path, deps.path))
+            for (const file of named) if (yield* withFiles(markFirstRead(file))) yield* withFiles(countEvent(deps.keeperHome, 'r'))
+          }
         }
         // Each subagent's own thread: made the first time it has something to say (this message names it), then given
         // what it did. An event with no part (a start with no task, a background command, an end) opens no thread.
@@ -2568,6 +2610,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const finishedBefore = lastStored?.seq
         // A wake sends nothing; one that ran its session again, and the messages the CLI gave back, look at the whole range.
         const others = wake === undefined || withdrawn.length > 0 ? yield* wholeRange : history
+        const warmOutputCap = yield* outputCapFor(sessionId ?? null, true)
         const result = yield* insidePlan(register =>
           runExternalProcess(deps.spawner, {
             binary: deps.binary,
@@ -2584,6 +2627,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             toolList,
             summaryWords: input.summaryWords,
             projectDocBytes: deps.projectDocBytes,
+            // A warm session runs on the keeper's machine, so it has the folder of its thread as a local turn does.
+            ...(warmOutputCap.folder === undefined ? {} : { outputCap: { cap: warmOutputCap.cap, folder: warmOutputCap.folder } }),
             presetSignature,
             // The CLI may wait on a request it made before or during the restart, or make one in a turn of its own: without
             // these nobody answers it, and the turn waits until the watchdog stops it (2026-12-22, 59 minutes).
@@ -2933,6 +2978,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 message: `this message is ${whole.length} characters, more than ${input.agent} takes on a worker, so the turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
                 hint: 'Send it to Claude Code or OpenCode, which take a message of any length there, or use an account signed in on the machine that serves notrecode.',
               })
+            // The output cap applies to a local, not isolated turn under a keeper: a remote worker has no such folder, and an
+            // isolated turn is kept apart. Its full texts go to the thread's folder, which every later turn of the thread reads.
+            const outputCap = yield* outputCapFor(resumable, local && isolation === undefined)
             const request = {
               binary: deps.binary,
               extraArgs: [...deps.args, ...added.args],
@@ -3000,6 +3048,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               toolList,
               summaryWords: input.summaryWords,
               projectDocBytes: deps.projectDocBytes,
+              ...(outputCap.folder === undefined ? {} : { outputCap: { cap: outputCap.cap, folder: outputCap.folder } }),
               presetSignature,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,
@@ -3153,6 +3202,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 gatewayRunId: warmSessions === null,
                 ...(windowFor === undefined ? {} : { compactWindow: windowFor }),
                 ...(input.contextCap === undefined ? {} : { contextCap: input.contextCap }),
+                ...(outputCap.folder === undefined ? {} : { outputCap: { cap: outputCap.cap, folder: outputCap.folder } }),
                 instructionsRun: appended !== '',
                 appendedHash: appended === '' ? null : yield* sha256Hex(appended, globalThis.crypto?.subtle),
                 session,

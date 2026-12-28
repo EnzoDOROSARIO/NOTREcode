@@ -742,6 +742,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   readonly summaryWords?: number | undefined
   /** Codex only: the bytes of the project AGENTS.md this turn reads (`ExternalProtocolArgs.projectDocBytes`); absent takes the default. */
   readonly projectDocBytes?: number | undefined
+  /** The output cap of this turn and the folder of its full texts (`ExternalProtocolArgs.outputCap`); absent when off. */
+  readonly outputCap?: { readonly cap: number; readonly folder: string } | undefined
   /** What a live warm session is matched on (`warmSessionSignature`): the agent preset its gateway carries and its list. */
   readonly presetSignature?: string | undefined
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -944,6 +946,7 @@ export const runExternalProcess = <E>(
         toolList: request.toolList ?? null,
         ...(request.summaryWords === undefined ? {} : { summaryWords: request.summaryWords }),
         projectDocBytes: request.projectDocBytes,
+        ...(request.outputCap === undefined ? {} : { outputCap: request.outputCap }),
       })
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()

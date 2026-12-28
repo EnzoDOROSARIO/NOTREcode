@@ -28,6 +28,8 @@ export const McpGatewayServer = Schema.Struct({
   shellHook: Schema.optionalKey(Schema.String),
   /** The `sh` script inside `shellHook`, for a CLI that starts a hook from an argument list and so skips one shell. */
   shellHookScript: Schema.optionalKey(Schema.String),
+  /** The argv of the CLI that cuts a Claude Code result over the output cap (`notre agent-runtimes output-cap`); absent when the hook is off. */
+  outputCapProgram: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Which Codex homes a launch trusts `shellHook` in on its own: every home (absent), or only the homes notrecode made. */
   shellHookTrust: Schema.optionalKey(Schema.Literals(['allHomes', 'notrecodeHomes'])),
   /** Reach the running serve's `/mcp` directly from a CLI that speaks Streamable HTTP, instead of one stdio child per session. */
@@ -148,6 +150,12 @@ export interface ExternalProtocolArgs {
    * hook ignores it.
    */
   readonly summaryWords?: number
+  /**
+   * Claude Code only: the output cap of this turn (`agent-runtimes.claudeOutputCap`, drawn or set per thread). `folder` holds
+   * the full texts of the results it cut and is read by the CLI as one of its directories; the CLI that cuts a result is the
+   * gateway's `outputCapProgram`. Absent when the cap is off and on an isolated turn.
+   */
+  readonly outputCap?: { readonly cap: number; readonly folder: string }
   /**
    * The tool list the thread's agent preset names (`ExternalToolList`): a protocol with `holdsToToolList` starts its CLI
    * held to it. Absent or null when the preset names no list, and on an isolated turn without tools.

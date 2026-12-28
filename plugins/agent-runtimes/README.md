@@ -357,6 +357,44 @@ argument of the CLI process: a turn that starts an idle session takes the new va
 still answering or running background work keeps the value that session started with until it goes idle. For
 `isolation: 'no-tools'` the hook still goes in (its `--settings` is still written).
 
+### A long Bash result can be cut to its start and its end (`agent-runtimes.claudeOutputCap`, default 0 = off)
+
+A Bash result in a Claude Code turn can run to many thousands of characters, and the CLI sends all of it back to the model.
+With the setting at 4000 to 30000, a `PostToolUse` hook on Bash cuts a result longer than the cap: the first three eighths
+and the last five eighths of the cap are kept, cut at line ends, with one marker line between them that gives the true
+count of characters and lines left out, and the path of the full text. The full text is written to a 0600 file in the
+thread's folder (see below), before the cut is given. A result that fits, an image, a result whose command
+already names that folder, and a failed write are all passed through unchanged. The hook is a shell check on the size of
+the result, so a result under the cap starts no Node process; the cut itself runs the bundled CLI
+(`notre agent-runtimes output-cap`), the same program the shell guard's fallback runs.
+
+The folder is one of the directories Claude Code may read (`--add-dir`), so the model can search or read the full text.
+The counts are kept as numbers only, one letter per event in `output-cap/counts.log` under the installation home: `c` for a
+result cut, `r` for a Bash or Read call that names the folder, counted once per full-text file. Two settings say when the
+trial stops: `agent-runtimes.claudeOutputCapTrialMinCuts` (default 50) is the number of cut results before the check, and
+`agent-runtimes.claudeOutputCapTrialReadShare` (default 35) is the share of those cut results that were read again, in
+percent. Once both are reached, the trial stops: no new draw is made, and every session goes back to no cap at its next
+CLI start, since a kept value counts only while the trial runs. Removing `agent-runtimes.claudeOutputCapTrial` ends the
+trial the same way. The thread gets one notice per installation: all sessions go back to no cap, removing the trial ends
+it, and `claudeOutputCap 0` on one thread turns the cap off there. The counts stay after a stop, so a new trial starts
+only after `output-cap/counts.log` and `output-cap/stopped-notice` under the installation home are removed.
+
+It is off until it has been measured on real threads. A thread sets its own value, and a thread's value wins over the
+installation's:
+
+```sh
+notre config set agent-runtimes.claudeOutputCap 8000 --thread <id>   # this thread only
+notre config set agent-runtimes.claudeOutputCap 8000                 # every Claude Code turn, the installation's value
+notre config set agent-runtimes.claudeOutputCap 0                    # off again
+```
+
+`agent-runtimes.claudeOutputCapTrial` is a list of caps; each new session draws one of them, keeps it for life (its marker
+holds it), and an unset trial ends the draw. A thread's own value still wins over the draw. The folder is per thread
+(`output-cap/<thread id>` under the keeper's home), so a later turn of the thread can read a full text an earlier turn
+wrote. Nothing removes that folder when a thread is deleted yet; it stays until it is removed by hand (open item).
+Remote turns (a worker runs the CLI) run with the cap off: the worker has no folder of full texts here. An isolated turn
+(`isolation`) gets no hook and no folder. A read-only turn gets the folder and the hook too, since it only reads the full text.
+
 ### A command that hangs does not hold a Pi turn for good (`agent-runtimes.piCommandLimitMs`, default 30 min)
 
 Pi has no background to move a command to, and gives one no end unless the agent names a `timeout`. A turn on this machine

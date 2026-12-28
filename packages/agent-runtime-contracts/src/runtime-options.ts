@@ -9,6 +9,9 @@ export const CompactWindowTrial = Schema.Struct({
 })
 export type CompactWindowTrial = typeof CompactWindowTrial.Type
 
+/** A Claude Code output cap in characters: 0 is off, else 4000 to 30000. */
+export const OutputCap = Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 4_000, maximum: 30_000 }))])
+
 /** How long a background task of Claude Code may run at most when the runtime names no `claudeBackgroundPinMs`: 4 h, as t3code pins. */
 export const claudeBackgroundPinDefaultMs = 4 * 60 * 60 * 1000
 
@@ -114,6 +117,12 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * it gives no more sessions a window; the ones that have one keep it. Off by default.
    */
   claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial),
+  claudeOutputCap: Schema.optionalKey(OutputCap),
+  claudeOutputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(OutputCap)),
+  /** The trial stops after this many cut results (`claudeOutputCapTrial`); default 50. */
+  claudeOutputCapTrialMinCuts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  /** The trial stops once more than this share of its cut results were read again, in percent; default 35. */
+  claudeOutputCapTrialReadShare: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
   /** How long after a Claude Code turn its idle session's prompt cache is kept warm; 0 turns it off. Default 1 h (one ping). */
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

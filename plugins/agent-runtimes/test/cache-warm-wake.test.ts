@@ -76,6 +76,12 @@ describe('the facts a wake turn journals', () => {
     assert.strictEqual(wake.promptTokens, 61000)
   })
 
+  it('carry the launch’s output cap and its folder on, so a wake pings with the same --add-dir and hook', () => {
+    const capped = Option.getOrThrow(readCacheWarm({ ...written, outputCap: { cap: 8000, folder: '/home/output-cap/thread-1' } }))
+    const wake = wakeFactsOf(capped, measured('wake-1', 9_000))
+    assert.deepStrictEqual(wake.outputCap, { cap: 8000, folder: '/home/output-cap/thread-1' })
+  })
+
   it('keep the first launch through a chain of wakes', () => {
     const first = wakeFactsOf(launch, measured('wake-1', 9_000))
     const second = wakeFactsOf(first, measured('wake-2', 12_000))

@@ -97,6 +97,8 @@ import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { CompactWindowTrials } from './compact-window-trial.ts'
+import { defaultTrialMinimumCuts, defaultTrialReadShare, readCounts as readOutputCapCounts, trialStopped } from './output-cap-counts.ts'
+import { postOutputCapStopped } from './output-cap-notice.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import { LogNotice } from './keeper/log-notice.ts'
@@ -2080,6 +2082,37 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                       Effect.map(Option.getOrElse((): number => definition.claudeSummaryWords ?? 0)),
                     )
                   : undefined
+              // Per turn, like the summary words: the thread's own value wins. The other values are the turn's to decide per session
+              // (`turn.ts`): the cap a session kept, the drawn one for a session the turn opens, else the installation's.
+              const outputCapThread =
+                protocol.id === claudeCodeProtocolId
+                  ? yield* resolveSetting({ key: 'agent-runtimes.claudeOutputCap', threadId: thread.id, schema: Schema.Number, threadOnly: true }).pipe(
+                      Effect.map(Option.getOrUndefined),
+                    )
+                  : undefined
+              // The trial stops drawing once the counts say the cut results are read again too often (`output-cap-counts.ts`).
+              const outputCapCounts =
+                protocol.id === claudeCodeProtocolId && keeperHome !== null
+                  ? yield* readOutputCapCounts(keeperHome).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                      Effect.provideService(Path.Path, path),
+                    )
+                  : undefined
+              const outputCapStopped =
+                outputCapCounts !== undefined &&
+                trialStopped(outputCapCounts, {
+                  minimumCuts: definition.claudeOutputCapTrialMinCuts ?? defaultTrialMinimumCuts,
+                  readShare: definition.claudeOutputCapTrialReadShare ?? defaultTrialReadShare,
+                })
+              // Once per installation, posted to the thread whose turn saw the trial stop (`output-cap-notice.ts`).
+              if (outputCapStopped && keeperHome !== null) {
+                yield* postOutputCapStopped({ threadId: thread.id, home: keeperHome }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                  Effect.catchCause(cause => Effect.logWarning('the output cap notice could not be posted', cause)),
+                )
+              }
+              const outputCapTrial = protocol.id === claudeCodeProtocolId && !outputCapStopped ? definition.claudeOutputCapTrial : undefined
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
@@ -2104,6 +2137,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 contextCap: defaults?.contextCap,
                 newCompactWindow,
                 summaryWords,
+                outputCapThread,
+                outputCapTrial,
+                installationOutputCap: protocol.id === claudeCodeProtocolId ? (definition.claudeOutputCap ?? 0) : undefined,
               }
             }),
           )
@@ -2149,6 +2185,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ...(kept === null ? {} : { sessionCompactWindow: kept }),
             ...(claimed.newCompactWindow === undefined ? {} : { newCompactWindow: claimed.newCompactWindow }),
             ...(claimed.summaryWords === undefined ? {} : { summaryWords: claimed.summaryWords }),
+            ...(claimed.session?.outputCap == null ? {} : { sessionOutputCap: claimed.session.outputCap }),
+            ...(claimed.outputCapThread === undefined ? {} : { outputCap: claimed.outputCapThread }),
+            ...(claimed.outputCapTrial === undefined ? {} : { outputCapTrial: claimed.outputCapTrial }),
+            ...(claimed.installationOutputCap === undefined ? {} : { installationOutputCap: claimed.installationOutputCap }),
           }
           const based = claimed.spent === null ? windowed : { ...windowed, sessionSpent: claimed.spent }
           const chosen: typeof ExternalTurnInput.Type = { ...based, ...choice }

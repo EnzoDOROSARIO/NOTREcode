@@ -131,8 +131,8 @@ describe('the agent-runtimes entry', () => {
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')
   })
 
-  it('lets a thread set its own summary words, as it sets quotaResume', () => {
-    assert.deepStrictEqual(agentRuntimesBuiltin.threadSettings, ['quotaResume', 'claudeSummaryWords'])
+  it('lets a thread set its own summary words and output cap, as it sets quotaResume', () => {
+    assert.deepStrictEqual(agentRuntimesBuiltin.threadSettings, ['quotaResume', 'claudeSummaryWords', 'claudeOutputCap'])
   })
 
   it('compares compaction windows only when a trial names a model and windows Claude Code accepts', () => {

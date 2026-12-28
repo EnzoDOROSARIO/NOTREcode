@@ -1,4 +1,4 @@
-import { CompactWindowTrial } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { CompactWindowTrial, OutputCap } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { LaunchPriority } from '@notrecode/host'
 import { Effect, Schema } from 'effect'
@@ -55,6 +55,20 @@ export const AgentRuntimesConfig = Schema.Struct({
   claudeCompactWindowTrial: Schema.optionalKey(CompactWindowTrial).annotate({
     description:
       'Compare compaction windows: each new Claude Code session on `model` is given one of `windows` (tokens) at random, keeps it for its whole life and records it in its session marker. Every other session follows claudeCompactWindow. Unset it to end the trial: no more sessions are given one, and those that have one keep it. Off by default.',
+  }),
+  claudeOutputCap: Schema.optionalKey(OutputCap).annotate({
+    description:
+      'Claude Code only: the most characters of one Bash result the model reads in full, from 4000 to 30000; 0 (the default) turns the cap off. A longer result is cut: its start and end are shown, one marker line names the saved full text and how to search or read it. The full text is kept in the session’s folder. Per thread too: a thread’s own value wins over the trial below. A turn reads the value when it starts; a warm session keeps the value it started with until it goes idle.',
+  }),
+  claudeOutputCapTrial: Schema.optionalKey(Schema.NonEmptyArray(OutputCap)).annotate({
+    description:
+      'Compare output caps: each new Claude Code session is given one of these caps (characters, 0 for none) at random, keeps it for its whole life and records it in its session marker. Unset it to end the trial; sessions then go back to no cap. Off by default.',
+  }),
+  claudeOutputCapTrialMinCuts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description: 'The output cap trial stops after this many cut results. Default 50.',
+  }),
+  claudeOutputCapTrialReadShare: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'The output cap trial stops once more than this share of its cut results were read again, in percent. Default 35.',
   }),
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
@@ -221,7 +235,7 @@ export const agentRuntimesBuiltin = {
   enabledByDefault: false,
   config: AgentRuntimesConfig,
   // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
-  threadSettings: ['quotaResume', 'claudeSummaryWords'],
+  threadSettings: ['quotaResume', 'claudeSummaryWords', 'claudeOutputCap'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

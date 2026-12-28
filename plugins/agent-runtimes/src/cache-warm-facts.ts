@@ -64,6 +64,8 @@ export const CacheWarmFacts = Schema.Struct({
   /** The result of `windowOf(session)` and the turn's `contextCap`, which `protocolOf` rebuilds the protocol from. */
   compactWindow: Schema.optionalKey(Schema.Union([Schema.Int, Schema.Literal('auto')])),
   contextCap: Schema.optionalKey(Schema.Int),
+  /** The output cap of the turn and the folder of its full texts: the ping launches with the same `--add-dir` and hook, or its prompt misses the cache. Absent when off. */
+  outputCap: Schema.optionalKey(Schema.Struct({ cap: Schema.Int, folder: Schema.String })),
   /** Whether the turn carried an instructions text, and its hash (the text itself is never stored). */
   instructionsRun: Schema.Boolean,
   appendedHash: Schema.NullOr(Schema.String),
