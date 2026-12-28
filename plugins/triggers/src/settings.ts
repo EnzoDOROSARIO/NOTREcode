@@ -48,7 +48,7 @@ export const TriggersConfig = Schema.Struct({
   /** How a `github.pr` trigger learns of changes: only polling (`off`), or also event listening where possible (`auto`). Default off. */
   pullRequestEvents: Schema.optionalKey(PullRequestEvents).annotate({
     description:
-      'How a github.pr trigger learns of changes: off looks on the interval (every minute unless `every` is set); auto also hears GitHub’s events through `gh event listen` where gh 2.105.0 or later and the account allow it, and keeps looking besides (every minute while a wait includes comments, otherwise every 5 minutes). Default off.',
+      'How a github.pr trigger learns of changes: off looks on the interval (every minute unless `every` is set); auto also hears GitHub’s events through `gh event listen` where gh 2.105.0 or later and the account allow it, and keeps looking besides (every minute while a wait includes comments and gh does not hear the comment event, otherwise every 5 minutes). Default off.',
     default: defaultPullRequestEvents,
   }),
   /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */

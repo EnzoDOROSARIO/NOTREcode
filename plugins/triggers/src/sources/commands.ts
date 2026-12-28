@@ -9,7 +9,7 @@ import { Durations } from '../duration.ts'
 import type { PullRequestEvents } from '../settings.ts'
 import { SourceEnd, type SourceContext, type SourceRefusal, triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
-import type { PullRequestListenerState, PullRequestListeners } from './pull-request-listeners.ts'
+import { type PullRequestListenerState, type PullRequestListeners, stopHearing } from './pull-request-listeners.ts'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
@@ -45,47 +45,62 @@ interface Look {
   readonly seenAt: number | undefined
   readonly first: boolean
   readonly woke: boolean
-  readonly beforeRevision: number | undefined
+  // The listener state when the last look started: a change of whether it listens is not a woken wait.
+  readonly before: PullRequestListenerState | undefined
 }
 
 interface LookWaker {
-  /** Hearing events: a revision bump wakes the wait, and a listening listener uses `interval`. */
+  /** Hearing events: a revision bump wakes the wait, and `interval` times it from what the listener hears. */
   readonly state: SubscriptionRef.SubscriptionRef<PullRequestListenerState>
-  readonly interval: (current: Json | null, woke: boolean) => number
+  /** How long the wait runs when no revision wakes it, given the listener's state, the last value and whether the last look woke. */
+  readonly interval: (listener: PullRequestListenerState, previous: Json | null, woke: boolean) => number
+  /** The longest `interval` can return: it bounds how long a wait for one event is quiet before it is given up. */
   readonly longestInterval: number
   readonly settleMs: number
 }
 
 const numberOf = (value: Json | undefined): number | undefined => (typeof value === 'number' ? value : undefined)
 
-/** Waits for the timer or a revision past the one before the last look; true when a revision woke it. */
+/** How a wait ended: by its timer, by a revision that is news about the pull request, or by the listener starting or stopping. */
+type WaitEnd = 'timer' | 'news' | 'listening'
+const timerEnd: WaitEnd = 'timer'
+
+/** Waits for the timer or a revision past the one before the last look; says what ended it. */
 const waitBeforeLook = Effect.fn('look wait before')(function* (options: { readonly everyMs: number; readonly waker: LookWaker | undefined }, state: Look) {
   const { waker } = options
   if (waker === undefined) {
     yield* Effect.sleep(Duration.millis(options.everyMs))
 
-    return false
+    return timerEnd
   }
-  const before = state.beforeRevision ?? 0
+  const before = state.before
   const settle = Effect.sleep(Duration.millis(waker.settleMs))
+  // A listener that starts or stops listening wakes the wait too, but it is not news about the pull request.
+  const ended = (next: PullRequestListenerState): WaitEnd | undefined => {
+    if (next.revision <= (before?.revision ?? 0)) return undefined
+
+    return next.listening !== (before?.listening ?? next.listening) ? 'listening' : 'news'
+  }
   const current = yield* SubscriptionRef.get(waker.state)
-  if (current.revision > before) {
+  const now = ended(current)
+  if (now !== undefined) {
     yield* settle
 
-    return true
+    return now
   }
-  const timerMs = current.listening ? waker.interval(state.previous, state.woke) : options.everyMs
-  const woke = yield* Effect.raceFirst(
-    Effect.as(Effect.sleep(Duration.millis(timerMs)), false),
+  const timerMs = waker.interval(current, state.previous, state.woke)
+  const end = yield* Effect.raceFirst(
+    Effect.as(Effect.sleep(Duration.millis(timerMs)), timerEnd),
     SubscriptionRef.changes(waker.state).pipe(
-      Stream.filter(next => next.revision > before),
+      Stream.map(ended),
+      Stream.filter((found): found is WaitEnd => found !== undefined),
       Stream.runHead,
-      Effect.as(true),
+      Effect.map(Option.getOrElse((): WaitEnd => timerEnd)),
     ),
   )
-  if (woke) yield* settle
+  if (end !== 'timer') yield* settle
 
-  return woke
+  return end
 })
 
 /**
@@ -121,7 +136,7 @@ const changes = (options: {
     seenAt: undefined,
     first: true,
     woke: false,
-    beforeRevision: undefined,
+    before: undefined,
   }
   const isNews = (current: Json, previous: Json | null) =>
     awaited === undefined ? previous !== null || options.fireOnStart : awaited(current) && (previous === null || !awaited(previous))
@@ -129,9 +144,9 @@ const changes = (options: {
 
   return Stream.paginate(start, (state): Effect.Effect<readonly [ReadonlyArray<SourceEvent>, Option.Option<Look>], SourceFailed, Kernel> =>
     Effect.gen(function* () {
-      const woke = state.first ? false : yield* waitBeforeLook({ everyMs: options.everyMs, waker }, state)
+      const woke = state.first ? false : (yield* waitBeforeLook({ everyMs: options.everyMs, waker }, state)) === 'news'
       const now = yield* Clock.currentTimeMillis
-      const beforeRevision = waker === undefined ? undefined : yield* SubscriptionRef.get(waker.state).pipe(Effect.map(current => current.revision))
+      const before = waker === undefined ? undefined : yield* SubscriptionRef.get(waker.state)
       const observed = yield* Effect.result(options.observe)
       if (observed._tag === 'Failure') {
         if (typeof observed.failure !== 'string') return yield* observed.failure
@@ -140,7 +155,7 @@ const changes = (options: {
         const seenAt = state.seenAt ?? now
         if (context.once && now - seenAt >= quiet) return end(`${options.label} could not be read for ${Durations.describe(quiet)} (${observed.failure})`)
 
-        return [[], Option.some({ ...state, seenAt, first: false, woke, beforeRevision })] as const
+        return [[], Option.some({ ...state, seenAt, first: false, woke, before })] as const
       }
 
       const current = observed.success
@@ -150,9 +165,9 @@ const changes = (options: {
         if (context.once && options.stale === true && now - state.movedAt >= quiet)
           return end(`${options.label} answered the same for ${Durations.describe(quiet)}`)
 
-        return [[], Option.some({ ...state, seenAt: now, first: false, woke, beforeRevision })] as const
+        return [[], Option.some({ ...state, seenAt: now, first: false, woke, before })] as const
       }
-      const next = Option.some<Look>({ previous: current, movedAt: now, seenAt: now, first: false, woke, beforeRevision })
+      const next = Option.some<Look>({ previous: current, movedAt: now, seenAt: now, first: false, woke, before })
       const cursor: Json = { last: current, at: now }
       const checkpoint: SourceEvent = { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true }
       if (!isNews(current, state.previous)) return [[checkpoint], next] as const
@@ -197,7 +212,7 @@ const PrConfig = Schema.Struct({
   number: Schema.Int.check(Schema.isGreaterThan(0)),
   every: Schema.optionalKey(Schema.String).annotate({
     description:
-      'How often to look, default 1m; with `pullRequestEvents: auto` while gh event listen is listening, default 5m (1m when checks are pending, an event asked for a look, or the wait includes comments).',
+      'How often to look, default 1m; with `pullRequestEvents: auto` while gh event listen is listening, default 5m (1m when checks are pending, an event asked for a look, or the wait includes comments and gh does not hear the comment event).',
   }),
   events: Schema.optionalKey(Schema.Array(Schema.Literals(['merged', 'closed', 'reopened', 'review', 'checks', 'comment', 'push']))),
   gh: Schema.optionalKey(Schema.String).annotate({ description: 'The gh executable (default `gh`), authenticated with `gh auth login`.' }),
@@ -497,12 +512,12 @@ export const commandSources = (input: {
 
         return Stream.unwrap(
           Effect.gen(function* () {
-            const sourceState = yield* SubscriptionRef.make<PullRequestListenerState>({ listening: false, revision: 0 })
+            const sourceState = yield* SubscriptionRef.make<PullRequestListenerState>({ listening: false, hearsComments: false, revision: 0 })
             const held = yield* Ref.make(Option.none<Scope.Closeable>())
             const release = Effect.gen(function* () {
               const child = yield* Ref.getAndSet(held, Option.none())
               yield* Option.match(child, { onNone: () => Effect.void, onSome: scope => Scope.close(scope, Exit.void) })
-              yield* SubscriptionRef.update(sourceState, current => (current.listening ? { ...current, listening: false } : current))
+              yield* SubscriptionRef.update(sourceState, stopHearing)
             })
             yield* Effect.addFinalizer(() => release)
             const hold = Effect.gen(function* () {
@@ -515,10 +530,10 @@ export const commandSources = (input: {
               const sourceRevision = (yield* SubscriptionRef.get(sourceState)).revision
               const bump = initial.listening ? 1 : 0
               const base = sourceRevision + bump - initial.revision
-              yield* SubscriptionRef.update(sourceState, current => ({ listening: initial.listening, revision: current.revision + bump }))
+              yield* SubscriptionRef.update(sourceState, current => ({ ...initial, revision: current.revision + bump }))
               yield* SubscriptionRef.changes(listener.state).pipe(
                 Stream.runForEach(next =>
-                  SubscriptionRef.update(sourceState, current => ({ listening: next.listening, revision: Math.max(current.revision, base + next.revision) })),
+                  SubscriptionRef.update(sourceState, current => ({ ...next, revision: Math.max(current.revision, base + next.revision) })),
                 ),
                 Effect.forkIn(child),
               )
@@ -540,11 +555,12 @@ export const commandSources = (input: {
 
               return snapshot
             })
-            const interval = (current: Json | null, woke: boolean) => {
+            const interval = (listener: PullRequestListenerState, previous: Json | null, woke: boolean) => {
+              if (!listener.listening) return everyMs
               if (configuredEvery !== undefined) return configuredEvery
-              // plans/17 TR3: nobody has seen GitHub send a comment event, so this minute-long look stays until one is proven.
-              if (includesComments) return 60_000
-              const checks = current === null ? null : Template.fieldOf(current, 'checks')
+              // While the comment event is not heard, a comment reaches only a look, so the wait keeps the minute.
+              if (includesComments && !listener.hearsComments) return 60_000
+              const checks = previous === null ? null : Template.fieldOf(previous, 'checks')
               return checks === 'pending' || woke ? 60_000 : 300_000
             }
 
@@ -553,7 +569,8 @@ export const commandSources = (input: {
               waker: {
                 state: sourceState,
                 interval,
-                longestInterval: configuredEvery ?? (includesComments ? 60_000 : 300_000),
+                // The longest look: a listener that hears comments waits five minutes between looks.
+                longestInterval: configuredEvery ?? 300_000,
                 settleMs: pullRequestSettleMs,
               },
             })

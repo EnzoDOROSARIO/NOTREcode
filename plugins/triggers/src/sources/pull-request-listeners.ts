@@ -4,6 +4,8 @@ import { Durations } from '../duration.ts'
 
 export interface PullRequestListenerState {
   readonly listening: boolean
+  /** True only while listening with a type list that includes the comment event. */
+  readonly hearsComments: boolean
   readonly revision: number
 }
 
@@ -23,12 +25,16 @@ const documentedEvents = [
   'com.github.pull_request.review.submitted.v1',
   'com.github.pull_request.state.changed.v1',
 ]
-const allEvents = [...documentedEvents, 'com.github.pull_request.comment.created.v1']
+const commentEvent = 'com.github.pull_request.comment.created.v1'
+const allEvents = [...documentedEvents, commentEvent]
 
 const retryCeilingMs = 3_600_000
 const stderrTailLength = 300
+/** Bounds an unfinished stderr line: past this length only its start is kept, which is what names the line. */
 const lineBufferLength = 512
 const listeningLine = 'Listening for events.'
+/** The start of each stderr line gh prints when its stream breaks or cannot attach: from then until the next listening line, nothing is heard. */
+const failureLines = ['Event stream failed, reconnecting:', 'Could not attach the event stream, retrying:']
 
 interface ListenerKey {
   readonly gh: string
@@ -57,7 +63,7 @@ export const makePullRequestListeners = Effect.fn('pull request listeners make')
   const lookup = (raw: string) =>
     Effect.gen(function* () {
       const key = decodeKey(raw)
-      const state = yield* SubscriptionRef.make<PullRequestListenerState>({ listening: false, revision: 0 })
+      const state = yield* SubscriptionRef.make<PullRequestListenerState>({ listening: false, hearsComments: false, revision: 0 })
       yield* Effect.forkScoped(listen({ key, state, spawner: options.spawner, retryBaseMs }))
 
       return { state } satisfies PullRequestListener
@@ -71,10 +77,14 @@ export const makePullRequestListeners = Effect.fn('pull request listeners make')
 
 const failureLine = (detail: string) => detail.replace(/\s+/gu, ' ').trim().slice(-stderrTailLength)
 
-const stopListening = Effect.fn('pull request listener stop hearing')(function* (state: SubscriptionRef.SubscriptionRef<PullRequestListenerState>) {
-  const current = yield* SubscriptionRef.get(state)
-  if (current.listening) yield* SubscriptionRef.set(state, { listening: false, revision: current.revision + 1 })
-})
+/**
+ * The state once nothing is heard. The revision moves with it, so a wait timed for hearing (its five-minute look) wakes
+ * and times itself again.
+ */
+export const stopHearing = (current: PullRequestListenerState): PullRequestListenerState =>
+  current.listening ? { listening: false, hearsComments: false, revision: current.revision + 1 } : current
+
+const stopListening = (state: SubscriptionRef.SubscriptionRef<PullRequestListenerState>) => SubscriptionRef.update(state, stopHearing)
 
 const runProcess = Effect.fn('gh event listen')(function* (input: {
   readonly key: ListenerKey
@@ -90,27 +100,35 @@ const runProcess = Effect.fn('gh event listen')(function* (input: {
   let tail = ''
   let lineBuffer = ''
   let exitCode = 0
-  const bumpListening = (count: number) =>
-    Effect.gen(function* () {
-      if (listenedAt === undefined) listenedAt = yield* Clock.currentTimeMillis
-      reachedListening = true
-      yield* SubscriptionRef.update(state, current => ({ listening: true, revision: current.revision + count }))
-    })
+  const hearsComments = events.includes(commentEvent)
+  // Every listening line is heard again at once, and its revision wakes a full look, so a stream that came back finds
+  // what it missed during the cut.
+  const listened = Effect.gen(function* () {
+    if (listenedAt === undefined) listenedAt = yield* Clock.currentTimeMillis
+    reachedListening = true
+    yield* SubscriptionRef.update(state, current => ({ listening: true, hearsComments, revision: current.revision + 1 }))
+  })
+  const onLine = (raw: string) => {
+    const line = raw.trim()
+    if (line === listeningLine) return listened
+    if (failureLines.some(prefix => line.startsWith(prefix))) return Effect.asVoid(SubscriptionRef.update(state, stopHearing))
+
+    return Effect.void
+  }
   const onStderr = (chunk: string) =>
     Effect.gen(function* () {
       tail = (tail + chunk).slice(-stderrTailLength)
       lineBuffer += chunk
-      let lines = 0
       let newline = lineBuffer.indexOf('\n')
       while (newline >= 0) {
-        if (lineBuffer.slice(0, newline).trim() === listeningLine) lines += 1
+        const line = lineBuffer.slice(0, newline)
         lineBuffer = lineBuffer.slice(newline + 1)
+        yield* onLine(line)
         newline = lineBuffer.indexOf('\n')
       }
-      if (lineBuffer.length > lineBufferLength) lineBuffer = lineBuffer.slice(-lineBufferLength)
-      if (lines > 0) yield* bumpListening(lines)
+      if (lineBuffer.length > lineBufferLength) lineBuffer = lineBuffer.slice(0, lineBufferLength)
     })
-  const finishStderr = Effect.suspend(() => (lineBuffer.trim() === listeningLine ? bumpListening(1) : Effect.void))
+  const finishStderr = Effect.suspend(() => onLine(lineBuffer))
 
   const attempt = Effect.gen(function* () {
     const handle = yield* spawner.spawn(
@@ -122,7 +140,7 @@ const runProcess = Effect.fn('gh event listen')(function* (input: {
     )
     const [, , code] = yield* Effect.all(
       [
-        Stream.runForEach(handle.stdout, () => SubscriptionRef.update(state, current => ({ listening: current.listening, revision: current.revision + 1 }))),
+        Stream.runForEach(handle.stdout, () => SubscriptionRef.update(state, current => ({ ...current, revision: current.revision + 1 }))),
         Stream.runForEach(Stream.decodeText(handle.stderr), onStderr).pipe(Effect.ensuring(finishStderr)),
         handle.exitCode,
       ],

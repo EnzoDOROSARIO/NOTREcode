@@ -74,12 +74,14 @@ account cannot listen, the source keeps polling; an event may arrive before `gh 
 first asks for all six types, including `com.github.pull_request.comment.created.v1`; when gh refuses that one, or the
 stream listens and ends at once, it falls back to the five documented types at once, and keeps to them while the stream
 works. A run that did not hold waits longer each time, up to an hour. Comments are heard at once where GitHub sends that
-event, otherwise at the next look; REST commit statuses still come only from the look, and whether GitHub accepts the
-comment event is unproven ([plans/17 TR3](../../plans/17-verification-debt.md)). The subscription gh leaves behind is not
-deleted because another machine on the account may share it; GitHub expires it after 24 h. The first look is always
-`gh pr view`; with `auto` and while listening a trigger without `every` looks every minute when its wait includes comments (no `events`,
-or `comment` among them) and every 5 minutes otherwise (1 minute when checks are pending or an event just arrived), and
-keeps an explicit `every`.
+event, otherwise at the next look; REST commit statuses still come only from the look, and one real try (gh 2.108.0, 28
+Dec 2026) saw the comment event for a conversation comment; the untried points are in
+[plans/17 TR3](../../plans/17-verification-debt.md). The subscription gh leaves behind is not deleted because another machine on
+the account may share it; GitHub expires it after 24 h. The first look is always
+`gh pr view`; with `auto` and while listening a trigger without `every` looks every minute when its wait includes comments
+(no `events`, or `comment` among them) while gh does not hear the comment event, and every 5 minutes otherwise (1 minute
+when checks are pending or an event asked for a look). Where gh hears the comment event, that event wakes a look at once,
+and the 5-minute look stays as the backup. An explicit `every` keeps its interval.
 
 `vcs.ref` reads `jj log --ignore-working-copy --no-graph -r <ref> -T 'commit_id'` (or `git rev-parse --verify
 <ref>^{commit}` when `tool: git`) in the local checkout and fires when the commit it names moves; it never fetches, so a
@@ -272,11 +274,14 @@ does not verify a live GitHub account either.
    where gh 2.105.0 or later and the account allow it; `gh event listen`
    is a public preview on github.com only. Comments are heard at once where GitHub sends
    `com.github.pull_request.comment.created.v1`, otherwise at the next look; REST commit statuses still come only from
-   the poll. Whether GitHub accepts that comment event is unproven, so with `auto` a wait that includes comments looks every minute
-   until it is; that exception goes once the event is proven. A listener that asks for all six falls back to the five
-   documented types when gh refuses it or its stream ends at once. A GitHub webhook trigger with the `github` preset is the push
-   alternative; the subscription gh leaves behind is left on purpose, because another machine on the account may share
-   it, and GitHub expires it after 24 h. No Linear poller. Listening is off by default; a run against real GitHub is unproven until a try with `auto` has run ([plans/17 TR3](../../plans/17-verification-debt.md)).
+   the poll. A wait that includes comments looks every minute while gh does not hear that comment event (plans/17 TR3).
+   A listener that asks for all six falls back to the five documented types when gh refuses it or its stream ends at
+   once. A GitHub webhook trigger with the `github` preset is the push alternative; the subscription gh leaves behind is
+   left on purpose, because another machine on the account may share it, and GitHub expires it after 24 h. No Linear
+   poller. Listening is off by default; it ran against real GitHub in one try (gh 2.108.0, 28 Dec 2026: event lines for
+   a commit, a conversation comment and a close; a look found a commit made during a 20 s cut); reviews, checks, merge
+   conflicts as events, a comment by someone else, a longer cut and the 24 h expiry are untried
+   ([plans/17 TR3](../../plans/17-verification-debt.md)).
 5. The web thread has no wake menu since the DSH-parity composer (2026-12-02): wakes go through the CLI, MCP or an agent until the thread's reminders part lands.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).

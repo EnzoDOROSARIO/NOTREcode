@@ -244,6 +244,9 @@ const collectingLogs = <A, E, R>(effect: Effect.Effect<A, E, R>, into: Array<Log
 interface MemoryAnswer {
   readonly stdout?: string
   readonly stderr?: string
+  /** Lines the process prints after it started, on stdout and stderr: the test offers them when gh would print them. */
+  readonly stdoutLive?: Queue.Queue<string>
+  readonly stderrLive?: Queue.Queue<string>
   readonly code?: number
   /** What the process waits on before it exits; none means it exits at once. */
   readonly ends?: Effect.Effect<void>
@@ -269,8 +272,8 @@ const memoryGh = (answer: (call: MemoryCall) => MemoryAnswer | undefined) => {
       const reply = answer(call)
       if (reply === undefined) return yield* Effect.die(new Error(`gh ${args.join(' ')}: no answer for this command in the test`))
       calls.push(call)
-      const stdout = Stream.encodeText(Stream.make(reply.stdout ?? ''))
-      const stderr = Stream.encodeText(Stream.make(reply.stderr ?? ''))
+      const stdout = Stream.encodeText(Stream.concat(Stream.make(reply.stdout ?? ''), reply.stdoutLive ? Stream.fromQueue(reply.stdoutLive) : Stream.empty))
+      const stderr = Stream.encodeText(Stream.concat(Stream.make(reply.stderr ?? ''), reply.stderrLive ? Stream.fromQueue(reply.stderrLive) : Stream.empty))
       const exitCode = Effect.suspend(() => reply.ends ?? Effect.void).pipe(Effect.as(ChildProcessSpawner.ExitCode(reply.code ?? 0)))
 
       return ChildProcessSpawner.makeHandle({
@@ -728,46 +731,138 @@ describe('github.pr event listening', () => {
     )
   })
 
-  it.effect(
-    'a wait that includes comments looks again within a minute while the listener is listening',
-    () => {
-      const commented = (head: string) => ({ ...view(head), comments: [{ body: 'Looks good' }] })
-      let snapshot: ReturnType<typeof view> | ReturnType<typeof commented> = view('a1')
+  /** A PR snapshot with `count` comments: the look reads them, and no event line says so. */
+  const commentedView = (head: string, count: number) => ({
+    ...view(head),
+    comments: Array.from({ length: count }, (_, index) => ({ body: `note ${index + 1}` })),
+  })
+
+  /**
+   * A listener that is attached: gh prints the listening line, and the test offers the lines gh prints after it (on
+   * stdout, its events; on stderr, its failure and attach lines). `refuseComments` makes gh refuse the comment type.
+   */
+  const attachedWatch = (options: { readonly refuseComments: boolean }) =>
+    Effect.gen(function* () {
+      const stdoutLive = yield* Queue.unbounded<string>()
+      const stderrLive = yield* Queue.unbounded<string>()
+      const current = { snapshot: commentedView('a1', 0) }
       const gh = memoryGh(({ args }) => {
-        if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(snapshot) }
-        if (args[0] === 'event' && args[1] === 'listen') return { stderr: 'Listening for events.\n', ends: Effect.never }
+        if (args[0] === 'pr' && args[1] === 'view') return { stdout: JSON.stringify(current.snapshot) }
+        if (args[0] === 'event' && args[1] === 'listen') {
+          if (options.refuseComments && eventTypesIn(args).includes(commentEvent)) return { stderr: 'unknown event type: comment.created\n', code: 1 }
+
+          return { stderr: 'Listening for events.\n', stdoutLive, stderrLive, ends: Effect.never }
+        }
+
         return undefined
       })
+      const kernel = yield* makeKernel([
+        triggersPlugin({
+          reconcileInterval: '1 day',
+          restartDelay: '1 day',
+          pullRequestEvents: 'auto',
+          pullRequestEventSettle: '20 millis',
+          pullRequestListenerRetryDelay: '1 hour',
+        }),
+      ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner))
 
-      return Effect.gen(function* () {
-        const kernel = yield* makeKernel([
-          triggersPlugin({
-            reconcileInterval: '1 day',
-            restartDelay: '1 day',
-            pullRequestEvents: 'auto',
-            pullRequestEventSettle: '20 millis',
-            pullRequestListenerRetryDelay: '1 hour',
-          }),
-        ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner))
-        const { events } = yield* startSource(kernel, 'comment-minute', { repo: 'acme/app', number: 12, gh: 'gh' })
-        yield* until(
-          Effect.sync(() => ({ views: prViewCalls(gh.calls).length, listens: listenCalls(gh.calls).length })),
-          seen => seen.views >= 1 && seen.listens >= 1,
-        )
+      return { gh, kernel, current, stdoutLive, stderrLive }
+    })
+
+  const listenedAndLooked = (watch: { readonly gh: { readonly calls: ReadonlyArray<MemoryCall> } }, listens: number) =>
+    Effect.gen(function* () {
+      yield* until(
+        Effect.sync(() => ({ views: prViewCalls(watch.gh.calls).length, listens: listenCalls(watch.gh.calls).length })),
+        seen => seen.views >= 1 && seen.listens >= listens,
+      )
+      yield* settle
+      yield* TestClock.adjust('25 millis')
+    })
+
+  it.effect(
+    'a listener attached with all six types: no look at a minute, a look by five minutes finds a comment no event came for, and a comment event line wakes a look at once',
+    () =>
+      Effect.gen(function* () {
+        const watch = yield* attachedWatch({ refuseComments: false })
+        const { events } = yield* startSource(watch.kernel, 'comment-six', { repo: 'acme/app', number: 12, gh: 'gh' })
+        yield* listenedAndLooked(watch, 1)
+        assert.lengthOf(prViewCalls(watch.gh.calls), 2, 'the listening line wakes one look')
+        yield* TestClock.adjust('1 minute')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 2, 'a listener that hears comments does not look at a minute')
+        watch.current.snapshot = commentedView('a1', 1)
+        yield* TestClock.adjust('4 minutes')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 3, 'the five-minute look finds the comment')
+        yield* settle
+        assert.include((yield* drainEvents(events)).map(keyOf), 'pr:acme/app#12:comment:1', 'no event came for the comment: the look found it')
+        watch.current.snapshot = commentedView('a1', 2)
+        yield* Queue.offer(watch.stdoutLive, '{"event":"com.github.pull_request.comment.created.v1"}\n')
+        yield* settle
         yield* TestClock.adjust('25 millis')
-        assert.lengthOf(prViewCalls(gh.calls), 2, 'the listening line wakes one look')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 4, 'a comment event line wakes a look at once')
+        yield* settle
+        assert.include((yield* drainEvents(events)).map(keyOf), 'pr:acme/app#12:comment:2')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    15_000,
+  )
+
+  it.effect(
+    'after the fallback to the five documented types a look comes within a minute',
+    () =>
+      Effect.gen(function* () {
+        const watch = yield* attachedWatch({ refuseComments: true })
+        yield* startSource(watch.kernel, 'comment-five', { repo: 'acme/app', number: 12, gh: 'gh' })
+        yield* listenedAndLooked(watch, 2)
+        assert.lengthOf(listenCalls(watch.gh.calls), 2, 'the six-type stream was refused, the five-type stream took over')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 2, 'the listening line wakes one look')
         yield* TestClock.adjust('1 minute')
-        assert.lengthOf(prViewCalls(gh.calls), 3, 'the look after is on the minute')
-        snapshot = commented('a1')
-        const shownAt = yield* Clock.currentTimeMillis
+        assert.lengthOf(prViewCalls(watch.gh.calls), 3, 'the five documented types do not hear comments, so the look is on the minute')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    15_000,
+  )
+
+  it.effect(
+    'a failure line while a five-minute look is pending moves that look up, then looks every minute until the listener is attached again',
+    () =>
+      Effect.gen(function* () {
+        const watch = yield* attachedWatch({ refuseComments: false })
+        yield* startSource(watch.kernel, 'comment-failed', { repo: 'acme/app', number: 12, gh: 'gh' })
+        yield* listenedAndLooked(watch, 1)
+        assert.lengthOf(prViewCalls(watch.gh.calls), 2)
+        yield* Queue.offer(watch.stderrLive, 'Event stream failed, reconnecting: connection reset by peer\n')
+        yield* settle
+        yield* TestClock.adjust('25 millis')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 3, 'the failure line moves the pending five-minute look up')
+        yield* TestClock.adjust('59 seconds')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 3)
+        yield* TestClock.adjust('1 second')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 4, 'not attached: the look is on the minute')
         yield* TestClock.adjust('1 minute')
-        const views = prViewCalls(gh.calls)
-        assert.lengthOf(views, 4, 'a wait that includes comments looks again within one minute')
-        assert.isTrue((views[3]?.at ?? Number.POSITIVE_INFINITY) <= shownAt + 60_000, 'the comment is seen within a minute')
-        const seen = yield* drainEvents(events)
-        assert.include(seen.map(keyOf), 'pr:acme/app#12:comment:1')
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
-    },
+        assert.lengthOf(prViewCalls(watch.gh.calls), 5, 'it keeps looking every minute')
+        assert.lengthOf(listenCalls(watch.gh.calls), 1, 'the same process is still the only listener')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
+    15_000,
+  )
+
+  it.effect(
+    'the same process printing the listening line again after a failure takes one full look at once, which finds a comment made during the cut',
+    () =>
+      Effect.gen(function* () {
+        const watch = yield* attachedWatch({ refuseComments: false })
+        const { events } = yield* startSource(watch.kernel, 'comment-reattached', { repo: 'acme/app', number: 12, gh: 'gh' })
+        yield* listenedAndLooked(watch, 1)
+        yield* Queue.offer(watch.stderrLive, 'Could not attach the event stream, retrying: 502 Bad Gateway\n')
+        yield* settle
+        yield* TestClock.adjust('25 millis')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 3, 'the failure line gets one look')
+        watch.current.snapshot = commentedView('a1', 1)
+        yield* Queue.offer(watch.stderrLive, 'Listening for events.\n')
+        yield* settle
+        yield* TestClock.adjust('25 millis')
+        assert.lengthOf(prViewCalls(watch.gh.calls), 4, 'a repeated listening line takes one full look at once')
+        yield* settle
+        assert.include((yield* drainEvents(events)).map(keyOf), 'pr:acme/app#12:comment:1', 'the look after the cut finds the comment made during it')
+        assert.lengthOf(listenCalls(watch.gh.calls), 1, 'no new gh event listen starts: the same process attached again')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     15_000,
   )
 
@@ -796,14 +891,13 @@ describe('github.pr event listening', () => {
           seen => seen.views >= 1 && seen.listens >= 1,
         )
         yield* TestClock.adjust('25 millis')
+        // The listening line is not news about the pull request, so it does not make the next look a minute away.
         yield* TestClock.adjust('1 minute')
-        assert.lengthOf(prViewCalls(gh.calls), 3)
-        yield* TestClock.adjust('1 minute')
-        assert.lengthOf(prViewCalls(gh.calls), 3, 'a merged-only wait does not look before five minutes')
+        assert.lengthOf(prViewCalls(gh.calls), 2, 'a merged-only wait does not look before five minutes')
         yield* TestClock.adjust('4 minutes')
         const views = prViewCalls(gh.calls)
-        assert.lengthOf(views, 4)
-        assert.strictEqual((views[3]?.at ?? 0) - (views[2]?.at ?? 0), 300_000)
+        assert.lengthOf(views, 3)
+        assert.strictEqual((views[2]?.at ?? 0) - (views[1]?.at ?? 0), 300_000)
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
     },
     15_000,
