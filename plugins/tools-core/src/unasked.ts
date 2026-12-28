@@ -35,6 +35,7 @@ export const unasked = {
     'mcp.servers.login',
     'mcp.servers.loginComplete',
     'mcp.servers.logout',
+    'onboarding.run',
     'plans.approve',
     'policies.remove',
     'policies.save',
