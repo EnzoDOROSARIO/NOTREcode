@@ -794,6 +794,12 @@ export const BoardView = Schema.Struct({
       /** The remote's `owner/name`; null without a remote. */
       repository: Schema.NullOr(Schema.String),
       error: Schema.NullOr(Schema.String),
+      /**
+       * `current` when the rows read the repository as it stands, `behind` when it moved since they were read (the rows are
+       * the last known ones and a refresh runs behind them), `unread` when nothing was read yet and the rows are the work
+       * files alone. A second read with `waitMs` waits for `current`.
+       */
+      commits: Schema.Literals(['current', 'behind', 'unread']),
     }),
   ),
   /** The threads that work on something here, each with the nodes (`<project>:<id>`) it is linked to: rows, plans, phases, workstreams. */
@@ -807,6 +813,17 @@ export const BoardView = Schema.Struct({
   since: Schema.Int,
 })
 export type BoardView = typeof BoardView.Type
+
+/**
+ * How long a call waits for jj to bring the commits up to date, in ms (0 to 30000), shared by the board and the asks list.
+ * 0, the default, answers at once with what is known and says in `projects` when the commits are behind; a read with a wait
+ * answers the same, never a failure. Its one wait covers the whole call, and the answer is never older than the call.
+ */
+const WaitForCommits = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 30000 })).annotate({
+    description: 'Wait for current commits, ms (0-30000); default 0.',
+  }),
+)
 
 export const workstreamBoard = defineOperation({
   id: 'workstream.board',
@@ -831,6 +848,7 @@ export const workstreamBoard = defineOperation({
       }),
     ),
     now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
+    waitMs: WaitForCommits,
     ...FilterFields,
   }),
   output: BoardView,
@@ -847,6 +865,7 @@ export const workstreamAsksList = defineOperation({
     root: Root,
     since: Schema.optionalKey(Schema.Int.annotate({ description: "The changelog window's start in ms; default 7 days ago." })),
     now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
+    waitMs: WaitForCommits,
     stage: FilterFields.stage,
     needsYou: FilterFields.needsYou,
     workstream: FilterFields.workstream,

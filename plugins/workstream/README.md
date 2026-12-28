@@ -142,7 +142,7 @@ while the landing queue holds a line, however many threads are built); the panel
 
 ### Work of other plugins in the same list
 
-A plugin adds its work to the list with `defineWorkSource` (`@notrecode/workstream/sources`) in its own setup: it says how to
+A plugin adds its work to the list with `WorkSources.defineWorkSource` (`@notrecode/workstream/sources`) in its own setup: it says how to
 read its rows and which operation reports a change. Workstreams imports no such plugin and stores none of their rows; each
 keeps its own data, panel and actions. The backlog adds its items, shared tasks add a line under the item they were made from.
 
@@ -160,6 +160,13 @@ keeps its own data, panel and actions. The backlog adds its items, shared tasks 
 7. Rows that name no project are left out while a project or a thread is chosen, and a line says how many.
 
 The Board and Changelog views show work files and asks alone.
+
+The board answers from what it knows. A repository whose operation heads have not moved since its last read is answered from
+that read; one that moved gets its last known stages at once, marked `commits: behind` on the project and `behind` on the
+source (never `complete`), while jj reads the new commits behind the answer. A call with `waitMs` (0 to 30000) waits for
+`current`. The work panel makes that second read itself.
+
+With nothing known, the board answers the work files alone after one second (`unread`).
 
 Opened from the rail or the palette the panel shows the whole project; only a thread's Work card opens it on that thread
 (`narrowedBy` in its panel declaration). The thread filter keeps the rows linked to the thread and those of the plans and
