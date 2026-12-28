@@ -1036,3 +1036,11 @@ volatile state to closed tabs and keep the text recoverable where possible. No l
 storage refusal or eviction. A missing referenced file must require reattachment or explicit removal before send.
 No warning row. Test reload over quota, mixed files, concurrent edits, interrupted writes, refused storage, stale
 restores, send failure and cleanup before changing the store.
+
+## Left by pull request 159, the message box in a narrow pane (2026-12-28)
+
+These were there before the pull request (probe on main `234f285d`, run `6ef9d769e367b546`). They wait because they are not its fault; the next change to the message box's row starts them.
+
+- [ ] On a 360 px phone with no turn running, Send reaches past the message box's edge, and the model chip is cut by 4 px (mail 45f19c47). ^pr159ph3
+- [ ] On a tablet the plan chip's × is 24 × 24 px, under the 44 px a finger needs (mail 45f19c47). ^pr159px4
+- [ ] The widest row (718 px) with a running tool, the folder, auto-retry and the gauge has no room for the model's name: its mark stands alone (mail 45f19c47). ^pr159nm5

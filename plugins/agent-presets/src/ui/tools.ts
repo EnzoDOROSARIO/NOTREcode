@@ -220,6 +220,11 @@ const styles = {
       },
     },
     composerCramped: { maxWidth: '92px' },
+    composerPaneCramped: { maxWidth: '92px' },
+    composerTouchCramped: { maxWidth: '92px' },
+    composerTouchFull: { minWidth: '44px', justifyContent: 'center', paddingInline: 0 },
+    // Folded into ⋯ as above: its menu still opens from here.
+    composerTouchLess: { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden', pointerEvents: 'none' },
   }),
   // The name stays the button's label and tip on a phone, where the run state keeps its dot the same way.
   label: css.class({
@@ -229,6 +234,7 @@ const styles = {
     whiteSpace: 'nowrap',
     phone: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
     composerBare: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
+    composerTouchFull: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
     // A side chat's narrow column draws the icon alone too, so its row's other controls keep their size. Only there: the
     // container is the message box's own row, and a desk thread beside its context column has one as narrow.
     '@container (inline-size < 30rem)': {
