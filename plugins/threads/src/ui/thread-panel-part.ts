@@ -3283,15 +3283,15 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
 
 /**
  * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left
- * alone it is the marks on every screen: the button is a choice (owner, 2026-12-24). A side chat (`label`) is a few turns in
+ * alone it is the marks on a wide page and the list on a phone. A side chat (`label`) is a few turns in
  * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
  *
  * `place` is where that button stands (`web.threadMarksPlace`), whether or not `web.threadMarks` draws it: it is also what
  * the row above the message box does, which keeps its height only above the box (owner, 2026-12-27: the button "taking a
  * whole row kinda annoys me").
  */
-const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null }) => {
-  const shown = model.threadView.threadMarks ?? 'rail'
+const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null; readonly phone: boolean }) => {
+  const shown = model.threadView.threadMarks ?? (inputs.phone ? 'list' : 'rail')
   return {
     rail: shown !== 'list' && (inputs.label === null || turnsOf(model).length >= sideMarksFrom),
     button: shown !== 'rail',
