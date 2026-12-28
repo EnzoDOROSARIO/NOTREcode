@@ -1,4 +1,3 @@
-import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import type { Message } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
@@ -46,9 +45,6 @@ export class WatchModel {
   /** The words a stored `source` stands for; a source this build does not know is shown as stored. */
   static readonly originOf = (input: { readonly source: string; readonly side: 'watching' | 'watchers' }): string =>
     input.source === 'create' || input.source === 'prompt' || input.source === 'manual' ? origins[input.source][input.side] : input.source
-
-  /** A thread's turn: the native loop's (`agent.turn`) or a CLI runtime's (`agent.external.claude-code`). */
-  static readonly isTurn = (kind: string): boolean => kind === turnRunKind || kind.startsWith('agent.external.')
 
   /**
    * Why `subscriber` may not hear `target`, or undefined when it may. A thread never watches itself, and a pair that

@@ -13,6 +13,7 @@ import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Cause, Clock, Effect, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -395,7 +396,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       const noticeOf = (kernel: KernelShape, runId: string) =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId }).pipe(Effect.catchTag('RunNotFound', () => Effect.succeed(null)))
-          if (run === null || !WatchModel.isTurn(run.kind) || run.threadId === null || !RunStates.isTerminal(run.state)) return null
+          if (run === null || !ThreadSections.isTurnKind(run.kind) || run.threadId === null || !RunStates.isTerminal(run.state)) return null
           const target = run.threadId
           const wakes = yield* store.wakesOf(target)
           if (wakes.length === 0) return null
