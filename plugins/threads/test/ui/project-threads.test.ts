@@ -299,12 +299,22 @@ describe('the sidebar list and the pinned list on one page', () => {
           element.querySelector('[data-panel="p8"] [data-thread="shared"]') !== null &&
           element.querySelector('[data-panel="p9"] [data-thread="shared"]') !== null,
       )
-      const ids = [...element.querySelectorAll('[id]')].map(node => node.id)
-      const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index)
-      assert.isAbove(ids.length, 20)
-      assert.deepStrictEqual(duplicates, [])
+      const collectIds = () => {
+        const ids = [...element.querySelectorAll('[id]')].map(node => node.id)
+        return { count: ids.length, duplicates: ids.filter((id, index) => ids.indexOf(id) !== index) }
+      }
+      const before = collectIds()
+      assert.isAbove(before.count, 20)
+      assert.deepStrictEqual(before.duplicates, [])
       assert.isNotNull(element.querySelector('[data-panel="p9"] [data-row-actions="shared"]'), 'the pinned row keeps its row menu')
       assert.isNotNull(element.querySelector('[data-panel="p9"] [data-thread="shared"]'), 'the pinned list draws its rows')
+      for (const selector of ['#thread-select-start', '#project-thread-select-start']) {
+        const start = element.querySelector<HTMLElement>(selector)
+        assert.isNotNull(start, `${selector} is drawn`)
+        start?.click()
+      }
+      yield* settled(element, () => element.querySelector('#selection-bar') !== null && element.querySelector('#project-selection-bar') !== null)
+      assert.deepStrictEqual(collectIds().duplicates, [])
     }).pipe(Effect.scoped),
   )
 })

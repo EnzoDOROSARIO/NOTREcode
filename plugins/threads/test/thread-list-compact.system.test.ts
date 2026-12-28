@@ -348,7 +348,7 @@ describe('web: compact rows with subagents at work', () => {
             }
           })
           const desktop = viewports[0]!
-          const phone = viewports[1]!
+          const phone = viewports.find(({ name }) => name === 'phone')!
 
           const plain = yield* open(desktop)
           yield* openThreads(plain, desktop)

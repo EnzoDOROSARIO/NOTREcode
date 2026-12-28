@@ -8955,7 +8955,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                     .class(styles.selectionCount)
                     .children(model.selected.length === 0 ? 'Select threads' : `${model.selected.length} selected`),
                   Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.DoneSelected() })
-                    .attr('id', 'done-selected')
+                    .attr('id', domId('done-selected'))
                     .class(buttonClasses.ghostSm)
                     .children('Mark done'),
                   Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.ArchiveSelected() })
