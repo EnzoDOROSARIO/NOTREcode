@@ -51,9 +51,7 @@ import { PageVisibility } from '@notrecode/web-plugin/visibility'
  * The column's frame is its first render, from that state alone: its cards, loading or empty, never move the thread.
  */
 
-const Cards = Schema.Array(
-  Schema.Struct({ ...ContextCardView.fields, readAt: Schema.optionalKey(Schema.Number), kept: Schema.optionalKey(Schema.Boolean) }),
-)
+const Cards = Schema.Array(Schema.Struct({ ...ContextCardView.fields, readAt: Schema.optionalKey(Schema.Number), kept: Schema.optionalKey(Schema.Boolean) }))
 type Cards = typeof Cards.Type
 
 /** The newest cards of each thread tab: the column reads, the strip draws the same. */
@@ -244,8 +242,7 @@ const readBudget = Duration.seconds(15)
  */
 const firstAnswerMillis = 400
 
-const dated = (cards: Cards) =>
-  Effect.map(Clock.currentTimeMillis, readAt => cards.map(card => (card.unread === true ? card : { ...card, readAt })))
+const dated = (cards: Cards) => Effect.map(Clock.currentTimeMillis, readAt => cards.map(card => (card.unread === true ? card : { ...card, readAt })))
 
 const cardsAsked = { threadId: Schema.String, since: Schema.NullOr(Schema.Number), cards: Schema.Array(Schema.String) }
 

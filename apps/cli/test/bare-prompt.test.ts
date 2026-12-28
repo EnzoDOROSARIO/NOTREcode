@@ -96,7 +96,7 @@ describe('a bare prompt is not a command', () => {
     () =>
       Effect.gen(function* () {
         const { home, project } = yield* scratch
-        const text = "explain $HOME `date` don't \"expand\"\nagain"
+        const text = 'explain $HOME `date` don\'t "expand"\nagain'
         const quoted = "'explain $HOME `date` don'\\''t \"expand\"\nagain'"
         assert.isTrue((yield* runCliIn({ home, project, args: ['threads', 'list'] })).success)
         const explicit = yield* runMainIn({ home, project, args: [text], terminal: true })

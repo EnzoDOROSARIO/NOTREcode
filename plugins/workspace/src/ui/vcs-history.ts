@@ -1482,11 +1482,7 @@ const marksBar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
                 h.span
                   .key(revision.changeId)
                   .class(styles.refusedLine)
-                  .children(
-                    'Can’t abandon “',
-                    h.span.class(styles.refusedTitle).children(revision.description || 'No description'),
-                    `”: ${why}`,
-                  ),
+                  .children('Can’t abandon “', h.span.class(styles.refusedTitle).children(revision.description || 'No description'), `”: ${why}`),
               )),
         )
   const abandon = allowed

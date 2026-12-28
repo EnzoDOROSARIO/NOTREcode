@@ -32,4 +32,3 @@ export const capture = (options: {
     Effect.catch(error => Effect.succeed<Captured>({ stdout: '', stderr: String(error), exitCode: -1 })),
   )
 }
-
