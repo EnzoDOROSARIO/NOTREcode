@@ -34,10 +34,9 @@ const fakeGhScript = [
   'dir=${0%/*}',
   'case "$1 $2" in',
   '  "pr view")',
-  '    count=0',
-  '    if [ -f "$dir/views" ]; then count=$(cat "$dir/views"); fi',
-  '    count=$((count + 1))',
-  '    printf \'%s\\n\' "$count" > "$dir/views"',
+  // One appended line per look: two looks at once would lose a count that is read, raised and written back.
+  '    printf \'view\\n\' >> "$dir/views"',
+  '    count=$(($(wc -l < "$dir/views")))',
   '    if [ -f "$dir/unique" ]; then',
   '      body=$(printf \'{"state":"OPEN","url":"https://github.com/acme/app/pull/12","title":"Unique","mergedAt":null,"reviewDecision":null,"headRefOid":"h%s","comments":[],"statusCheckRollup":[]}\' "$count")',
   '    else',
@@ -146,7 +145,7 @@ const fakeGh = (): Effect.Effect<Fixture, never, Scope.Scope | FileSystem.FileSy
     const waitFor = (name: string, predicate: (text: string) => boolean = text => text.length > 0) =>
       read(name).pipe(Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: predicate }), Effect.orDie)
     const waitLines = (name: string, count: number) => waitFor(name, text => text.split('\n').filter(line => line.trim() !== '').length >= count)
-    const views = Effect.map(read('views'), text => Number(text.trim() || '0'))
+    const views = Effect.map(lines('views'), looks => looks.length)
 
     return {
       dir,
@@ -156,7 +155,7 @@ const fakeGh = (): Effect.Effect<Fixture, never, Scope.Scope | FileSystem.FileSy
       read,
       waitFor,
       views,
-      waitViews: count => waitFor('views', text => Number(text.trim() || '0') >= count),
+      waitViews: count => waitLines('views', count),
       lines,
       waitLines,
       send: line => write('stream-fifo', `${line}\n`),
@@ -586,7 +585,7 @@ describe('github.pr event listening', () => {
         yield* ctx.waitFor('view-waiting', text => text.trim() === '4')
         yield* ctx.release()
         yield* source.next(event => keyOf(event).endsWith(':push:h4'))
-        const fifth = yield* ctx.waitFor('views', text => Number(text.trim() || '0') >= 5).pipe(Effect.timeoutOption('300 millis'))
+        const fifth = yield* ctx.waitViews(5).pipe(Effect.timeoutOption('300 millis'))
         assert.isTrue(Option.isNone(fifth), 'the burst caused one look (h4), not one look per event')
         assert.strictEqual(yield* ctx.views, 4)
       }),
