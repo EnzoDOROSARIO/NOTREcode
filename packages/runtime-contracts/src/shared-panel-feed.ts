@@ -77,7 +77,7 @@ export const sharedPanelsSet = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Set or remove keys of one shared panel, all of them or none. Runs when a person uses the panel; an agent may only where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry.',
+    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry.',
   input: Schema.Struct({
     thread: PanelThread,
     kind: PanelKind,

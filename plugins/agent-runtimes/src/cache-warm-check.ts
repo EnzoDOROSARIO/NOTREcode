@@ -48,7 +48,7 @@ export const agentExternalCacheWarmClaim = defineOperation({
   id: 'agent.external.cacheWarm.claim',
   kind: 'mutation',
   description:
-    "Claims one keep-warm call of a Claude Code turn, if that turn is still the thread's newest Claude turn and nothing runs on the thread. Fails with the reason it may not be sent. Changes nothing stored.",
+    "Claims one keep-warm call of a Claude Code turn, if that turn is still the thread's newest Claude turn and nothing runs on the thread. Fails with the reason it may not be sent. Runs only when a keep-warm call is due; changes nothing stored.",
   input: Schema.Struct({
     agent: Schema.String,
     threadId: Schema.String,

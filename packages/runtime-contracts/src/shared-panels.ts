@@ -72,7 +72,7 @@ export const sharedPanelsRefresh = defineOperation({
   id: 'sharedPanels.refresh',
   kind: 'mutation',
   description:
-    'Tells every open view of a kind in a thread to ask its owner again which panel it stands for. The owning plugin calls it after that answer changed; it stores nothing.',
+    "Tells every open view of a kind in a thread to ask its owner again which panel it stands for. Runs only when the owning plugin's answer changed; it stores nothing.",
   input: Schema.Struct({ thread: PanelThread, kind: PanelKind }),
   output: Schema.Void,
 })
