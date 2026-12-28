@@ -73,7 +73,24 @@ describe('web: Browser use', () => {
             title: 'Your orders',
             outline: ['- button "Show the delivery date" [ref=e1]', '- button "Pay €42.00" [ref=e2]'],
           })
-          const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-browser-use-bin-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-browser-use-managers-' })
+          const bin = path.join(root, 'bin')
+          // Which manager the setup card names is the host's answer, and hosts disagree: npm is installed here with its
+          // programs out of this server's PATH, elsewhere with them on it. Two stubs answer as npm and pnpm do, so the test
+          // says which ones install here instead: npm's global folder is `bin`, reached by this session's PATH, and it
+          // moves to `npm-prefix`, which nothing reaches, once the file `npm-folder` holds it.
+          const npmPrefix = path.join(root, 'npm-prefix')
+          const folderFile = path.join(root, 'npm-folder')
+          const stub = (name: string, answers: string) =>
+            Effect.gen(function* () {
+              const file = path.join(bin, name)
+              yield* fs.writeFileString(file, `#!/bin/sh\ncase "$*" in\n${answers}\nesac\n`)
+              yield* fs.chmod(file, 0o755)
+            })
+          yield* fs.makeDirectory(bin, { recursive: true })
+          yield* fs.writeFileString(folderFile, root)
+          yield* stub('npm', `  --version) echo 10.9.2 ;;\n  'prefix -g') cat '${folderFile}' ;;\n  *) exit 0 ;;`)
+          yield* stub('pnpm', `  --version) echo 12.23.0 ;;\n  'bin -g') echo '${bin}' ;;\n  *) exit 0 ;;`)
           const artifacts = path.join(import.meta.dirname, '..', 'artifacts')
           const { invoke, open, pageErrors, paths } = yield* openSession(replies, {
             // The question, the answer and a lifted stop are the owner's: the page speaks as this scratch home's owner.
@@ -99,7 +116,8 @@ describe('web: Browser use', () => {
           yield* click(first, '#discover-toggle')
           yield* seeVisible(first, '#discover-toggle[data-state="enabled"]', 20_000)
 
-          // Nothing is installed: the first step is the one to take, and it says what to run.
+          // Nothing is installed: the first step is the one to take, and it says what to run, npm's own line while this
+          // server reaches npm's programs.
           yield* onBoth((page, viewport) =>
             Effect.gen(function* () {
               yield* openPlugin(page)
@@ -111,6 +129,14 @@ describe('web: Browser use', () => {
               yield* seeFits(page)
               yield* showSteps(page)
               yield* shoot(page, viewport, 'set-up')
+            }),
+          )
+          // The same step, read again where npm's programs are not on this server's PATH: pnpm's line, the version still pinned.
+          yield* fs.writeFileString(folderFile, npmPrefix)
+          yield* onBoth(page =>
+            Effect.gen(function* () {
+              yield* click(page, `${step('browse', 'current')} [data-part="setup-check"]`)
+              yield* seeText(page, step('browse', 'current'), 'pnpm add -g @opencode/browse@0.5.2')
             }),
           )
           // Back from the terminal, the same page looks again when asked to.
