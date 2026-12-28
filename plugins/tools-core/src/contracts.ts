@@ -889,8 +889,6 @@ export const downloadOperations = [fsDownload, fsDownloadBytes] as const
  */
 const codeLoading: ReadonlyMap<string, string | undefined> = new Map([
   ['config.import', 'install'],
-  ['dsh.import', undefined],
-  ['dsh.sync', undefined],
   ['installation.update', undefined],
   ['packs.install', undefined],
   ['packs.remove', undefined],

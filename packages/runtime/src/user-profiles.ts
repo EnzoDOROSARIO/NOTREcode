@@ -89,7 +89,7 @@ const minimal: UserProfileFile = {
 /**
  * Every first-party built-in that is safe to turn on for one person on one machine. Left out on purpose: plugins that
  * open the installation to others or the network (relay, members, discovery, pools, drafts), run foreign code
- * (external-hooks, dsh-compat), watch remote services on their own (pr-steward, watchtower), read other tools' files
+ * (external-hooks), watch remote services on their own (pr-steward, watchtower), read other tools' files
  * (sessions), and the capability built-ins each `notre` command already turns on when it needs them (models, tools, agent-loop…).
  */
 const fullBuiltins = ['tracing', 'budgets', 'backlog', 'task-collab', 'prompt-stash', 'policies', 'references', 'agent-plan'] as const

@@ -341,9 +341,6 @@
         "external-hooks": {
           "source": "notrecode:standard"
         },
-        "dsh-compat": {
-          "source": "notrecode:standard"
-        },
         "policies": {
           "source": "notrecode:standard"
         },

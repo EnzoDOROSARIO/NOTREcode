@@ -61,7 +61,6 @@
     "@notrecode/draft-names",
     "@notrecode/drafts",
     "@notrecode/drop",
-    "@notrecode/dsh-compat",
     "@notrecode/evals",
     "@notrecode/external-hooks",
     "@notrecode/fabric",

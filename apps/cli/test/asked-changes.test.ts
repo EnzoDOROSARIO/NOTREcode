@@ -55,8 +55,6 @@ const previewed: ReadonlyArray<{ readonly id: string; readonly shows: Given; rea
   { id: 'plugins.publish', shows: { push: false }, does: { write: true } },
   { id: 'presets.leave', shows: { name: 'zen' }, does: { name: 'zen', confirm: true } },
   { id: 'config.import', shows: { apply: false }, does: { apply: true, confirm: true } },
-  { id: 'dsh.import', shows: { path: 'a', dryRun: true }, does: { path: 'a' } },
-  { id: 'dsh.sync', shows: { dryRun: true }, does: {} },
   { id: 'installation.dropLocalChanges', shows: {}, does: { confirm: true } },
   { id: 'profiles.import', shows: {}, does: { apply: true } },
   { id: 'workspaces.landAll', shows: {}, does: { confirm: true } },

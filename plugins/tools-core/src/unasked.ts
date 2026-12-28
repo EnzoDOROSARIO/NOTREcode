@@ -377,7 +377,6 @@ export const unasked = {
     'docklayout.presets.save',
     'docklayout.reset',
     'docklayout.set',
-    'dsh.policies',
     'fs.reveal',
     'health.dismiss',
     'host.open',

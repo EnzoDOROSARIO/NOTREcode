@@ -88,7 +88,6 @@ const open = {
     'code.applyAction',
     'improve.apply',
     'codemode.run',
-    'dsh.policies',
     'peers.thread.act',
     'peers.thread.approve',
     'peers.thread.manage',

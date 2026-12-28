@@ -119,7 +119,6 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"cloud-sessions","enabled":false,"conditional":false,"people":false,"operations":["cloud.*"]},
   {"id":"compositions","enabled":true,"conditional":false,"people":false,"operations":["operations.configure","operations.options","compositions.*"]},
   {"id":"external-hooks","enabled":false,"conditional":true,"people":false,"operations":["hooks.*"]},
-  {"id":"dsh-compat","enabled":false,"conditional":false,"people":false,"operations":["dsh.*"]},
   {"id":"policies","enabled":false,"conditional":false,"people":false,"operations":["policies.*"]},
   {"id":"references","enabled":false,"conditional":false,"people":false,"operations":["references.*"]},
   {"id":"agent-plan","enabled":true,"conditional":false,"people":false,"operations":["todos.*"]},

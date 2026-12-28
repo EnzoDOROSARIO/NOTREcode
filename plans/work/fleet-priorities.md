@@ -44,7 +44,7 @@ this order, before more UI work:
 3. An audit of Effect requirements (the `R` channel), Layers and type holes across the repository, turned into orders.
 4. Deferred until then (UI): every UI region a slot (VISION 1.30), a typed dialog API (10.56), plugin mention providers
    (10.57), a typed SDK for Module plugins and typed panel parameters.
-5. Low: plugins in other languages and DSH plugin compatibility (VISION 1.17, 1.20, 1.22).
+5. Low: plugins in other languages and DSH plugin compatibility (VISION 1.17, 1.20, 1.22). DSH plugin compatibility removed 28 December 2026, owner's choice, ask f5t7tjn4.
 
 ## Agreed fleet work (owner, 2026-12-01)
 

@@ -104,12 +104,6 @@ export const adapters: ReadonlyArray<string> = [
   // 'net'`, each handed to the wrapper as the thing it must refuse.
   "plugins/codemode/test/sandbox.system.test.ts: import('fs",
   "plugins/codemode/test/sandbox.system.test.ts: from 'net",
-  // The confinement probe: the `require('net')` / `require('fs')` lines are the program whose OS policy is measured
-  // (dsh-compat, run twice: once under the prefix and once without it).
-  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('net",
-  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
-  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('net",
-  "plugins/dsh-compat/test/policy-linux.system.test.ts: require('fs",
   // The worker's `-e` program counts the entries of the workspace it runs in: `require("fs")` is the child's import.
   'plugins/fleet/test/exec.test.ts: require("fs',
   // The unwritable-directory test's `-e` program holds its run open until the test writes the release file, which it polls
@@ -362,8 +356,6 @@ export const processReaders: ReadonlyArray<string> = [
   // The agent-browser sidecar child reads its profile directory from argv and talks over stdin/stdout, before any Effect
   // runtime exists; the supervisor that spawns it is a normal Effect service.
   'plugins/agent-browser/src/sidecar.ts',
-  // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
-  'plugins/dsh-compat/src/runner.ts',
   // The leak globalSetup points TMPDIR at this run's own temporary root in vitest's main process, before any worker or
   // child exists to inherit it: Effect reads the environment (`Config`) but has no way to set it.
   'tooling/test-leaks/global.ts',

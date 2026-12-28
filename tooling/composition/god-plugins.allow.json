@@ -235,12 +235,6 @@
       "reason": "`git.ts` and `jj.ts` are two backends of one operation surface (`contracts.ts` shapes both), so the interface is already the plugin's boundary; capture, blobs and rewind are the one checkpoint."
     },
     {
-      "plugin": "plugins/dsh-compat",
-      "verdict": "keep",
-      "concerns": ["profile", "package resolution", "runner"],
-      "reason": "Compatibility with a DSH profile: read the profile, resolve its packages, run them through one runner. Splitting would leave a runner with nothing to run."
-    },
-    {
       "plugin": "plugins/webmcp",
       "verdict": "keep",
       "concerns": ["bridge", "driver", "polyfill"],
