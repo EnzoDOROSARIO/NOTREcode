@@ -24,6 +24,8 @@ stubRows('the queue of one host', {
   looks: 5,
   notes: 5,
   turns: 9,
+  'sender-gone': 4,
+  'sender-stays': 5,
   patience: 6,
   passed: 1,
 })

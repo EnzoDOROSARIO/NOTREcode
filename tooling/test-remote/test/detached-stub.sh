@@ -438,6 +438,42 @@ check "a long landing run first in line: the short run takes the seat, and the l
 fresh_queue
 fi
 
+# A run whose workspace folder is gone leaves the queue, seen by the next send from the same machine. Nothing serves the queue, so all wait.
+switch=$T/a/d/leave-when-gone
+sent_from() { # FOLDER [WORDS]; the id of a run a copy of this workspace there sent
+  local at=$1; shift; mkdir -p "$(dirname "$at")"; cp -R "$T/w" "$at"; (cd "$at" && queue unit "${@:-t/one.test.ts}")
+}
+send() { echo "// $1" >t/two.test.ts; NOTRECODE_TEST_DETACHED_OWNER=$1 queue unit t/two.test.ts >/dev/null; }
+word() { cat "$T/a/d/runs/$1/from"; }
+if want 'sender-gone'; then
+hosts a=a
+gone=$(sent_from "$T/ws/gone"); rm -r "$T/ws/gone"; send first; off=$(state "$gone"); touch "$switch"; send second; cp "$T/err" "$T/said"
+check "a waiting run leaves at the next send once its folder is gone, and without the host's file it stays" '[ "$off" = waiting ] && [ "$(state "$gone")" = done ]'
+check "the sender is told which one, and the run's log says why" 'grep -q "$gone left the queue, its workspace gone is gone" "$T/said" && grep -q "the workspace that sent this is gone" "$T/a/d/runs/$gone/log"'
+remote wait "$gone" 0 >/dev/null; rc=$?
+check "waiting for it is no red, and says why it never ran" '[ $rc = 2 ] && grep -q "$gone never ran: the workspace that sent it is gone" "$T/err"'
+fix=$(sent_from "$T/ws/fix" --main-red t/one.test.ts); raised=$(sent_from "$T/ws/raised" t/hold.test.ts); on_a raise "$raised" landing >/dev/null
+rm -r "$T/ws/fix" "$T/ws/raised"; send third; on_a gone "$fix" "$(word "$fix")" >"$T/kept"; on_a gone "$raised" "$(word "$raised")" >>"$T/kept"
+check "a landing run never leaves, also one raised after it was sent, and also when the host is told so" '[ "$(state "$fix")$(state "$raised")" = waitingwaiting ] && [ "$(paste -sd, "$T/kept")" = kept,kept ]'
+fi
+if want 'sender-stays'; then
+hosts a=a; mkdir -p "$T/a/d"; touch "$switch"; echo '// quiet' >t/three.test.ts
+quiet=$(sent_from "$T/ws/quiet" t/three.test.ts); echo 1000 >"$T/a/d/runs/$quiet/order"
+away=$(XDG_CACHE_HOME=$T/cache-2 sent_from "$T/ws/away" t/silent.test.ts); far=$(sent_from "$T/disk/far" t/silent.test.ts t/three.test.ts)
+old=$(sent_from "$T/ws/old" t/hold.test.ts t/three.test.ts); echo - >"$T/a/d/runs/$old/from"
+rm -r "$T/ws/away" "$T/disk" "$T/ws/old"; send fourth
+check "silence proves nothing: a run that waits for years stays while its folder is there" '[ "$(state "$quiet")" = waiting ]'
+check "one from another machine stays, one whose parent folder is missing too, and one that names no folder" '[ "$(word "$away")" != - ] && [ "$(state "$away")$(state "$far")$(state "$old")" = waitingwaitingwaiting ]'
+mkdir "$T/disk"
+both=$(sent_from "$T/ws/both" t/one.test.ts t/three.test.ts); joined=$(NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/one.test.ts t/three.test.ts); rm -r "$T/ws/both"; send fifth
+check "one that another workspace joined stays" '[ "$both" = "$joined" ] && [ "$(state "$both")" = waiting ]'
+held=$(sent_from "$T/ws/held" t/one.test.ts t/hold.test.ts); sh -c 'sleep 60; :' x wait "$held" & waiter=$!; until ps -o args= -p $waiter | grep -q "wait $held"; do sleep 0.05; done
+rm -r "$T/ws/held"; send sixth; kept=$(state "$held"); pkill -P $waiter; kill $waiter 2>/dev/null
+check "one that somebody waits for now stays" '[ "$kept" = waiting ]'
+echo running >"$T/a/d/runs/$held/state"; on_a gone "$held" "$(word "$held")" >"$T/kept"
+check "one that has started stays" '[ "$(cat "$T/kept")" = kept ] && [ "$(state "$held")" = running ]'
+fi
+
 # The wait a host names, over lines recorded on 2026-12-26 at 10:02:35. The oldest run on the first host had waited 80 minutes.
 if want 'line-length'; then
 { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d

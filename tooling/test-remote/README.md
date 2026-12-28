@@ -168,6 +168,10 @@ Two reads answer what an agent otherwise opens an ssh session for:
   host, also when `NOTRECODE_TEST_REMOTE_WORKERS` limits the new one to another. `wait` on the replaced id names the new one and
   exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
+- **A waiting run leaves the queue once its workspace folder is gone.** Only proof counts: the folder the run was sent from is
+  missing while its parent is there, seen on the machine that sent it. Silence, a dropped connection or a sleeping laptop prove
+  nothing, a landing run never leaves, and a run another workspace joined stays. `wait` on one that left says so and exits 2, never a red. On: `touch ~/.cache/notrecode/test-remote/detached/leave-when-gone`
+  on each host; off: `rm` it. The switch is on the host (`host.sh`, `gone`); the sender side is `sendAlone`, `detached-main.ts`.
 - **A typecheck or a preflight says first that `handover` is the check before a handover**, in one line, a preflight with the lines it is
   for (the final version of a change to a registration, operation, flag, setting, feature entry or generated file), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
 - **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the

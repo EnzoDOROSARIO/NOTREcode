@@ -959,7 +959,16 @@ case $verb in
     waiting_of "${3:-}" "${4:-}" | sed 's/^/mine /'
     # The times this host recorded for them go back.
     printf '%s\n' "$wanted" | older_of "${1:-}" "${3:-}" "${5:-}" "${6:--}" "${4:-}"
-    printf '%s\n' "$wanted" | same_tree "${1:-}" "${5:-}" "${8:--}"
+    same=$(printf '%s\n' "$wanted" | same_tree "${1:-}" "${5:-}" "${8:--}"); [[ -z $same ]] || echo "$same"
+    # Another workspace may join these now, so the end of the first sender's folder no longer ends them (`gone`).
+    while read -r _ r _; do
+      [[ -n $r && -f $runs/$r/state ]] || continue
+      line_of "$runs/$r/owner"; [[ $got = "${3:-}" ]] || : >"$runs/$r/shared"
+    done <<<"known ${1:-} -"$'\n'"$same"
+    # Which folder each run that waits came from: the machine it is on looks whether it is still there.
+    [[ ! -e $root/leave-when-gone ]] || for r in $(ids waiting); do
+      line_of "$runs/$r/from" -; [[ $got = - || -e $runs/$r/shared ]] || is_landing "$r" || echo "from $r $got"
+    done
     printf '%s\n' "$wanted" | awk -F'\t' 'NR==FNR{want[$1]=1;next} $1 in want{ms[$1]=$2} END{for(f in ms)print "ms " ms[f] " " f}' - "$root/durations.tsv"
     # The client sends no test that runs jj to a host with another version of it than its own (tools.ts).
     space=$(jj --no-pager --color=never --version 2>/dev/null); [[ $space =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; echo "tool jj ${BASH_REMATCH[0]:-none}"
@@ -968,6 +977,7 @@ case $verb in
     # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -)
     # REQUEST (the command it belongs to) LINE (the change it is a version of, or -) RANK (landing, urgent or -) FREES (the runs it will replace, with commas, or `any`: admit it whatever waits)
     # WAITED (the milliseconds it waited on the host it moved from: its place in the queue counts them)
+    # FROM (base64url of the sending machine's own id, a tab and the workspace folder, or -)
     # stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
@@ -976,6 +986,7 @@ case $verb in
     [[ ${11:--} =~ ^(-|[A-Z_]+=[A-Za-z0-9_.-]+(,[A-Z_]+=[A-Za-z0-9_.-]+)*)$ ]] || { echo "bad recording switch" >&2; exit 2; }
     [[ ${12:-$id}${13:--} =~ ^[A-Za-z0-9-]+$ ]] || { echo "bad request" >&2; exit 2; }
     [[ ${16:-0} =~ ^[0-9]+$ ]] || { echo "bad waiting time" >&2; exit 2; }
+    [[ ${17:--} =~ ^(-|[A-Za-z0-9_-]+)$ ]] || { echo "bad sender" >&2; exit 2; }
     [[ -d $root/repo.git ]] || git init -q --bare "$root/repo.git"
     mkdir -p -- "$root/incoming"; part=$(mktemp -d "$root/incoming/XXXXXXXX"); trap 'rm -rf -- "$part"' EXIT
     perl -e 'binmode STDIN; my $n = shift; while ($n > 0) { my $r = sysread(STDIN, my $b, $n); exit 1 unless $r; syswrite(STDOUT, $b); $n -= $r }' "$7" >"$part/files" || exit 74
@@ -984,6 +995,8 @@ case $verb in
     git -C "$root/repo.git" merge-base --is-ancestor refs/heads/main "$3" 2>/dev/null || ! git -C "$root/repo.git" rev-parse -q --verify refs/heads/main >/dev/null && git -C "$root/repo.git" update-ref refs/heads/main "$3"
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
+    # FROM: the sender's machine and workspace folder, or -.
+    printf '%s\n' "${17:--}" >"$part/from"
     now=$(now_ms); echo $((now - ${16:-0})) >"$part/order"; printf 'submitted\t%s\n' "$now" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
     printf '%s\n' "${12:-$id}" >"$part/request"; printf '%s\n' "${13:--}" >"$part/line"; [[ ${14:--} = landing || ${14:--} = urgent ]] && : >"$part/${14}"
     # Counted again here, one submit at a time: two commands sent together each saw a free place.
@@ -1054,6 +1067,18 @@ case $verb in
     # A run asked for again with a rank is the one that waits here already: it moves up instead of being sent twice.
     valid_id "$1"; [[ $2 = landing || $2 = urgent ]] || { echo "bad rank" >&2; exit 2; }
     [[ $(state_of "$1") = waiting ]] && : >"$runs/$1/$2" && echo raised;;
+  gone)
+    # ID FROM: the machine that sent this run says that the workspace folder is no longer there. It leaves only while it waits and
+    # the host's file `leave-when-gone` is there, never as a landing run, one another workspace may have joined or one that is waited for.
+    valid_id "$1"; dir=$runs/$1
+    if [[ ! -e $root/leave-when-gone || ${2:--} = - || $(state_of "$1") != waiting || -e $dir/landing || -e $dir/shared || $(cat "$dir/from" 2>/dev/null) != "${2:-}" ]]; then echo kept; exit 0; fi
+    # Not `grep -q`: under pipefail it ends `ps` early, and that reads as no match.
+    if ps -eo args= | grep -E " (wait|started) $1( |\$)" >/dev/null; then echo kept; exit 0; fi
+    # Taken first, so a run the queue has started stays. A landing or a shared mark that came in meanwhile puts it back.
+    take "$1" leaving || { echo kept; exit 0; }
+    if [[ -e $dir/landing || -e $dir/shared ]]; then mv -- "$dir/leaving" "$dir/state"; echo kept; exit 0; fi
+    echo "[queue] the workspace that sent this is gone, so it left the queue before it started: not a red test" >>"$dir/log"
+    echo 77 >"$dir/rc"; set_state "$1" 'done'; rm -f -- "$dir/leaving"; wake; echo left;;
   replace)
     # Its state goes first, by the rename that only one can win: what the queue has started stays.
     valid_id "$1"; valid_id "$2"; dir=$runs/$1

@@ -66,6 +66,8 @@ export interface HostStatus {
   readonly older: ReadonlyArray<OlderPart>
   /** Other runs on their way that test the same tree, with how many of the requested files their part here holds. */
   readonly sameTree: ReadonlyArray<{ readonly id: string; readonly attempt: number; readonly files: number }>
+  /** The sender word (see `senderWordOf`) of each run that waits here and has one. */
+  readonly senders: ReadonlyArray<{ readonly id: string; readonly from: string }>
 }
 
 export const parseStatus = (workerId: string, text: string): HostStatus => {
@@ -75,12 +77,14 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
   const waiting: Array<{ readonly id: string; readonly request: string }> = []
   const older: Array<OlderPart> = []
   const sameTree: Array<HostStatus['sameTree'][number]> = []
+  const senders: Array<HostStatus['senders'][number]> = []
   for (const line of text.split('\n')) {
     const [key = '', ...rest] = line.split(' ')
     const [id = '', second = '', covered, files, whole] = rest
     if (key === 'mine') waiting.push({ id, request: second })
     else if (key === 'older') older.push({ id, waiting: second === 'waiting', covered: covered === 'yes', files: Number(files), whole: Number(whole) })
     else if (key === 'same') sameTree.push({ id, attempt: Number(second), files: Number(covered) })
+    else if (key === 'from') senders.push({ id, from: second })
     else if (key === 'tool') tools.set(id, second)
     else if (key === 'ms') durations.set(rest.slice(1).join(' '), Number(rest[0]))
     else fields.set(key, rest.join(' '))
@@ -115,8 +119,37 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     waitingLimit: fields.has('waiting-limit') ? count('waiting-limit') : Number.POSITIVE_INFINITY,
     older,
     sameTree,
+    senders,
   }
 }
+
+/** The word a sender gives with its runs: its machine and its workspace folder, so a host can tell whose folder is gone. */
+export const senderWordOf = (machine: string, folder: string): string => Base64Url.encode(`${machine}\t${folder}`)
+
+export type FolderState = 'there' | 'missing' | 'unknown'
+
+/** The folder a sender word names on this machine and the folder above it; nothing for another machine or a word that is not one. */
+export const watchedFolders = (machine: string, from: string): ReadonlyArray<string> => {
+  const [word = '', folder = ''] = Result.getOrElse(Base64Url.decodeString(from), () => '').split('\t')
+  if (machine === '' || word !== machine || !folder.startsWith('/') || folder === '/') return []
+
+  return [folder, folder.slice(0, folder.lastIndexOf('/')) || '/']
+}
+
+/**
+ * The waiting runs whose sender is gone. Proof only: the word names this machine, the workspace folder is missing while its
+ * parent is there. Silence, another machine, a folder that cannot be seen, a missing parent or no word all leave the run be.
+ */
+export const goneSenders = (input: {
+  readonly machine: string
+  readonly senders: ReadonlyArray<{ readonly host: string; readonly id: string; readonly from: string }>
+  readonly stateOf: (folder: string) => FolderState
+}): ReadonlyArray<{ readonly host: string; readonly id: string; readonly from: string; readonly folder: string }> =>
+  input.senders.flatMap(sender => {
+    const [folder = '', parent = ''] = watchedFolders(input.machine, sender.from)
+
+    return folder !== '' && input.stateOf(folder) === 'missing' && input.stateOf(parent) === 'there' ? [{ ...sender, folder }] : []
+  })
 
 /**
  * The runs a request takes the place of: an earlier version of the same change whose every file is asked for again, with
@@ -460,6 +493,13 @@ export const redsOf = (result: FileReport): ReadonlyArray<string> => {
   return result.reds?.length ? result.reds.map(name => `${result.file} > ${name}`) : [result.file]
 }
 
+/** The exit code host.sh writes for a waiting run that left the queue because its workspace folder is gone. */
+const leftTheQueue = 77
+
+/** Whether a part of this run never started because the workspace that sent it is gone. */
+export const neverRan = (reports: ReadonlyArray<PartReport>): boolean =>
+  newestParts(reports).some(part => part.state === 'done' && part.exitCode === leftTheQueue)
+
 /** What host.sh writes as the exit code of a run it has no result of, in words. */
 const lostResults: ReadonlyMap<number | undefined, string> = new Map([
   [undefined, 'it ended without an exit code'],
@@ -472,6 +512,7 @@ const lostResults: ReadonlyMap<number | undefined, string> = new Map([
     76,
     'its memory limit beside a landing gate stopped it, and in 30 minutes no moment without a gate came to repeat it; or its host was needed for something else and limited it (the log says which): that is not a red test, send it again',
   ],
+  [leftTheQueue, 'the workspace that sent it is gone, so it left the queue before it started: that is not a red test'],
 ])
 
 /** Why an ended part says nothing about the change, or `undefined` when its exit code is that of the tests. */

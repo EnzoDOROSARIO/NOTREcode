@@ -3,6 +3,7 @@ import { Base64Url } from 'effect/encoding'
 import { sshArgs } from '../connection.ts'
 import {
   freerHost,
+  goneSenders,
   hasPlace,
   heldBy,
   joins,
@@ -12,8 +13,10 @@ import {
   parseStatus,
   planParts,
   replacedBy,
+  senderWordOf,
   slowedByGate,
   verdictOf,
+  watchedFolders,
   wholeTreeNotice,
 } from '../detached.ts'
 import { stubRows } from './stub-part.ts'
@@ -215,6 +218,41 @@ describe('a check of the whole tree before a handover', () => {
   it('is told nothing for test files, or when the run is part of a landing', () => {
     for (const project of ['unit', 'handover']) assert.isUndefined(wholeTreeNotice({ project, landing: false }))
     assert.isUndefined(wholeTreeNotice({ project: 'typecheck', landing: true }))
+  })
+})
+
+describe('a run whose sender is gone', () => {
+  const word = senderWordOf('m1', '/work/ws')
+  const stateOf = (table: Record<string, 'there' | 'missing'>) => (folder: string) => table[folder] ?? 'unknown'
+  const sender = (from: string) => ({ host: 'a', id: 'run01', from })
+  const gone = (machine: string, from: string, table: Record<string, 'there' | 'missing'>) =>
+    goneSenders({ machine, senders: [sender(from)], stateOf: stateOf(table) }).map(item => item.id)
+
+  it('leaves a waiting run whose workspace folder is missing while its parent is there', () => {
+    assert.deepStrictEqual(gone('m1', word, { '/work/ws': 'missing', '/work': 'there' }), ['run01'])
+  })
+
+  it('keeps it when the folder is there, when its parent is missing or cannot be seen, and when the folder is unknown', () => {
+    assert.deepStrictEqual(gone('m1', word, { '/work/ws': 'there', '/work': 'there' }), [])
+    assert.deepStrictEqual(gone('m1', word, { '/work/ws': 'missing', '/work': 'missing' }), [])
+    assert.deepStrictEqual(gone('m1', word, { '/work/ws': 'missing' }), [])
+  })
+
+  it('keeps it for another machine, a run with no word, a machine with no name, and a word that is not one', () => {
+    assert.deepStrictEqual(gone('m2', word, { '/work/ws': 'missing', '/work': 'there' }), [])
+    assert.deepStrictEqual(gone('m1', '-', { '/work/ws': 'missing', '/work': 'there' }), [])
+    assert.deepStrictEqual(gone('', word, { '/work/ws': 'missing', '/work': 'there' }), [])
+    assert.deepStrictEqual(gone('m1', 'not a word!', { '/work/ws': 'missing', '/work': 'there' }), [])
+  })
+
+  it('names the folder and its parent a word stands for, and nothing for the root', () => {
+    assert.deepStrictEqual(watchedFolders('m1', word), ['/work/ws', '/work'])
+    assert.deepStrictEqual(watchedFolders('m1', senderWordOf('m1', '/')), [])
+  })
+
+  it('reads the sender words a host reports, one per run that has one', () => {
+    assert.deepStrictEqual(parseStatus('a', `from run01 ${word}`).senders, [{ id: 'run01', from: word }])
+    assert.deepStrictEqual(parseStatus('a', 'queued 0').senders, [])
   })
 })
 

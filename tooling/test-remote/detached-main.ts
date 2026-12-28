@@ -9,6 +9,7 @@ import {
   Option,
   Path,
   type PlatformError,
+  Random,
   Ref,
   Schedule,
   Schema,
@@ -27,6 +28,8 @@ import { sshArgs } from './connection.ts'
 import {
   behindGateSeconds,
   freerHost,
+  type FolderState,
+  goneSenders,
   slowedByGate,
   hasPlace,
   heldBy,
@@ -42,8 +45,11 @@ import {
   type Part,
   placesTaken,
   planParts,
+  neverRan,
   replacedBy,
+  senderWordOf,
   verdictOf,
+  watchedFolders,
   wholeTreeNotice,
   withoutResult,
 } from './detached.ts'
@@ -519,6 +525,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       )
       return { code: 2, state: 'ended', reports } as const
     }
+    if (verdict.reds.length === 0 && neverRan(reports)) {
+      yield* Console.error(
+        `${id} never ran: the workspace that sent it is gone, so it left the queue. That is not a red test; send it again from another workspace.`,
+      )
+      return { code: 2, state: 'ended', reports } as const
+    }
     for (const part of reports) {
       if (part.state === 'unknown') continue
       const at = (name: string) => part.events.get(name) ?? 0
@@ -658,6 +670,29 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const landingWorkspace = yield* fs.exists(path.resolve(landingMark))
   // One command, however many runs it is split into.
   const request = (yield* digest.digestHex(Digest.sha256, utf8.encode(`${path.resolve('.')} ${String(yield* Clock.currentTimeNanos)}`))).slice(0, 12)
+  /**
+   * An id for this machine, made at the first send: a folder missing here says nothing about the same path on another one. Of
+   * two sends that make it at once the first one written counts. Empty when it cannot be read or made; such a run stays queued.
+   */
+  const machineName = Effect.fn('detached machine')(function* () {
+    const file = path.join(shared, 'machine')
+    const kept = fs.readFileString(file).pipe(
+      Effect.map(text => text.trim()),
+      Effect.orElseSucceed(() => ''),
+    )
+    const existing = yield* kept
+    if (/^[a-z0-9]+$/u.test(existing)) return existing
+    const seed = [yield* Clock.currentTimeNanos, yield* Random.nextInt, yield* Random.nextInt, path.resolve('.')].join(' ')
+    const made = (yield* digest.digestHex(Digest.sha256, utf8.encode(seed))).slice(0, 16)
+    const written = yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+      Effect.andThen(fs.writeFileString(file, `${made}\n`, { flag: 'wx' })),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    const name = written ? made : yield* kept
+
+    return /^[a-z0-9]+$/u.test(name) ? name : ''
+  })
   /** The change this workspace is on, or the one under an empty `@`. Without jj, or without an answer, nothing is ever replaced. */
   const line = yield* execText({
     binary: 'jj',
@@ -698,6 +733,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       yield* fs.writeFileString(sentFile, `${host.workerId}\n`, { flag: 'a' })
       // What a later `wait` needs to send this part to another host.
       const parts = [...sent.parts.filter(other => other.files[0] !== part.files[0]), { ...part, workerId: host.workerId, sshTarget: worker.sshTarget }]
+      const machine = yield* machineName()
       if (moved) yield* fs.writeFileString(`${sentFile}.json`, yield* Effect.orDie(encodeSent({ ...sent, parts })))
       yield* call(
         worker,
@@ -721,6 +757,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
           // How long, not since when: the hosts' clocks differ.
           String(moved && !asNew ? Math.max(0, (yield* Clock.currentTimeMillis) - sent.sentAt) : 0),
+          // Where it came from, so that it can leave the queue once this folder is gone.
+          machine === '' ? '-' : senderWordOf(machine, path.resolve('.')),
         ],
         concat(mine, pack),
       )
@@ -836,6 +874,23 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         tried: parsed.workers.map(worker => worker.workerId),
         hint: `Tried ${parsed.workers.map(worker => worker.workerId).join(', ')}. Check \`ssh <host> true\`, or do what the lines above name.`,
       })
+    // Nobody collects a run whose workspace is gone. Only the machine it came from can see that; the host has the last word (`gone`).
+    const machine = yield* machineName()
+    const candidates = hosts.flatMap(host => host.senders.map(item => ({ host: host.workerId, ...item })))
+    const looked = new Map<string, FolderState>()
+    for (const folder of new Set(candidates.flatMap(item => watchedFolders(machine, item.from)))) {
+      const there = yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => undefined))
+      looked.set(folder, there === undefined ? 'unknown' : there ? 'there' : 'missing')
+    }
+    for (const gone of goneSenders({ machine, senders: candidates, stateOf: folder => looked.get(folder) ?? 'unknown' })) {
+      const worker = pauses.kept.find(item => item.workerId === gone.host)
+      if (worker === undefined) continue
+      const left = yield* call(worker, ['gone', gone.id, gone.from]).pipe(
+        Effect.map(answer => answer.trim() === 'left'),
+        Effect.orElseSucceed(() => false),
+      )
+      if (left) yield* Console.error(`[remote] ${gone.host}: ${gone.id} left the queue, its workspace ${path.basename(gone.folder)} is gone`)
+    }
     const asked = yield* Clock.currentTimeMillis
     let moves: Moves | undefined
     let answering = id
