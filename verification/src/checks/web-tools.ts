@@ -1,9 +1,15 @@
 import * as NodeDns from '@effect/platform-node/NodeDns'
+import { layerNodeHttpOptions } from '@effect/platform-node/NodeHttpClient'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { webFetch, webSearch, webToolsPlugin } from '@notrecode/web-tools'
-import { Context, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { WebSearchFailed, WebSearchUnavailable, type SearchProvider, webProviders } from '@notrecode/web-tools/contracts'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { type Check, CheckFailure, Checks } from '../check.ts'
+
+/** What `web.search` can fail with in this check: the search's own failures, a timeout, or the kernel's refusal. */
+type SearchFailure = Cause.TimeoutError | WebSearchFailed | WebSearchUnavailable | InvokeError | WireError
 
 const failure = (what: string) => (error: { readonly message: string; readonly _tag?: string }) =>
   new CheckFailure({
@@ -120,5 +126,126 @@ export const fetchPublic: Check = {
       yield* Checks.requireThat(local._tag === 'Failure', 'localhost was fetched: the guard did not refuse it')
 
       return Checks.passed('example.com fetched and extracted; localhost refused', Checks.quote(page.content, 4))
+    }),
+}
+
+const freeIndexQueries = {
+  web: 'raft consensus algorithm',
+  papers: 'raft consensus',
+  code: 'raft',
+  models: 'whisper',
+} as const
+
+const queryFor = (provider: SearchProvider) => {
+  const kinds = provider.kinds ?? []
+  if (kinds.includes('web')) return { about: 'web' as const, query: freeIndexQueries.web }
+  if (kinds.includes('papers')) return { about: 'papers' as const, query: freeIndexQueries.papers }
+  if (kinds.includes('code')) return { about: 'code' as const, query: freeIndexQueries.code }
+  return { about: 'models' as const, query: freeIndexQueries.models }
+}
+
+const invalidHitOf = (hit: { readonly url: string; readonly title: string; readonly snippet: string }) => {
+  const problems: Array<string> = []
+  if (!hit.url.startsWith('http')) problems.push(`url ${hit.url} does not start with http`)
+  if (hit.title.trim() === '') problems.push('empty title')
+  if (/<[^>]+>/u.test(hit.snippet)) problems.push('snippet holds a tag')
+  return problems.length === 0 ? undefined : problems.join(', ')
+}
+
+/** What a failed search says, whichever layer refused: read here, at the boundary, once. */
+const FailureFacts = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  nextFreeAt: Schema.optionalKey(Schema.Int),
+})
+type FailureFacts = typeof FailureFacts.Type
+
+const failedSearch = (error: SearchFailure): FailureFacts => Option.getOrElse(Schema.decodeUnknownOption(FailureFacts)(error), () => ({}))
+
+/** What went wrong: a search failure keeps its own message, a kernel refusal its. */
+const messageOf = (error: SearchFailure) => failedSearch(error).message ?? 'the search did not finish'
+
+/** When the first paused index is free again, as `WebSearchUnavailable` carries it. */
+const pausedAtOf = (error: SearchFailure) => {
+  const facts = failedSearch(error)
+  return facts._tag === 'WebSearchUnavailable' ? facts.nextFreeAt : undefined
+}
+
+/**
+ * WT5: with no key and the default config, every free index answers one real query through the Node HTTP client, which
+ * leaves gzip to the provider layer. All thirteen run at the same time, one request each, limit 3, never a retry.
+ */
+export const freeIndexesLive: Check = {
+  id: 'web-tools/free-indexes',
+  title: 'Each free index answers a real query without a key',
+  cost: 'none',
+  ledger: 'WT5',
+  requires: {
+    note: 'network access to the 13 free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, huggingface, github, stackexchange, npm)',
+  },
+  run: () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        webToolsPlugin({
+          expose: false,
+          dns: NodeDns.layer,
+          pinnedHttp: lookup => layerNodeHttpOptions({ lookup }),
+        }),
+      ]).pipe(Effect.mapError(failure('the web-tools plugin did not load')))
+      const providers = yield* kernel.invoke(webProviders, {}).pipe(Effect.mapError(failure('web.providers failed')))
+      const free = providers.filter(provider => provider.free === true)
+      if (free.length === 0)
+        return yield* new CheckFailure({
+          message: 'no free index is registered',
+          hint: 'Free indexes are on by default under web-tools.freeIndexes; check the web-tools plugin.',
+        })
+      const entries = yield* Effect.forEach(
+        free,
+        provider =>
+          Effect.gen(function* () {
+            const { about, query } = queryFor(provider)
+            const exit = yield* Effect.exit(kernel.invoke(webSearch, { query, provider: provider.id, limit: 3, about }).pipe(Effect.timeout('40 seconds')))
+            if (Exit.isSuccess(exit)) {
+              const result = exit.value
+              if (result.results.length === 0) {
+                const pause = result.paused.find(each => each.provider === provider.id)
+                if (pause !== undefined) return { ok: false, line: `${provider.id}: paused until ${new Date(pause.until).toISOString()}` }
+                return { ok: false, line: `${provider.id}: empty` }
+              }
+              const invalid = result.results.flatMap(hit => {
+                const problem = invalidHitOf(hit)
+                return problem === undefined ? [] : [`${hit.url}: ${problem}`]
+              })
+              if (invalid.length > 0) return { ok: false, line: `${provider.id}: failed: a hit is not normalized: ${invalid.join('; ')}` }
+              const first = result.results[0]
+              return {
+                ok: true,
+                line: `${provider.id}: ok ${result.results.length} hit(s) — ${first?.title ?? ''} — ${first?.url ?? ''}`,
+              }
+            }
+            const reason = exit.cause.reasons.find(each => each._tag === 'Fail')
+            if (reason === undefined || reason._tag !== 'Fail')
+              return {
+                ok: false,
+                line: `${provider.id}: failed: ${Cause.pretty(exit.cause).split('\n')[0] ?? 'the search did not finish'}`,
+              }
+            const pausedAt = pausedAtOf(reason.error)
+            if (pausedAt !== undefined) return { ok: false, line: `${provider.id}: paused until ${new Date(pausedAt).toISOString()}` }
+
+            return { ok: false, line: `${provider.id}: failed: ${messageOf(reason.error)}` }
+          }),
+        { concurrency: 'unbounded' },
+      )
+      const lines = entries.map(entry => entry.line)
+      const evidence = lines.join('\n')
+      const notOk = entries.filter(entry => !entry.ok)
+      if (notOk.length > 0)
+        return yield* new CheckFailure({
+          message: `${notOk.length} of ${entries.length} free indexes did not return valid hits:\n${lines.join('\n')}`,
+          hint: 'Each line is one index. A paused one names when it is free again; `notre web providers` shows what is registered.',
+          evidence,
+        })
+
+      return Checks.passed(`${entries.length} free indexes answered one real query each with normalized hits`, evidence)
     }),
 }

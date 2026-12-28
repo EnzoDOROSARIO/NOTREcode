@@ -1,7 +1,20 @@
 $ notre web providers
-ID          NAME               CONFIGURED  SETUP
-searxng     SearXNG            yes         {"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled)
-brave       Brave Search       no          {"id":"brave","apiKey":"secret:BRAVE"} and export NOTRECODE_SECRET_BRAVE
-tavily      Tavily             no          {"id":"tavily","apiKey":"secret:TAVILY"} and export NOTRECODE_SECRET_TAVILY
-exa         Exa                no          {"id":"exa","apiKey":"secret:EXA"} and export NOTRECODE_SECRET_EXA
-duckduckgo  DuckDuckGo (HTML)  no          {"id":"duckduckgo"} (no key; scrapes the HTML page)
+ID             KIND          READY  SETUP
+searxng        all           yes    url of your instance, JSON format enabled
+brave          all           no     key secret:BRAVE (NOTRECODE_SECRET_BRAVE)
+tavily         all           no     key secret:TAVILY (NOTRECODE_SECRET_TAVILY)
+exa            all           no     key secret:EXA (NOTRECODE_SECRET_EXA)
+duckduckgo     all           no     no key; scrapes the HTML page
+mwmbl          web           no     off: freeIndexes.mwmbl
+wikipedia      web           no     off: freeIndexes.wikipedia
+hackernews     web           no     off: freeIndexes.hackernews
+wiby           web           no     off: freeIndexes.wiby
+openalex       papers        no     off: freeIndexes.openalex
+crossref       papers        no     off: freeIndexes.crossref
+arxiv          papers        no     off: freeIndexes.arxiv
+europepmc      papers        no     off: freeIndexes.europepmc
+doaj           papers        no     off: freeIndexes.doaj
+huggingface    models        no     off: freeIndexes.huggingface
+github         code, models  no     off: freeIndexes.github
+stackexchange  code          no     off: freeIndexes.stackexchange
+npm            code          no     off: freeIndexes.npm

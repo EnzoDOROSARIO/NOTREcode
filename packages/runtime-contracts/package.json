@@ -37,6 +37,7 @@
     "./heard": "./src/heard.ts",
     "./health": "./src/health.ts",
     "./held-runs": "./src/held-runs.ts",
+    "./host-http-client": "./src/host-http-client.ts",
     "./http-streams": "./src/http-streams.ts",
     "./page-frame": "./src/page-frame.ts",
     "./person-only": "./src/person-only.ts",

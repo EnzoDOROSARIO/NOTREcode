@@ -1,7 +1,9 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { HostHttpClient } from '@notrecode/runtime-contracts/host-http-client'
 import { lazyDns } from '@notrecode/runtime-contracts/lazy-dns'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { Effect } from 'effect'
+import { Effect, Layer, Option } from 'effect'
+import { HttpClient } from 'effect/http'
 import type { WebToolsConfig } from './config.ts'
 import { webToolsPlugin } from './plugin.ts'
 
@@ -21,10 +23,13 @@ export const nodeWebToolsPlugin = async (config: WebToolsConfig) => {
     operations: declared.operations ?? [],
     setup: Effect.gen(function* () {
       const secrets = yield* Secrets
+      const hostHttpClient = yield* Effect.serviceOption(HostHttpClient)
       return yield* webToolsPlugin({
         config,
         dns: nodeDns,
-        pinnedHttp: lookup => layerNodeHttpOptions({ lookup }),
+        ...(Option.isSome(hostHttpClient)
+          ? { http: Layer.succeed(HttpClient.HttpClient, hostHttpClient.value) }
+          : { pinnedHttp: lookup => layerNodeHttpOptions({ lookup }) }),
         resolveSecret: ref => secrets.resolve(ref),
       }).setup
     }),

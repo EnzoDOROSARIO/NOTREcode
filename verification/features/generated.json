@@ -3003,6 +3003,18 @@
         ]
       }
     },
+    "web-tools/free-indexes": {
+      "cli": {
+        "files": [
+          "plugins/web-tools/artifacts/generated/web.search.txt",
+          "plugins/web-tools/artifacts/generated/web.providers.txt"
+        ],
+        "from": [
+          "op:web.search",
+          "op:web.providers"
+        ]
+      }
+    },
     "web-tools/search": {
       "cli": {
         "files": [

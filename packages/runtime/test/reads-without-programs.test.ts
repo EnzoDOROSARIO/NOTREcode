@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { AnyOperation } from '@notrecode/kernel/operation'
-import { Clock, Deferred, Effect, Exit, Layer, Path, Predicate, Schema, SchemaAST, Sink, Stream } from 'effect'
+import { Clock, Deferred, Effect, Exit, Layer, Path, Predicate, Ref, Schema, SchemaAST, Sink, Stream } from 'effect'
+import { HttpClient, HttpClientError } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
 import { local } from '../src/index.ts'
@@ -153,6 +154,19 @@ describe('reads while no program answers', () => {
             },
           },
         })
+        const requested = yield* Ref.make<ReadonlyArray<string>>([])
+        const refusing = HttpClient.make(request =>
+          Ref.update(requested, seen => [...seen, request.url]).pipe(
+            Effect.andThen(
+              Effect.fail(
+                new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({ request, description: `the read test refuses the network: ${request.url}` }),
+                }),
+              ),
+            ),
+          ),
+        )
+        const httpClient = Layer.succeed(HttpClient.HttpClient, refusing)
 
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -215,9 +229,20 @@ describe('reads while no program answers', () => {
             { waitsForAProgram: [], answersNow: [] },
             'waitsForAProgram: answer with what is known and refresh behind the answer. answersNow: delete their lines',
           )
+          const web = calls.filter(call => call.id.startsWith('web.'))
+          assert.includeMembers(
+            web.map(call => call.id),
+            ['web.fetch', 'web.providers', 'web.request', 'web.search', 'web.provider.mwmbl', 'web.provider.arxiv', 'web.provider.npm'],
+          )
+          assert.deepStrictEqual(
+            web.filter(call => !answered.has(call.id)).map(call => call.id),
+            [],
+            'every web.* read answers without reaching the network',
+          )
+          assert.isAtLeast((yield* Ref.get(requested)).length, 1, 'the web reads asked the refusing HTTP client')
         }).pipe(
           Effect.provide(
-            local({ project: dirs.project, pluginLoad: 'off' }).pipe(
+            local({ project: dirs.project, pluginLoad: 'off', httpClient }).pipe(
               Layer.provide(Layer.merge(environment({ NOTRECODE_HOME: dirs.home, HOME: dirs.home }), programs(silent))),
             ),
           ),

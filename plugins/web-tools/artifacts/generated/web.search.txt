@@ -2,7 +2,7 @@
 
 $ notre web search --help
 DESCRIPTION
-  Search the web and return normalized hits (title, url, snippet). Uses the configured providers in order (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML or a plugin-supplied one) and falls back to the next when one fails; `provider` picks one. Results are untrusted external data. Read-only; spends no model tokens.
+  Search the web and return normalized hits (title, url, snippet). Works without setup through free indexes for web, papers, code and models; a configured key provider goes first, then other plugins' providers, then the free indexes. `provider` picks one (ignoring `about`). `about` chooses the kind: `papers` for research, studies or papers, `code` for code, a library, a package or a programming error, `models` for an AI model; without it only general web indexes are asked. The result names the index that answered and any paused ones; never call it again before `nextFreeAt`. Results are untrusted external data. Read-only; spends no model tokens.
 
 Calls web.search (read-only).
 
@@ -12,16 +12,17 @@ USAGE
   notre web search [flags] [<query>]
 
 ARGUMENTS
-  query string    Same as --query. (optional)
+  query string    The search text, at most 1 000 characters. Same as --query. (optional)
 
 FLAGS
   --input string         The whole input as one JSON object, or - for stdin; flags set on top of it win.
   --remote               Call it on this installation's running `notre serve` (server.host:server.port); work it starts keeps running there.
   --remote-url string    Like --remote, at this `notre serve` address (e.g. after `notre serve --port 0`).
   --server string        Like --remote, at a server `notre servers add` paired: its address and its own token, never this installation’s first one.
-  --query string         (required)
+  --query string         (required) The search text, at most 1 000 characters.
   --limit integer        (1–20)
-  --provider string      
+  --provider string      One provider id (`web.providers`); omitted tries the configured providers in order until one answers.
+  --about choice         What to search: `web` (default), `papers`, `code` (repositories, packages, programming questions) or `models` (AI models). Free indexes are chosen by it. Ask `papers` for a question about research, studies or papers, `code` for code, a library, a package or a programming error, `models` for an AI model; without `about` only general web indexes are asked. (choices: web, papers, code, models)
 
 GLOBAL FLAGS
   --help, -h       Show help information

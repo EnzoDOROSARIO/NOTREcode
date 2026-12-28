@@ -262,7 +262,7 @@
       "plugin": "plugins/web-tools",
       "verdict": "keep",
       "concerns": ["search providers", "fetch", "html to markdown"],
-      "reason": "`defineSearchProvider`/`registerSearchProvider` are the interface with five built-in providers registered through them exactly as a third-party provider would; `web.search` knows none of them by name."
+      "reason": "`defineSearchProvider`/`registerSearchProvider` are the interface with five built-in keyed or self-hosted providers and thirteen free indexes registered through them exactly as a third-party provider would; `web.search` knows none of them by name."
     },
     {
       "plugin": "plugins/drafts",

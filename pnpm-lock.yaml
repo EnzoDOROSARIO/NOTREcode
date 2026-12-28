@@ -12051,6 +12051,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1

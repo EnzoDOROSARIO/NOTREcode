@@ -24,6 +24,26 @@ export const ProviderConfig = Schema.Union([
 export type ProviderConfig = typeof ProviderConfig.Type
 export type ProviderId = ProviderConfig['id']
 
+const freeIndex = (title: string, description: string) => Schema.optionalKey(Schema.Boolean).annotate({ title, description, default: true })
+
+/** Free indexes searched without a key; each is on by default. */
+const FreeIndexesConfig = Schema.Struct({
+  mwmbl: freeIndex('Mwmbl', 'Small, community-built web index.'),
+  wikipedia: freeIndex('Wikipedia', 'Wikipedia articles.'),
+  hackernews: freeIndex('Hacker News', 'Hacker News stories.'),
+  wiby: freeIndex('Wiby', 'Hand-picked small and old-web pages.'),
+  openalex: freeIndex('OpenAlex', 'Scholarly works and authors.'),
+  crossref: freeIndex('Crossref', 'Scholarly article records.'),
+  arxiv: freeIndex('arXiv', 'Preprints.'),
+  europepmc: freeIndex('Europe PMC', 'Life-science articles and preprints.'),
+  doaj: freeIndex('DOAJ', 'Open-access journal articles.'),
+  github: freeIndex('GitHub', 'Repositories and AI models.'),
+  stackexchange: freeIndex('Stack Exchange', 'Programming questions and answers.'),
+  npm: freeIndex('npm', 'npm packages.'),
+  huggingface: freeIndex('Hugging Face', 'AI models and datasets.'),
+}).annotate({ description: 'Free indexes searched without a key, each on by default.' })
+type FreeIndexesConfig = typeof FreeIndexesConfig.Type
+
 /** `plugins.builtin.web-tools.config`. Every field is optional; the defaults are safe for an agent on a laptop. */
 export const WebToolsConfig = Schema.Struct({
   /** Web fetch: the body and character limits, timeout, redirect hops, allowed hosts and the ETag response cache. */
@@ -63,9 +83,9 @@ export const WebToolsConfig = Schema.Struct({
   /** Web search: the providers tried, in order, and the default result limit. */
   search: Schema.optionalKey(
     Schema.Struct({
-      /** Providers tried in this order; keys are `secret:` references. None configured: web.search says how to add one. */
+      /** Providers tried in this order; keys are `secret:` references. With none, the free indexes answer. */
       providers: Schema.optionalKey(Schema.Array(ProviderConfig)).annotate({
-        description: 'Providers tried in this order; keys are `secret:` references. None configured: web.search says how to add one.',
+        description: 'Providers tried in this order; keys are `secret:` references. With none, the free indexes answer.',
       }),
       /** Results returned when the call sets no `limit`. Default 8. */
       maxResults: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxSearchResults }))).annotate({
@@ -73,5 +93,7 @@ export const WebToolsConfig = Schema.Struct({
       }),
     }).annotate({ description: 'Web search: the providers tried, in order, and the default result limit.' }),
   ),
+  /** Free indexes searched without a key, each on by default. */
+  freeIndexes: Schema.optionalKey(FreeIndexesConfig),
 })
 export type WebToolsConfig = typeof WebToolsConfig.Type

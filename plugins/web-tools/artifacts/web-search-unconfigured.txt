@@ -1,3 +1,3 @@
 $ notre web search rust
 error: no web search provider is configured
-hint: Add one to plugins.builtin.web-tools.config.search.providers in config.json: {"id":"brave","apiKey":"secret:BRAVE"} and export NOTRECODE_SECRET_BRAVE; or {"id":"tavily","apiKey":"secret:TAVILY"} and export NOTRECODE_SECRET_TAVILY; or {"id":"exa","apiKey":"secret:EXA"} and export NOTRECODE_SECRET_EXA; or {"id":"searxng","url":"https://your-searxng.example"} (JSON format enabled); or {"id":"duckduckgo"} (no key; scrapes the HTML page). `notre web providers` lists them.
+hint: Every free index is switched off: turn one back on under web-tools.freeIndexes, or add a provider under web-tools.search with `notre config edit` (brave: key secret:BRAVE (NOTRECODE_SECRET_BRAVE); tavily: key secret:TAVILY (NOTRECODE_SECRET_TAVILY); exa: key secret:EXA (NOTRECODE_SECRET_EXA); searxng: url of your instance, JSON format enabled; duckduckgo: no key; scrapes the HTML page). `notre web providers` lists them.

@@ -6,13 +6,16 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Dns } from 'effect/net'
+import { SqlClient } from 'effect/sql'
 import { allowListOf } from './address-guard.ts'
 import { defaultMaxBytes, defaultMaxChars, defaultSearchResults, operations, webFetch, webProviders, webRequest, webSearch } from './contracts.ts'
 import { makeFetcher } from './fetcher.ts'
 import { WebToolsConfig } from './config.ts'
+import { type FreeIndexId, freeIndexes } from './free-indexes.ts'
 import { guardedLookup, type NodeLookup } from './pinned-lookup.ts'
 import { builtinProviderPlan, builtinProviders, type ResolveSecret } from './providers.ts'
-import { makeSearch, orderProviders } from './search.ts'
+import { makeLimitStore } from './search-limits.ts'
+import { makeSearch, ProviderOrder } from './search.ts'
 import { webToolViews } from './ui-metadata.ts'
 
 export interface WebToolsOptions {
@@ -31,6 +34,8 @@ export interface WebToolsOptions {
   readonly dns?: Layer.Layer<Dns.Dns>
   /** Mark the operations as agent, MCP, CLI and palette tools; bound only when the mcp plugin is in the generation. Default true. */
   readonly expose?: boolean
+  /** Overrides each free index's endpoint. Tests only. */
+  readonly endpoints?: Readonly<Partial<Record<FreeIndexId, string>>>
 }
 
 const exposures = exposeTools({
@@ -65,6 +70,8 @@ const exposures = exposeTools({
         _tag: 'Text',
         lines: [
           { status: '{provider}: {results|count} result(s) for "{query}" (untrusted web content)' },
+          { status: '[[{note}]]' },
+          { each: 'paused', lines: [{ status: 'paused {provider} until {until|time}: {reason}' }] },
           { each: 'skipped', lines: [{ status: 'skipped {provider}: {error}' }] },
           { each: 'results', empty: 'no results', lines: ['{@index}. {title}', '   {url}', '[[   {snippet}]]'] },
         ],
@@ -79,8 +86,12 @@ const exposures = exposeTools({
         _tag: 'Table',
         columns: [
           { label: 'ID', value: '{id}' },
-          { label: 'NAME', value: '{name}' },
-          { label: 'CONFIGURED', value: '{configured|map:true=yes,*=no}' },
+          { label: 'KIND', value: '{kinds|join:, |default:all}' },
+          {
+            label: 'READY',
+            value:
+              '[[{paused|guard}paused until {paused.until|time}]][[{paused|missing:1|guard}{configured|guard}yes]][[{paused|missing:1|guard}{configured|no:1|guard}no]]',
+          },
           { label: 'SETUP', value: '{setup}' },
         ],
         empty: 'no web search provider is registered',
@@ -97,7 +108,7 @@ const defaultUserAgent = 'Mozilla/5.0 (compatible; notrecode-web-tools/0.1; +htt
  */
 export const webToolsPlugin = (options: WebToolsOptions = {}) => {
   const config = options.config ?? {}
-  const providers = builtinProviderPlan(config.search?.providers ?? [])
+  const providers = builtinProviderPlan(config, options.endpoints === undefined ? {} : { endpoints: options.endpoints })
   return definePlugin({
     id: 'web-tools',
     version: '0.1.0',
@@ -129,18 +140,29 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
         userAgent: settings.fetch?.userAgent ?? defaultUserAgent,
       }).pipe(Effect.provideContext(context))
 
-      const search = makeSearch({ defaultLimit: settings.search?.maxResults ?? defaultSearchResults })
-      const order = orderProviders({ order: (settings.search?.providers ?? []).map(each => each.id), builtins: builtinProviders.map(each => each.id) })
+      const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
+      const limits = yield* makeLimitStore(sql)
+      const search = makeSearch({ defaultLimit: settings.search?.maxResults ?? defaultSearchResults, limits })
+      const order = ProviderOrder.of({
+        order: (settings.search?.providers ?? []).map(each => each.id),
+        builtins: builtinProviders.map(each => each.id),
+        free: freeIndexes.map(each => each.id),
+      })
       const contributions = [
         contribute(webFetch).impl({ name: 'http', run: input => fetcher.fetch(input).pipe(Effect.provideContext(context)) }),
         contribute(webRequest).impl({ name: 'http', run: input => fetcher.request(input).pipe(Effect.provideContext(context)) }),
         contribute(webSearch).impl({ name: 'providers', run: search }),
         contribute(webProviders).impl({ name: 'registry', run: () => Effect.succeed([]) }),
-        contribute(webProviders).finalize({ name: 'order', band: 'outermost', map: providers => Effect.succeed(order(providers)) }),
+        contribute(webProviders).finalize({
+          name: 'order',
+          band: 'outermost',
+          map: providers => Effect.flatMap(Effect.succeed(order(providers)), ProviderOrder.annotatePaused(limits)),
+        }),
         ...providers.contributions({ resolveSecret: options.resolveSecret, http }),
         contributeUi({ plugin: 'web-tools', entries: webToolViews }),
       ]
       if (options.expose === false) return contributions
+
       return [
         ...contributions,
         whenLoaded(exposures),

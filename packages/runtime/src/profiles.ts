@@ -62,6 +62,7 @@ import {
   SubscriptionRef,
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { HttpClient } from 'effect/http'
 import { type BuiltinPlugin, distributionBuiltins, enabledBuiltinIds, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { distributedBuiltinIds } from './distribution-entries.ts'
 import { resolveSharing, type SharingHold, sharingFromConfig, sharingHolds } from './sharing.ts'
@@ -98,6 +99,7 @@ import { type BuiltinProbation, makeBuiltinProbation } from './builtin-probation
 import { pluginsDisable } from './plugin-switch-contracts.ts'
 import type { RestartAsk } from './restart-asks.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
+import { HostHttpClient } from '@notrecode/runtime-contracts/host-http-client'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import type { InstallationReads } from '@notrecode/runtime-contracts/installation-reads'
@@ -190,6 +192,11 @@ export interface ProfileOptions {
    * SQLite or Durable Object store boots and live-reloads the runtime the same way.
    */
   readonly configStore?: Layer.Layer<ConfigStore, unknown, FileSystem.FileSystem | Path.Path>
+  /**
+   * HTTP client the plugins use when they would otherwise reach the network through their platform client, provided as
+   * `HostHttpClient` (web-tools reads only that service). Tests pass one that refuses every request; a host may pass its own.
+   */
+  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>
   /**
    * Apply configuration edits as they happen (`ConfigStore.changes`). Default: on for the server profile and whenever
    * plugin files are watched (`plugins.load: watch`), off for one-shot commands. `config.set` applies either way.
@@ -676,6 +683,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         ...providedLayers,
+        ...(options.httpClient === undefined
+          ? []
+          : [Layer.provideMerge(Layer.effect(HostHttpClient, Effect.service(HttpClient.HttpClient)), options.httpClient)]),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
         envSecrets,

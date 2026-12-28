@@ -2,12 +2,12 @@ import { WebToolsConfig } from './config.ts'
 
 /**
  * Web search and fetch (`web.fetch`, `web.search`, `web.providers`). On by default: nothing touches the network until a
- * call, and search answers with a setup hint until a provider is configured.
+ * call, and search answers without a key through free indexes for web, papers, code and models.
  */
 export const webToolsBuiltin = {
   id: 'web-tools',
   description:
-    'Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).',
+    'Web fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web search: free indexes for web, papers, code and models with no key, plus keyed providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo).',
   enabledByDefault: true,
   config: WebToolsConfig,
   manifest: {

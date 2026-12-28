@@ -18,6 +18,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
     "parse5": "8.1.1"
   },
@@ -32,7 +33,7 @@
       "./video-links"
     ],
     "name": "Web search and fetch",
-    "description": "web.fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web.search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML).",
+    "description": "web.fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web.search over free indexes (on by default) and pluggable keyed providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML).",
     "capabilities": {
       "operations": [
         "web.*"

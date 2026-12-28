@@ -31,7 +31,7 @@ import { startupBudgetCheck } from './startup.ts'
 import { webPluginsUnderLoad } from './web-plugins.ts'
 import { webScreenshots } from './web-screenshots.ts'
 import { webSearchProviderChecks } from './web-search-providers.ts'
-import { braveSearch, fetchPublic } from './web-tools.ts'
+import { braveSearch, fetchPublic, freeIndexesLive } from './web-tools.ts'
 
 /**
  * Every periodic check, in the order the report lists them: the providers and the CLIs, the accounts they sign in with
@@ -79,6 +79,7 @@ export const checks: ReadonlyArray<Check> = [
   bootBudgetCheck,
   runsFaultSweep,
   fetchPublic,
+  freeIndexesLive,
   ...webSearchProviderChecks,
   webScreenshots,
   webPluginsUnderLoad,

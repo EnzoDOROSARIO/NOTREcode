@@ -46,6 +46,22 @@ const fixture = Effect.gen(function* () {
   }).pipe(Effect.provideContext(context))
 })
 
+const freeOff = {
+  mwmbl: false,
+  wikipedia: false,
+  hackernews: false,
+  wiby: false,
+  openalex: false,
+  crossref: false,
+  arxiv: false,
+  europepmc: false,
+  doaj: false,
+  github: false,
+  stackexchange: false,
+  npm: false,
+  huggingface: false,
+}
+
 const withConfig = (config: Schema.Json) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -60,7 +76,11 @@ const withConfig = (config: Schema.Json) =>
 // boots in one 10 s test timed out there three times in a day), so each test runs two of them with room for that load.
 const configured = Effect.gen(function* () {
   const base = yield* fixture
-  const dirs = yield* withConfig({ fetch: { allowHosts: ['127.0.0.1'] }, search: { providers: [{ id: 'searxng', url: `${base}/searx` }] } })
+  const dirs = yield* withConfig({
+    fetch: { allowHosts: ['127.0.0.1'] },
+    search: { providers: [{ id: 'searxng', url: `${base}/searx` }] },
+    freeIndexes: freeOff,
+  })
   const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
   return { base, run }
@@ -116,8 +136,11 @@ describe('notre web', () => {
 
         const providers = yield* run(['web', 'providers'])
         assert.isTrue(providers.success, providers.output)
-        assert.match(providers.stdout, /^searxng\s+SearXNG\s+yes/mu)
-        assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+apiKey secret:BRAVE/mu)
+        assert.notInclude(providers.stdout, '…', 'no row of web providers is cut')
+        assert.match(providers.stdout, /^ID\s+KIND\s+READY\s+SETUP$/mu)
+        assert.match(providers.stdout, /^searxng\s+all\s+yes\s+url of your instance, JSON format enabled$/mu)
+        assert.match(providers.stdout, /^brave\s+all\s+no\s+key secret:BRAVE \(NOTRECODE_SECRET_BRAVE\)$/mu)
+        assert.match(providers.stdout, /^mwmbl\s+web\s+no\s+off: freeIndexes\.mwmbl$/mu)
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
           name: 'web-providers',
@@ -134,7 +157,7 @@ describe('notre web', () => {
     () =>
       Effect.gen(function* () {
         const base = yield* fixture
-        const guarded = yield* withConfig({})
+        const guarded = yield* withConfig({ freeIndexes: freeOff })
         const blocked = yield* runMainIn({ home: guarded.home, project: guarded.project, args: ['web', 'fetch', `${base}/notes`] })
         assert.strictEqual(blocked.exitCode, 1)
         assert.include(blocked.stderr, 'is a loopback address')
@@ -151,6 +174,9 @@ describe('notre web', () => {
         assert.strictEqual(unconfigured.exitCode, 1)
         assert.include(unconfigured.stderr, 'no web search provider is configured')
         assert.include(unconfigured.stderr, 'secret:BRAVE')
+        assert.include(unconfigured.stderr, 'Every free index is switched off')
+        assert.include(unconfigured.stderr, 'tavily: key secret:TAVILY (NOTRECODE_SECRET_TAVILY)')
+        assert.lengthOf(unconfigured.stderr.match(/freeIndexes/gu) ?? [], 1, 'freeIndexes is named exactly once')
         yield* recordOutput({
           directory: 'apps/cli/artifacts',
           name: 'web-search-unconfigured',

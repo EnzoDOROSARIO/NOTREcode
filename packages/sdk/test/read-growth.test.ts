@@ -76,6 +76,9 @@ const scansAllowed: ReadonlyArray<{ readonly table: string; readonly like: RegEx
 const outside =
   /^(?:agentBrowser|backup|branchMap|browser|compute|disk|doctor|fleet|fork|fs|host|landing|models|peers|quota|terminal|toolchain|tunnel|updates?|vcs|webmcp|workspaces?)\./u
 
+/** The web reads that reach the network: `web.providers` stays measured. */
+const outsideWeb = /^web\.(?:search|fetch|request|provider\..+)$/u
+
 const InputSchema = Schema.Struct({
   properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   required: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -114,7 +117,7 @@ const callsOf = (contracts: typeof Contracts.Type, ids: Parameters<typeof known>
   const values = new Map<string, Schema.Json>(Object.entries(known(ids)))
 
   return contracts.operations
-    .filter(operation => operation.kind === 'query' && !outside.test(operation.id))
+    .filter(operation => operation.kind === 'query' && !outside.test(operation.id) && !outsideWeb.test(operation.id))
     .flatMap(operation => {
       const { properties = {}, required = [] } = inputOf(operation.input)
       if (required.some(name => !values.has(name))) return []

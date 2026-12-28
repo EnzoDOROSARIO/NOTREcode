@@ -56,8 +56,8 @@
     },
     {
       "id": "search",
-      "title": "Search without a browser, through the provider you configured",
-      "summary": "web.search asks the providers in `web-tools.search` order (Brave, Tavily, Exa, SearXNG, DuckDuckGo) and falls back past a failing one, honouring `maxResults` and an explicit provider. Provider keys are `secret:ALIAS` references, and with no provider configured the answer says how to add one.",
+      "title": "Search without a browser, with no key needed",
+      "summary": "web.search asks configured keyed providers in `web-tools.search` order (Brave, Tavily, Exa, SearXNG, DuckDuckGo) first, then free indexes on by default for web, papers, code and models. A provider at its limit is paused until its reset and the next one answers; `about` picks the kind, `maxResults` and an explicit provider are honoured, and with everything switched off the answer says how to add a provider or turn a free index back on.",
       "surfaces": ["cli", "agent"],
       "operations": ["web.search"],
       "settings": ["web-tools.search"],
@@ -77,8 +77,52 @@
           "recording": "plugins/web-tools/artifacts/web-search.txt"
         },
         {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "a full window pauses the provider, the next answers, and the first is back after its window"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "every paused index gives WebSearchUnavailable with the first time one is free"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/search-limits.test.ts",
+          "test": "SQLite store keeps a pause across two opens on one file and shares its count"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/web-tools/artifacts/web-search-unconfigured.txt"
+        }
+      ]
+    },
+    {
+      "id": "free-indexes",
+      "title": "Free indexes answer without a key, and fall through to the next",
+      "summary": "Free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, github, stackexchange, npm, huggingface) are searched without a key and each can be switched off in `web-tools.freeIndexes`. `about` chooses web, papers, code or models; a free index with no hits passes to the next and a note says when only small free web indexes answered.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["web.search", "web.providers"],
+      "settings": ["web-tools.freeIndexes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "about picks the kind and an explicit provider ignores about"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "a free index with no hits goes on to the next, and all empty returns the first empty answer with a note"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/search-limits.test.ts",
+          "test": "counts a fixed window from its first request and resets it after its seconds"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/web-tools/artifacts/generated/web.providers.txt"
         }
       ]
     },

@@ -28,10 +28,23 @@ GLOBAL FLAGS
 [exit 0]
 
 $ notre web providers
-ID          NAME               CONFIGURED  SETUP
-brave       Brave Search       no          apiKey secret:BRAVE, with NOTRECODE_…
-tavily      Tavily             no          apiKey secret:TAVILY, with NOTRECODE…
-exa         Exa                no          apiKey secret:EXA, with NOTRECODE_SE…
-searxng     SearXNG            no          url of your instance, with its JSON …
-duckduckgo  DuckDuckGo (HTML)  no          no key; it scrapes the HTML page
+ID             KIND          READY  SETUP
+brave          all           no     key secret:BRAVE (NOTRECODE_SECRET_BRAVE)
+tavily         all           no     key secret:TAVILY (NOTRECODE_SECRET_TAVILY)
+exa            all           no     key secret:EXA (NOTRECODE_SECRET_EXA)
+searxng        all           no     url of your instance, JSON format enabled
+duckduckgo     all           no     no key; scrapes the HTML page
+mwmbl          web           yes    no key needed
+wikipedia      web           yes    no key needed
+hackernews     web           yes    no key needed
+wiby           web           yes    no key needed
+openalex       papers        yes    no key needed
+crossref       papers        yes    no key needed
+arxiv          papers        yes    no key needed
+europepmc      papers        yes    no key needed
+doaj           papers        yes    no key needed
+huggingface    models        yes    no key needed
+github         code, models  yes    no key needed
+stackexchange  code          yes    no key needed
+npm            code          yes    no key needed
 [exit 0]

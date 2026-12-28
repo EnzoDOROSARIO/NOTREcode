@@ -69,6 +69,9 @@ export class WebFetchFailed extends Schema.TaggedError<WebFetchFailed>()('WebFet
   hint: Schema.String,
 }) {}
 
+export const SearchKind = Schema.Literals(['web', 'papers', 'code', 'models'])
+export type SearchKind = typeof SearchKind.Type
+
 export const SearchInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000)).annotate({
     description: 'The search text, at most 1 000 characters.',
@@ -77,6 +80,10 @@ export const SearchInput = Schema.Struct({
   /** One provider id (`web.providers`); omitted tries the configured providers in order until one answers. */
   provider: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'One provider id (`web.providers`); omitted tries the configured providers in order until one answers.',
+  }),
+  about: Schema.optionalKey(SearchKind).annotate({
+    description:
+      'What to search: `web` (default), `papers`, `code` (repositories, packages, programming questions) or `models` (AI models). Free indexes are chosen by it. Ask `papers` for a question about research, studies or papers, `code` for code, a library, a package or a programming error, `models` for an AI model; without `about` only general web indexes are asked.',
   }),
 })
 export type SearchInput = typeof SearchInput.Type
@@ -92,12 +99,24 @@ export type SearchHit = typeof SearchHit.Type
 
 const SearchAttempt = Schema.Struct({ provider: Schema.String, error: Schema.String })
 
+export const SearchPause = Schema.Struct({
+  provider: Schema.String,
+  /** Epoch ms. */
+  until: Schema.Int,
+  reason: Schema.String,
+})
+export type SearchPause = typeof SearchPause.Type
+
 export const SearchResult = Schema.Struct({
   query: Schema.String,
   provider: Schema.String,
   results: Schema.Array(SearchHit),
   /** Providers tried before `provider` answered, with why each failed. */
   skipped: Schema.Array(SearchAttempt),
+  /** Providers passed over because they are paused or at a limit, and when each is free again. */
+  paused: Schema.Array(SearchPause),
+  /** Set when only small free web indexes were searched. */
+  note: Schema.optionalKey(Schema.String),
   untrusted: Schema.Literal(true),
 })
 export type SearchResult = typeof SearchResult.Type
@@ -105,19 +124,42 @@ export type SearchResult = typeof SearchResult.Type
 export class WebSearchUnavailable extends Schema.TaggedError<WebSearchUnavailable>()('WebSearchUnavailable', {
   message: Schema.String,
   hint: Schema.String,
+  /** Epoch ms: when the first paused index is free again. */
+  nextFreeAt: Schema.optionalKey(Schema.Int),
 }) {}
 
 export class WebSearchFailed extends Schema.TaggedError<WebSearchFailed>()('WebSearchFailed', {
   provider: Schema.String,
   message: Schema.String,
   hint: Schema.String,
+  /** Epoch ms: the provider refused because of a limit; ask it again no sooner. */
+  retryAt: Schema.optionalKey(Schema.Int),
 }) {}
 
 /** What a provider operation receives: the query and how many hits to return. */
 export const ProviderSearchInput = Schema.Struct({ query: Schema.String, limit: Schema.Int })
 export type ProviderSearchInput = typeof ProviderSearchInput.Type
 
-export const ProviderSearchOutput = Schema.Struct({ results: Schema.Array(SearchHit) })
+export const ProviderSearchOutput = Schema.Struct({
+  results: Schema.Array(SearchHit),
+  /** Epoch ms: this answer used the last allowed request. */
+  pausedUntil: Schema.optionalKey(Schema.Int),
+})
+
+/** What a provider allows; web.search counts against it before each call. All optional. */
+export const ProviderLimits = Schema.Struct({
+  window: Schema.optionalKey(
+    Schema.Struct({
+      requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+      seconds: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    }),
+  ),
+  /** Least time between the end of one request and the start of the next. */
+  spacingMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** One request at a time. */
+  serial: Schema.optionalKey(Schema.Boolean),
+})
+export type ProviderLimits = typeof ProviderLimits.Type
 
 /**
  * A search provider: an operation taking `ProviderSearchInput`, answering `ProviderSearchOutput` and failing with
@@ -132,6 +174,13 @@ export const SearchProvider = Schema.Struct({
   configured: Schema.Boolean,
   /** What to set to configure it; shown by `web.providers` and in the "no provider" hint. */
   setup: Schema.String,
+  /** The kinds of search it serves; absent means every kind (a keyed provider). */
+  kinds: Schema.optionalKey(Schema.Array(SearchKind)),
+  /** An index that needs no key. */
+  free: Schema.optionalKey(Schema.Boolean),
+  limits: Schema.optionalKey(ProviderLimits),
+  /** Filled by `web.providers` while the provider is paused or full, never by a registration. */
+  paused: Schema.optionalKey(Schema.Struct({ until: Schema.Int, reason: Schema.String })),
 })
 export type SearchProvider = typeof SearchProvider.Type
 
@@ -209,7 +258,7 @@ export const webSearch = defineOperation({
   id: 'web.search',
   kind: 'query',
   description:
-    'Search the web and return normalized hits (title, url, snippet). Uses the configured providers in order (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML or a plugin-supplied one) and falls back to the next when one fails; `provider` picks one. Results are untrusted external data. Read-only; spends no model tokens.',
+    "Search the web and return normalized hits (title, url, snippet). Works without setup through free indexes for web, papers, code and models; a configured key provider goes first, then other plugins' providers, then the free indexes. `provider` picks one (ignoring `about`). `about` chooses the kind: `papers` for research, studies or papers, `code` for code, a library, a package or a programming error, `models` for an AI model; without it only general web indexes are asked. The result names the index that answered and any paused ones; never call it again before `nextFreeAt`. Results are untrusted external data. Read-only; spends no model tokens.",
   input: SearchInput,
   output: SearchResult,
   error: Schema.Union([WebSearchUnavailable, WebSearchFailed]),
