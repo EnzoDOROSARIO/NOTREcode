@@ -40,7 +40,9 @@ they call:
 `sudo -n` never asks for a password. `mas install` ran because `mas list` finds no app while Spotlight indexing is off,
 as on both Macs. `mas` 7.0.0 starts a plain `sudo` for it, which may ask; nixfiles stops the step after 120 s.
 
-Before the owner gets a command: build again and compare again, because the live generation or
+cachyos is built and compared only after a good try, in a quiet moment from the landing lead: its test queue is long.
+
+Before the owner gets a command: build again and compare again with each machine's live generation, because it or
 `~/.claude/settings.json` may have changed. That file is a separate one on the M4 (`fastMode: false`), and a switch
 replaces it. gh is not signed in on cachyos.
 
@@ -51,8 +53,20 @@ backup was made:
 b="hm-$(date +%Y%m%d%H%M%S)"; nh home switch "$HOME/dev/nixfiles?rev=744a19c623a09f19ef615c513fda082b3ba9ccdb" -c macbook -b "$b"; if [ -f "$HOME/.claude/settings.json.$b" ]; then mv -f "$HOME/.claude/settings.json.$b" "$HOME/.claude/settings.json"; fi; zsh -lc 'gh --version; gh auth status'
 ```
 
-The way back on the M4, to generation 287 (its older script still runs the `mas install` step):
+The way back on the M4, to generation 287. **Read this before using it:** that older generation still runs the App Store
+step. It may show a password prompt, and goes on by itself after 120 s with a warning; whether a password typed there
+gets through is untested.
 
 ```sh
 bash /nix/store/8nzl9k9g5z5wg03ih2yv92qqp9c5rfnf-home-manager-generation/activate
 ```
+
+The one question for the owner, after a good try and the new comparison:
+
+> gh 2.108.0 is ready for the three machines, one at a time, each with a way back. May it be switched on?
+>
+> - M4: no admin step.
+> - M1: one admin step, `sudo -n pmset -c sleep 0 disksleep 0`: on mains power the Mac and its disks never sleep.
+> - cachyos: `sudo -n cmp` reads one rule file on every switch; `sudo -n install` replaces that file only if it differs.
+>
+> None of these asks for a password.
