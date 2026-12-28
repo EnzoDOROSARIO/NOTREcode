@@ -29,7 +29,7 @@ const drawn = Effect.callback<void>(resume => {
 /**
  * Says when a list's loaded edge comes within `screens` (default `prefetchScreens`) of its scroll box: an observer on a
  * sentinel drawn at that edge (`end` below the last row, `start` above the first, as a timeline that reads older pages
- * upwards). A list whose flick carries further passes its own `screens`, leaving the shared rule for the others. An
+ * upwards, `either` where a phone turns the list round). A list whose flick carries further passes its own `screens`, leaving the shared rule for the others. An
  * observer reports a change of reach, not reach itself: key the sentinel by what is loaded (the count, the oldest row),
  * so each page mounts a fresh observer that reports at once when the page that arrived still leaves the edge in reach.
  * A list that would otherwise read page after page by itself passes `untilScroll`: the edge is then read only while it
@@ -40,7 +40,7 @@ export const ReachEdge = Mount.makeStream(
   'ReachEdge',
   {
     args: {
-      edge: Schema.Literals(['start', 'end']),
+      edge: Schema.Literals(['start', 'end', 'either']),
       screens: Schema.optionalKey(Schema.Number),
       untilScroll: Schema.optionalKey(Schema.Boolean),
     },
@@ -53,7 +53,7 @@ export const ReachEdge = Mount.makeStream(
             Effect.sync(() => {
               const ahead = `${(screens ?? prefetchScreens) * 100}%`
               const box = scrollBox(node)
-              const margin = (ahead: string) => (edge === 'end' ? `0px 0px ${ahead} 0px` : `${ahead} 0px 0px 0px`)
+              const margin = (ahead: string) => `${edge === 'end' ? '0px' : ahead} 0px ${edge === 'start' ? '0px' : ahead} 0px`
               const observed = (rootMargin: string) =>
                 new IntersectionObserver(
                   entries => {

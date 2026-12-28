@@ -1762,13 +1762,13 @@ export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/
 }
 
 /** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) loads the page after the cursor `threads.list` returned. */
-const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+const reachEnd = ReachEdge({ edge: 'either' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
 /**
  * The sentinel of a page after the first: until the person scrolls, the next page is read only while the end of the list
  * is really in view, so folded rows that leave it in reach no longer read page after page by themselves; the first
  * scroll puts the two-screen read-ahead back (`ReachEdge` `untilScroll`).
  */
-const reachEndInView = ReachEdge({ edge: 'end', untilScroll: true }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+const reachEndInView = ReachEdge({ edge: 'either', untilScroll: true }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
 
 /** Whether only the first page is loaded: the ids the last page read added are the first page's own, until another page appends rows. */
 const firstPageOnly = (model: { readonly firstPage?: ReadonlyArray<string> | undefined; readonly lastPage: ReadonlyArray<string> }): boolean => {
@@ -2620,7 +2620,7 @@ const listBase = {
 /** Under the quiet head everything starts on one edge, 16 px in: the title, the order, the sections and the rows. */
 const quietListBase = {
   ...listBase,
-  phone: { ...listBase.phone, paddingInline: 1 },
+  phone: { ...listBase.phone, paddingInline: 1, '--list-pad': '8px' },
   '& [data-section] > button': { paddingInline: 1 },
   '& [data-project] > div > button:first-child, & [data-host] > div > button, & [data-started-by] > div > button': { paddingInline: 1 },
   // The needs-you rows sit on one band that bleeds past the list's gutter to both edges, their text still 16 px in.
@@ -2689,7 +2689,67 @@ const styles = {
   /** With sections under it, the list takes only its rows' height, so a short list leaves no gap above them. */
   listShrinks: css.class(listBase, { flex: '0 1 auto' }),
   list: css.class(listBase, { flex: 1 }),
-  searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  /** A phone, for one hand: the list itself holds still between its head and its bar, and only `rows` scrolls. */
+  held: css.class({ phone: { flex: '1 1 0', overflow: 'hidden', paddingBottom: 0, '&::after': { display: 'none' } } }),
+  /** Nothing of its own on a wide page. On a phone it scrolls, and starts at the bar: the first thread is the lowest one. */
+  rows: css.class({
+    display: 'contents',
+    phone: {
+      display: 'flex',
+      flexDirection: 'column-reverse',
+      flex: '1 1 0',
+      minHeight: 0,
+      $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
+      overflowX: 'hidden',
+      overflowY: 'auto',
+      overscrollBehaviorY: 'contain',
+      scrollPaddingTop: '44px',
+      '& > *': { flex: 'none' },
+      '& > [data-thread-list-empty], & > [id$="threads-empty-block"]': { marginBlock: 'auto' },
+    },
+  }),
+  /** The controls a thumb reaches for, under the rows on a phone: notices, filters, then the search. */
+  bar: css.class({
+    display: 'contents',
+    phone: {
+      order: 1,
+      display: 'flex',
+      flexDirection: 'column',
+      flex: 'none',
+      minWidth: 0,
+      $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
+    },
+  }),
+  barDrawn: css.class({ phone: { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 } }),
+  /**
+   * A phone's blocks grow up from the bar: each `li` says its place (`--at`), so a thread keeps its subagents under it and
+   * a group its heading over its rows, which a reversed column would turn round. The heading of the rows in view stays.
+   */
+  risen: css.class({
+    phone: {
+      '& > li': { $raw: { order: 'calc(-1 * var(--at, 0))' } },
+      '& > li[data-section] > button, & > li:is([data-project], [data-host], [data-started-by], [data-extra-group]) > div': {
+        position: 'sticky',
+        top: 0,
+        zIndex: 2,
+        backgroundColor: 'bg',
+      },
+    },
+  }),
+  searchBox: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
+    flex: 'none',
+    marginBottom: 1,
+    color: 'fg-subtle',
+    '[data-threads-panel] &': { phone: { order: 1, marginBottom: 0.5 } },
+    // New floats over the bar's end when the phone's bar does not hold it.
+    'body:has(#phone-nav:is([data-phone-bar-set], [data-phone-bar-hides]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &': {
+      phone: { $raw: { marginInlineEnd: '64px' } },
+    },
+  }),
+  whole: css.class({ display: 'contents' }),
   searchKey: css.class({
     position: 'absolute',
     top: 0,
@@ -2773,12 +2833,10 @@ const styles = {
     phone: {
       display: 'flex',
       flex: 'none',
-      // The thumb targets reach up to the search field: the chips then stand closer to it than to the list they filter.
       // The last chips fade out at the edge, which says that more follow; the end padding keeps the very last clear of it.
       paddingLeft: 2,
       paddingRight: 3,
-      marginBottom: 0.75,
-      $raw: { marginInline: '-16px', marginTop: '-6px' },
+      $raw: { marginInline: '-16px' },
       maskImage: 'linear-gradient(to right, black calc(100% - 24px), transparent)',
       overflowX: 'auto',
       overscrollBehaviorX: 'contain',
@@ -2833,7 +2891,7 @@ const styles = {
       gridAutoFlow: 'column',
       gridAutoColumns: 'minmax(0, 1fr)',
       gap: 1,
-      marginBottom: 1,
+      marginBlock: 1,
       // A card already counts its section: the section's heading does not count it again (visual council round 9).
       '& ~ * :is([id$="section-needs-you"], [id$="section-running"], [id$="section-earlier"]) > [data-part="section-count"]': { display: 'none' },
     },
@@ -3450,6 +3508,8 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    // A phone's search and filters stand right over it, under one edge.
+    phone: { paddingTop: 0, paddingInline: 2, borderTopWidth: 0 },
   }),
   footerButton: css.class({
     display: 'flex',
@@ -3810,6 +3870,7 @@ const viewNameMax = 40
 const viewNameCountFrom = 30
 const viewRowRef = (name: string) => Html.ref(`thread-view-row-${name}`, 'div')
 const focusViewRow = (name: string) => HtmlCommand.Focus.make({ ref: viewRowRef(name) }).pipe(Command.asNoop)
+const sectionRef = (section: string) => Html.ref(`thread-section-rows-${section}`, 'li')
 const sectionHeaderRef = (section: string) => Html.ref(`thread-section-${section}`, 'button')
 const rowSelectRef = (threadId: string) => Html.ref(`thread-row-select-${threadId}`, 'button')
 
@@ -5757,7 +5818,12 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // Every state group starts open: its key in `collapsed` means folded.
         const open = !$.model.collapsed.includes(key)
         const collapsed = open ? $.model.collapsed : $.model.collapsed.filter(each => each !== key)
-        const scroll = HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } }).pipe(Command.asNoop)
+        // A phone's rows grow up from the bar: a section's first thread is its lowest one, and its heading stays in view.
+        const scroll = (
+          phoneScreen()
+            ? HtmlCommand.ScrollIntoView.make({ ref: sectionRef(section), options: { block: 'end', behavior: 'smooth' } })
+            : HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } })
+        ).pipe(Command.asNoop)
         // A section it unfolds stays unfolded next time, as a tap on its heading does.
         return open
           ? $.evolve({ collapsed }).run(scroll)
@@ -7780,7 +7846,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in;
        * `through`: the levels whose tree line goes on below it.
        */
-      const row = (placed: Thread, parent: string | undefined, rowKey: string, depth = 1, through: ReadonlyArray<number> = []) => {
+      const row = (placed: Thread, parent: string | undefined, rowKey: string, at: number, depth = 1, through: ReadonlyArray<number> = []) => {
         const thread = liveRows?.get(placed.id) ?? placed
         // The place this row holds in the stack a finished archive folds it into: the first one stays, the next rises a
         // row's height onto it, and so on (`fold` in the design preset).
@@ -7806,11 +7872,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ),
             )
             .style(
-              foldAt === -1
-                ? parent === undefined
-                  ? {}
-                  : { '--tree-depth': String(depth) }
-                : { '--tree-depth': String(depth), '--fold-index': String(foldAt) },
+              { '--at': String(at), ...(parent === undefined ? {} : { '--tree-depth': String(depth) }), ...(foldAt === -1 ? {} : { '--fold-index': String(foldAt) }) },
             )
             .attr('data-child-of', parent)
             .attr('data-folding', foldAt === -1 ? undefined : '')
@@ -7887,10 +7949,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         )
       }
 
-      const hitRow = (hit: ThreadSearchHit) => {
+      const hitRow = (hit: ThreadSearchHit, place: number) => {
         const at = hit.message === undefined ? {} : { message: hit.message }
         return h.li
           .key(hit.thread.id)
+          .style({ '--at': String(place) })
           .class(classes(rowClass, styles.row))
           .attr('data-active', hit.thread.id === model.activeThreadId ? 'true' : 'false')
           .children(
@@ -7994,7 +8057,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         (model.childReads[thread.id] === undefined || model.childReads[thread.id]?.loading === true)
 
       /** Opens or folds the subagents an opened row holds back: the ones waiting on their own, or its finished ones. */
-      const heldChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
+      const heldChildren = (thread: Thread, at: number, depth: number, rowKey: string, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
         const open = (held === 'waiting' ? model.waitingShown : model.finishedShown).includes(thread.id)
         const { inLine, waiting } = waitingCount(thread.id)
         const alone = inLine + waiting > 0 && resumeByThemselves(thread.id) ? [inLine + waiting === 1 ? 'resumes by itself' : 'resume by themselves'] : []
@@ -8008,7 +8071,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return h.li
           .key(`${held}-${rowKey}`)
           .class(classes(styles.nested, styles.elbow))
-          .style({ '--tree-depth': String(depth + 1) })
+          .style({ '--at': String(at), '--tree-depth': String(depth + 1) })
           .children(
             h.button
               .attr('type', 'button')
@@ -8022,11 +8085,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       }
 
       /** Show more under an opened row's last drawn subagent, while some are left. `depth`: the opened row's own. */
-      const moreChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
+      const moreChildren = (thread: Thread, at: number, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
         h.li
           .key(`more-${rowKey}`)
           .class(classes(styles.nested, styles.elbow))
-          .style({ '--tree-depth': String(depth + 1) })
+          .style({ '--at': String(at), '--tree-depth': String(depth + 1) })
           .children(
             h.button
               .attr('type', 'button')
@@ -8042,12 +8105,12 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * Placeholder lines under an opened row whose first subagent page is still read and that holds nothing yet (`loadsFirstPage`):
        * the height of its child rows. Only for a row the person opened, since a row that opened by itself keeps what it draws.
        */
-      const loadingChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
+      const loadingChildren = (thread: Thread, at: number, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
         [0, 1, 2].slice(0, Math.min(3, Math.max(1, childCount(thread.id)))).map(index =>
           h.li
             .key(`loading-${rowKey}-${String(index)}`)
             .class(classes(rowClass, styles.row, styles.nested, largeIcon ? styles.rowLarge : model.dense ? false : styles.rowRegular))
-            .style({ '--tree-depth': String(depth + 1) })
+            .style({ '--at': String(at), '--tree-depth': String(depth + 1) })
             .attr('data-row-children-loading', thread.id)
             .children(
               // The elbow and the tree line of a real nested row, so a placeholder reads as one of its rows.
@@ -8067,11 +8130,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         )
 
       /** A failed first subagent read under its opened row: said in the row, with Try again. */
-      const failedChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>, message: string) =>
+      const failedChildren = (thread: Thread, at: number, depth: number, rowKey: string, through: ReadonlyArray<number>, message: string) =>
         h.li
           .key(`failed-${rowKey}`)
           .class(classes(styles.nested, styles.elbow))
-          .style({ '--tree-depth': String(depth + 1) })
+          .style({ '--at': String(at), '--tree-depth': String(depth + 1) })
           .attr('data-row-children-failed', thread.id)
           .children(
             h.div.class(styles.childFailed).children(
@@ -8134,14 +8197,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         ]
       }
 
-      const withChildren = (thread: Thread) =>
+      const withChildren = (thread: Thread, at: number) =>
         openedTree(thread).flatMap(entry => {
-          if (entry.line === 'more') return [moreChildren(entry.thread, entry.depth, entry.rowKey, entry.through)]
-          if (entry.line === 'waiting' || entry.line === 'finished') return [heldChildren(entry.thread, entry.depth, entry.rowKey, entry.through, entry.line)]
-          if (entry.line === 'loading') return loadingChildren(entry.thread, entry.depth, entry.rowKey, entry.through)
+          if (entry.line === 'more') return [moreChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through)]
+          if (entry.line === 'waiting' || entry.line === 'finished') return [heldChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through, entry.line)]
+          if (entry.line === 'loading') return loadingChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through)
           if (entry.line === 'failed')
-            return [failedChildren(entry.thread, entry.depth, entry.rowKey, entry.through, model.childReads[entry.thread.id]?.error ?? '')]
-          return [row(entry.thread, entry.parent, entry.rowKey, entry.depth, entry.through)]
+            return [failedChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through, model.childReads[entry.thread.id]?.error ?? '')]
+          return [row(entry.thread, entry.parent, entry.rowKey, at, entry.depth, entry.through)]
         })
 
       /**
@@ -8199,7 +8262,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                       .children(h.span.class(iconMasks.archive).attr('aria-hidden', 'true')),
                   ]),
             ),
-            ...(open ? [h.ul.class(styles.threads).children(...threads.map(thread => row(thread, undefined, makeRowKey(thread.id))))] : []),
+            ...(open
+              ? [h.ul.class(classes(styles.threads, risen)).children(...threads.map((thread, at) => row(thread, undefined, makeRowKey(thread.id), at)))]
+              : []),
           )
       }
 
@@ -8249,11 +8314,12 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       }
 
       /** Earlier's Done sub-category header: drawn like Pinned and Earlier, under the finished rows; it folds the done ones. */
-      const doneHeader = (count: number) => {
+      const doneHeader = (count: number, at: number) => {
         const collapsed = doneCollapsed()
         return h.li
           .key('section:earlier-done')
           .attr('data-subsection', 'done')
+          .style({ '--at': String(at) })
           .children(
             h.button
               .attr('type', 'button')
@@ -8277,9 +8343,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         if (quietHead) return [...finished, ...done].flatMap(withChildren)
         return [
           ...finished.flatMap(withChildren),
-          ...(done.length === 0 ? [] : [doneHeader(done.length), ...(doneCollapsed() ? [] : done.flatMap(withChildren))]),
+          ...(done.length === 0
+            ? []
+            : [
+                doneHeader(done.length, finished.length + done.length),
+                ...(doneCollapsed() ? [] : done.flatMap((thread, at) => withChildren(thread, finished.length + at))),
+              ]),
         ]
       }
+
+      /** The phone landing's short list reads down from its top, under the composer. */
+      const risen = !model.compact && styles.risen
 
       /** A state group: its title and what its header counts, then its rows; the header folds it. */
       const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, counted: string) => {
@@ -8288,6 +8362,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const collapsed = headingless ? false : groupCollapsed(key)
         return h.li
           .key(`section:${key}`)
+          .ref(sectionRef(key))
           .class(styles.group)
           .attr('data-section', key)
           .children(
@@ -8318,7 +8393,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   h.ul
                     .attr('id', domId(`section-rows-${key}`))
                     .attr('aria-label', headingless ? title : undefined)
-                    .class(styles.threads)
+                    .class(classes(styles.threads, risen))
                     .children(...groupItems(key, threads)),
                 ]),
           )
@@ -8382,7 +8457,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               : [
                   h.ul
                     .attr('id', domId(`project-rows-${key}`))
-                    .class(styles.threads)
+                    .class(classes(styles.threads, risen))
                     .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
@@ -8434,7 +8509,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               : [
                   h.ul
                     .attr('id', domId(`host-rows-${host === '' ? 'here' : host}`))
-                    .class(styles.threads)
+                    .class(classes(styles.threads, risen))
                     .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
@@ -8479,7 +8554,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               : [
                   h.ul
                     .attr('id', domId(`creator-rows-${key}`))
-                    .class(styles.threads)
+                    .class(classes(styles.threads, risen))
                     .children(...inOrder(group.threads).flatMap(withChildren)),
                 ]),
           )
@@ -8820,7 +8895,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               )
             : h.ul
                 .attr('id', domId('threads'))
-                .class(styles.groups)
+                .class(classes(styles.groups, risen))
                 .attr('role', 'list')
                 .attr('aria-label', 'Search results')
                 .children(...model.hits.map(hitRow))
@@ -8843,19 +8918,29 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .key('threads-facts-loading')
                 .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
             ]
-          if (readGroup(model) === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.words))
+          if (readGroup(model) === 'state') {
+            return listed.sections.map((entry, at) => stateSection(entry.key, entry.title, entry.inside, entry.words).style({ '--at': String(at) }))
+          }
           if (readGroup(model) === 'none') return inOrder(listed.flat).flatMap(withChildren)
-          return listed.groups.map(group =>
-            readGroup(model) === 'host' ? hostSection(group) : readGroup(model) === 'creator' ? creatorSection(group) : projectSection(group),
+          return listed.groups.map((group, at) =>
+            (readGroup(model) === 'host' ? hostSection(group) : readGroup(model) === 'creator' ? creatorSection(group) : projectSection(group)).style({
+              '--at': String(at),
+            }),
           )
         }
+        const top = sectionItems()
+        const last = { '--at': String(top.length + listed.extras.length) }
         return h.ul
           .attr('id', domId('threads'))
-          .class(styles.groups)
+          .class(classes(styles.groups, risen))
           .attr('role', 'list')
           .attr('aria-label', 'Threads')
           .attr('aria-busy', firstReads ? 'true' : undefined)
-          .children(...sectionItems(), ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)), ...pageTail())
+          .children(
+            ...top,
+            ...listed.extras.map((extra, at) => extraGroup(extra.key, extra.title, extra.threads).style({ '--at': String(top.length + at) })),
+            ...pageTail().map(item => item.style(last)),
+          )
       }
 
       /**
@@ -9017,9 +9102,15 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const sections = sidebarSections()
       const card = rowCard()
       const searchShown = !quietHead || model.searchOpen || model.query.trim() !== ''
+      const filterRow = filterRowView()
       const list = h.div
         .attr('id', domId('thread-list'))
-        .class(quietHead ? (sections.length === 0 ? styles.quietList : styles.quietListShrinks) : sections.length === 0 ? styles.list : styles.listShrinks)
+        .class(
+          classes(
+            !model.compact && styles.held,
+            quietHead ? (sections.length === 0 ? styles.quietList : styles.quietListShrinks) : sections.length === 0 ? styles.list : styles.listShrinks,
+          ),
+        )
         .children(
           ...(quietHead ? [] : headItems),
           // The head: New, Add project, Display, Select and the View menu last, at the edge its menu opens past, then the
@@ -9056,58 +9147,68 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   ...toolbarItems,
                 )
             })(),
-          ...(searchShown
-            ? [
-                h.div.class(styles.searchBox).children(
-                  h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
-                  h.input
-                    .attr('id', domId('thread-search'))
-                    .ref(searchFieldRef)
-                    .class(styles.search)
-                    .attr('type', 'search')
-                    .attr('data-page-search', '')
-                    .attr('aria-label', 'Search threads')
-                    .attr('placeholder', 'Search threads')
-                    .value(model.query)
-                    .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
-                    .on('blur', () => ThreadListMessage.SearchLeft())
-                    .on(
-                      'keydown',
-                      ({ key }) =>
-                        key === 'Escape'
-                          ? ThreadListMessage.ClearedQuery()
-                          : key === 'ArrowDown' && order[0] !== undefined
-                            ? ThreadListMessage.MovedCursor({ threadId: order[0] })
-                            : undefined,
-                      { preventDefault: true },
+          h.div
+            .attr('data-list-bar', '')
+            .class(classes(styles.bar, (searchShown || filterRow !== null) && styles.barDrawn))
+            .children(
+              ...(searchShown
+                ? [
+                    h.div.class(styles.searchBox).children(
+                      h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                      h.input
+                        .attr('id', domId('thread-search'))
+                        .ref(searchFieldRef)
+                        .class(styles.search)
+                        .attr('type', 'search')
+                        .attr('data-page-search', '')
+                        .attr('aria-label', 'Search threads')
+                        .attr('placeholder', 'Search threads')
+                        .value(model.query)
+                        .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
+                        .on('blur', () => ThreadListMessage.SearchLeft())
+                        .on(
+                          'keydown',
+                          ({ key }) =>
+                            key === 'Escape'
+                              ? ThreadListMessage.ClearedQuery()
+                              : key === 'ArrowDown' && order[0] !== undefined
+                                ? ThreadListMessage.MovedCursor({ threadId: order[0] })
+                                : undefined,
+                          { preventDefault: true },
+                        ),
+                      // The palette's key, which finds threads too: hidden while a query is typed and on a touch screen.
+                      model.query === '' && h.kbd.class(styles.searchKey).attr('aria-hidden', 'true').children(paletteKey),
                     ),
-                  // The palette's key, which finds threads too: hidden while a query is typed and on a touch screen.
-                  model.query === '' && h.kbd.class(styles.searchKey).attr('aria-hidden', 'true').children(paletteKey),
-                ),
-              ]
-            : []),
-          model.error === ''
-            ? h.p.attr('id', domId('thread-list-error')).children('')
-            : h.p.attr('id', domId('thread-list-error')).class(inlineError).attr('role', 'alert').children(model.error),
-          model.selected.length > 0 &&
-            model.selectionError !== '' &&
-            h.p.attr('id', domId('selection-error')).class(inlineError).attr('role', 'alert').children(model.selectionError),
-          ...selectionBar(),
-          filterRowView(),
-          summaryView(),
-          ...(boardDrawn ? [boardView()] : [listView()]),
-          ...(searchActive && !model.searching && model.notSearched.length > 0
-            ? [
-                h.p
-                  .attr('id', domId('threads-not-searched'))
-                  .class(styles.empty)
-                  .children(`Not searched: ${model.notSearched.join(', ')}`),
-              ]
-            : []),
-          ...(searchActive && model.searchNote !== ''
-            ? [h.p.attr('id', domId('threads-search-note')).class(styles.empty).attr('role', 'status').children(model.searchNote)]
-            : []),
-          ...listSlot('threads.list-foot'),
+                  ]
+                : []),
+              model.error === ''
+                ? h.p.attr('id', domId('thread-list-error')).children('')
+                : h.p.attr('id', domId('thread-list-error')).class(inlineError).attr('role', 'alert').children(model.error),
+              model.selected.length > 0 &&
+                model.selectionError !== '' &&
+                h.p.attr('id', domId('selection-error')).class(inlineError).attr('role', 'alert').children(model.selectionError),
+              ...selectionBar(),
+              filterRow,
+            ),
+          h.div
+            .attr('data-list-rows', '')
+            .class(model.compact ? styles.whole : styles.rows)
+            .children(
+              summaryView(),
+              ...(boardDrawn ? [boardView()] : [listView()]),
+              ...(searchActive && !model.searching && model.notSearched.length > 0
+                ? [
+                    h.p
+                      .attr('id', domId('threads-not-searched'))
+                      .class(styles.empty)
+                      .children(`Not searched: ${model.notSearched.join(', ')}`),
+                  ]
+                : []),
+              ...(searchActive && model.searchNote !== ''
+                ? [h.p.attr('id', domId('threads-search-note')).class(styles.empty).attr('role', 'status').children(model.searchNote)]
+                : []),
+              ...listSlot('threads.list-foot'),
+            ),
           rowMenu(),
           ...(card === null ? [] : [card]),
         )
