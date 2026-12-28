@@ -36,8 +36,31 @@ The program installed on the owner's Mac speaks protocol 3. Once a server with t
 new sessions run under the built-in keeper, with one notice a day, until a new build is put in its place.
 The week of real use starts again from then.
 
-- [ ] Build the current protocol for the Mac (5 since the tool lists; 4 was never installed), run it on m1 as the versions below, then put it in place of the installed one; until then the owner's new sessions use the built-in keeper ^nkpr4mac
+- [ ] Run protocol 5 on m1 in the sandbox, then put it in place of the installed program (built and compared on Linux, see below). The run on m1 waits for the lead's word; the install also waits until the owner's server runs a version that speaks protocol 5. Until then new sessions use the built-in keeper ^nkpr4mac
 - [x] A native keeper that does not match this server is recognised once per server start: one warning that names the next step, then the built-in keeper without a failed start on every turn (the lead, 2026-12-28; one server log held 557 identical refusals). `native/README.md` says who rebuilds the program when the format changes. Proof: `keeper-native.system.test.ts` red on the old code (`7939a4aa9560c3dc`), green on the new (`d6b05fe85210cab6`). ^nkrfsd1c
+
+## Protocol 5 (2026-12-28): built and compared on Linux only
+
+Built from main `b05079aab322` on Linux, the Mac program twice, byte for byte the same: 574,736 bytes, sha256
+`60d86168a51d526f41d11085e5274f0cee1d7ecf18f8a15ed2559e1cf16c1c2f`. Against the installed protocol 3 program the one new
+call out of it is `fsync`.
+
+On Linux the same day: 28 of 28 scenarios the same as the built-in keeper, and the built-in keeper's own tests against it:
+73 of 73 in nine files, and the large file of Claude session tests four times, 107 of 107 twice and 106 of 107 twice. The
+built-in keeper had 106 of 107 once and 107 of 107 three times. The three red tests are two known unreliable ones:
+
+- "a wake whose start a draining server refused …" (AWK1 in [plans/17](../17-verification-debt.md)): once with each keeper.
+- "a session keeper killed while a background task is pending …" (KLV1): once, with the native one only. Its wait for the
+  wake file to go, 15 s, ran out. That wait starts when the keeper is already dead. Alone it passed 10 of 10 with each
+  keeper, six of them at once on two cores. The cause is not found.
+
+It has not run on a Mac. On m1 the sandbox was proved again that day with a plain Node program, and the test tree and the
+round's script are in place. The steps left:
+
+1. On m1, while no landing is checked: `bash run-p5.sh builtin`, then `bash run-p5.sh native`. Wanted: the same numbers with both, 28 of 28 scenarios the same, no process left.
+2. Copy the program into `~/.local/share/notrecode-native-keeper/60d86168a51d526f/`, check its hash there, and leave the protocol 3 folder where it is.
+3. When the server speaks protocol 5: `notre config set agent-runtimes.keeperProgram <that path>`. The way back is `notre config unset agent-runtimes.keeperProgram`, the built-in keeper; the protocol 3 path is refused by such a server.
+4. Start one new session and look at `notre health list`: no entry about the native keeper. The week of real use starts then.
 
 ## Runs on a Mac so far
 
