@@ -88,12 +88,14 @@ const ticks = Stream.tick('10 seconds').pipe(Stream.mapEffect(() => Effect.map(C
 /** Newest first: the subagent a person just started sits at the top. */
 const ordered = (rows: ReadonlyArray<TurnChild>) => rows.toSorted((a, b) => b.startedAt - a.startedAt)
 
+const shrinkFirst = '0 9999 auto'
+const nameRoom = '72px'
+
 const styles = {
-  list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingLeft: 4, listStyle: 'none' }),
+  list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingLeft: 4, listStyle: 'none', containerType: 'inline-size' }),
   row: css.class({
-    display: 'grid',
-    gridTemplateColumns: '14px minmax(0, 1fr) auto auto',
-    columnGap: 1,
+    display: 'flex',
+    gap: 1,
     alignItems: 'center',
     width: '100%',
     paddingBlock: 0.5,
@@ -111,19 +113,29 @@ const styles = {
   }),
   // A still accent dot while the subagent runs (owner 2026-12-16: no spinner anywhere).
   running: css.class({
-    justifySelf: 'center',
+    flex: 'none',
+    $raw: { marginInline: '3.5px' },
     width: '7px',
     height: '7px',
     borderRadius: 'full',
     backgroundColor: 'accent',
   }),
-  waiting: css.class({ justifySelf: 'center', width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'fg-subtle' }),
-  // The name gives way first: a line whose state read "Waiti…" said nothing (orchestrator 2026-12-24).
-  named: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
-  name: css.class({ flex: '0 9999 auto', minWidth: '40px' }),
+  waiting: css.class({ flex: 'none', $raw: { marginInline: '3.5px' }, width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'fg-subtle' }),
+  named: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flex: `1 1 ${nameRoom}`, minWidth: 0 }),
+  name: css.class({ flex: shrinkFirst, minWidth: 'min(40px, 100%)' }),
   wait: css.class({ flex: '0 1 auto', color: 'fg-muted', fontSize: 'xs' }),
-  model: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: '120px', color: 'fg-subtle', fontSize: 'xs' }),
-  age: css.class({ minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
+  model: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    flex: shrinkFirst,
+    minWidth: '16px',
+    maxWidth: '120px',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+  }),
+  modelName: css.class({ '@container (inline-size < 198px)': { display: 'none' } }),
+  age: css.class({ flex: 'none', minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
 }
 
 const Model = Schema.Struct({
@@ -276,7 +288,7 @@ export const RowSubagentsNoDeps = Def.make({
                           .class(styles.model)
                           .children(
                             providerIcon(h, { agent: '', provider: '', model: row.model }),
-                            h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
+                            h.span.class(classes(styles.modelName, truncate)).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
                           ),
                     h.span.class(styles.age).attr('data-part', 'age').children(age(row, model.now)),
                   ),
