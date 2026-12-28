@@ -52,25 +52,23 @@ const CodeHost = Html.component({ name: 'CodeViewPlaceHost', model: Model, messa
       h.button.attr('id', 'read-next').attr('type', 'button').on('click', { _tag: 'ReadNext' }).children('read and next'),
       h.button.attr('id', 'read-line').attr('type', 'button').on('click', { _tag: 'ReadLine' }).children('read and line'),
       h.button.attr('id', 'other').attr('type', 'button').on('click', { _tag: 'Other' }).children('other'),
-      h.div
-        .key('code')
-        .onMount(
-          CodeView({
-            path: model.path,
-            base: texts.base,
-            head: texts.head,
-            layout: 'unified',
-            side: 'head',
-            line: model.line,
-            reveal: 0,
-            chunk: { count: model.chunk, delta: 1 },
-            search: 0,
-            collapse: true,
-            marks: [],
-            highlightMax: 0,
-            narrow: false,
-          }).pipe(Mount.map(() => ({ _tag: 'Ignored' as const }))),
-        ),
+      h.div.key('code').onMount(
+        CodeView({
+          path: model.path,
+          base: texts.base,
+          head: texts.head,
+          layout: 'unified',
+          side: 'head',
+          line: model.line,
+          reveal: 0,
+          chunk: { count: model.chunk, delta: 1 },
+          search: 0,
+          collapse: true,
+          marks: [],
+          highlightMax: 0,
+          narrow: false,
+        }).pipe(Mount.map(() => ({ _tag: 'Ignored' as const }))),
+      ),
     )
   },
 })

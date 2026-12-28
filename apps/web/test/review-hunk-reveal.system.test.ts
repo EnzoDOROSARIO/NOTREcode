@@ -480,7 +480,9 @@ describe('web: review hunk keys reveal the hunk', () => {
 
               yield* clickSelector(page, '[data-review-layout="split"]')
               yield* Effect.promise(() =>
-                page.waitForFunction(() => document.querySelector('[data-review-panel] .cm-side-head:not([data-place-old]) [data-hunk][data-active="true"]') !== null),
+                page.waitForFunction(
+                  () => document.querySelector('[data-review-panel] .cm-side-head:not([data-place-old]) [data-hunk][data-active="true"]') !== null,
+                ),
               )
               const replaced = yield* Effect.promise(() => page.locator('[data-review-panel] [data-place-old]').count())
               assert.strictEqual(replaced, 0, 'the split redraw replaces the file’s editor')

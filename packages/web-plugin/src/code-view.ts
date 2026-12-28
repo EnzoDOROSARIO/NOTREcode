@@ -145,7 +145,10 @@ export const CodeView = Mount.makeStream('CodeView', { args: CodeArgs }, (host: 
         else if (args.line > 0) handle.revealLine(args.side, args.line)
         highlight(handle.tone)
       }
-      yield* Effect.acquireRelease(Effect.sync(() => draw(false)), () => Effect.sync(() => handle?.destroy()))
+      yield* Effect.acquireRelease(
+        Effect.sync(() => draw(false)),
+        () => Effect.sync(() => handle?.destroy()),
+      )
       if (initial.narrow === undefined) Queue.offerUnsafe(queue, { _tag: 'Narrow', narrow })
       if (typeof ResizeObserver !== 'undefined' && initial.narrow === undefined) {
         yield* Effect.acquireRelease(
