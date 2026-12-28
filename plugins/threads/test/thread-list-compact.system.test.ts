@@ -7,6 +7,10 @@ import { notreCli, openSession, openThreads, platform, seeVisible, type Viewport
  * .. actually compact"): each running subagent is one line under its parent, and folding the parent puts them away
  * instead of drawing each again under Running, two or three lines high.
  *
+ * The head above the list is measured too: "All threads" stays whole from the toolbar's 22 rem threshold up, at every
+ * sidebar width from the default down to 224 px (six keyboard presses; narrower is not measured here), and a saved
+ * view's 40-character name ends in an ellipsis inside its own button at every width.
+ *
  * Screenshots under `plugins/threads/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 const Created = Schema.Struct({ id: Schema.String })
@@ -17,6 +21,103 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 const tasks = ['Write the packing list', 'Compare three ferry routes', 'Book a table for six', 'Check the tide tables']
+
+/** A saved view's name, 40 characters: the longest a person can keep (`viewNameMax` in `thread-list.ts`). */
+const longViewName = 'Island trip planning for the whole crew!'
+
+/** The sidebar's splitter, and the keyboard steps it takes: 16 px per press, measured every second press. */
+const splitterAt = '[data-wb-dock-splitter="left"]'
+const sweepPresses = 2
+/**
+ * The last press measured: 6 presses take the dock from the default to 224 px. Below that the five controls and their gaps
+ * (about 170 px) no longer fit beside the title at 1x, so the head would overflow whatever the thread list does; the sweep does
+ * not hide a control to pass there. Narrower widths are not measured by this test.
+ */
+const sweepLast = 6
+
+/**
+ * The head's geometry in the page, read as data: the toolbar's width and its rem threshold, every control's box, which
+ * overlap or leave the toolbar, the sideways scroll, the layout button's box, and the title's fit and ellipsis. A string,
+ * so the bundle's helpers never reach the page.
+ */
+const headShape = `(() => {
+  const toolbar = document.querySelector('[id$="thread-list-toolbar"]');
+  const title = document.querySelector('#thread-filters > span:first-child');
+  const toggle = document.querySelector('#thread-layout-toggle');
+  if (!toolbar || !title) return { missing: true };
+  const box = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+  const tb = box(toolbar);
+  const selector = 'button, select, input, [role="button"], [role="combobox"]';
+  const all = [...toolbar.querySelectorAll(selector)].filter(el => el.getBoundingClientRect().width > 0);
+  const controls = all.filter(el => !all.some(other => other !== el && other.contains(el)));
+  const named = controls.map(el => ({ name: (el.id || el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 24), ...box(el) }));
+  const overlaps = [];
+  for (let i = 0; i < named.length; i++)
+    for (let j = i + 1; j < named.length; j++) {
+      const a = named[i], b = named[j];
+      if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) overlaps.push(a.name + ' / ' + b.name);
+    }
+  const outside = named
+    .filter(c => c.left < tb.left - 0.5 || c.right > tb.right + 0.5)
+    .map(c => c.name + ' by ' + Math.round(Math.max(c.right - tb.right, tb.left - c.left)) + ' px');
+  const button = title.closest('button');
+  const tBox = box(title);
+  const inButton = button !== null && tBox.left >= box(button).left - 0.5 && tBox.right <= box(button).right + 0.5;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return {
+    toolbarWidth: toolbar.clientWidth,
+    threshold: 22 * rem,
+    sideways: toolbar.scrollWidth - toolbar.clientWidth,
+    overlaps,
+    outside,
+    title: { text: title.textContent, whole: title.scrollWidth <= title.clientWidth, ellipsis: getComputedStyle(title).textOverflow, inButton },
+    toggle: toggle ? { width: toggle.getBoundingClientRect().width, height: toggle.getBoundingClientRect().height } : null,
+  };
+})()`
+
+const HeadDrawn = Schema.Struct({
+  toolbarWidth: Schema.Number,
+  threshold: Schema.Number,
+  sideways: Schema.Number,
+  overlaps: Schema.Array(Schema.String),
+  outside: Schema.Array(Schema.String),
+  title: Schema.Struct({ text: Schema.String, whole: Schema.Boolean, ellipsis: Schema.String, inButton: Schema.Boolean }),
+  toggle: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
+})
+/** What `headShape` returns: the head's geometry, or `missing` when the page draws no head. */
+const Head = Schema.Union([Schema.Struct({ missing: Schema.Literal(true) }), HeadDrawn])
+type Head = typeof Head.Type
+
+/** The head's geometry read from the page and decoded once here: `headShape` is the only expression sent to the page. */
+const readHead = Effect.fn('test read the head')(function* (page: { readonly evaluate: (expression: string) => Promise<typeof Head.Encoded> }) {
+  const value = yield* Effect.promise(() => page.evaluate(headShape))
+  return yield* Schema.decodeUnknownEffect(Head)(value)
+})
+
+/**
+ * What is wrong with the head at one width, as sentences that name the width: every control inside the toolbar (and by how
+ * many px each one leaves it), none over another, no sideways scroll, the title inside its button. An empty list is a head
+ * that is right. Every width's problems are collected, so one run reports the whole sweep.
+ */
+const headProblems = (where: string, head: Head, minimum: number, title: 'whole' | 'ellipsis' | 'whole-from-threshold', name?: string): Array<string> => {
+  if (!('toolbarWidth' in head)) return [`${where}: the head is not drawn`]
+  const at = `${where}, toolbar ${head.toolbarWidth} px`
+  const problems: Array<string> = []
+  if (head.overlaps.length > 0) problems.push(`${at}: controls overlap (${head.overlaps.join('; ')})`)
+  if (head.outside.length > 0) problems.push(`${at}: controls leave the toolbar (${head.outside.join('; ')})`)
+  if (head.sideways > 0) problems.push(`${at}: the toolbar scrolls sideways by ${head.sideways} px`)
+  if (head.toggle === null) problems.push(`${at}: the layout button is not drawn`)
+  else if (head.toggle.width < minimum || head.toggle.height < minimum)
+    problems.push(`${at}: the layout button is ${head.toggle.width} x ${head.toggle.height} px (at least ${minimum})`)
+  if (!head.title.inButton) problems.push(`${at}: the title leaves its own button`)
+  if (name !== undefined && head.title.text !== name) problems.push(`${at}: the saved view's title is "${head.title.text}"`)
+  const fitsOrEllipsis = head.title.whole || head.title.ellipsis === 'ellipsis'
+  if (title === 'ellipsis' && !fitsOrEllipsis) problems.push(`${at}: the saved view's name is cut without an ellipsis (${head.title.ellipsis})`)
+  if (title === 'whole' && !head.title.whole) problems.push(`${at}: "All threads" is cut`)
+  if (title === 'whole-from-threshold' && head.toolbarWidth >= head.threshold && !head.title.whole)
+    problems.push(`${at}: "All threads" is cut past the ${head.threshold} px threshold`)
+  return problems
+}
 
 describe('web: compact rows with subagents at work', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -62,6 +163,7 @@ describe('web: compact rows with subagents at work', () => {
           yield* Effect.forEach(running, id => invoke('agent.run', { threadId: id, agent: 'default', wait: false }))
 
           const measured: Array<{ readonly at: string; readonly opened: ReadonlyArray<number>; readonly alone: number; readonly finished: number }> = []
+          const problems: Array<string> = []
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
@@ -69,7 +171,8 @@ describe('web: compact rows with subagents at work', () => {
             for (const id of running) yield* seeVisible(page, `#threads [data-thread="${id}"]`, 30_000)
             const title = page.locator('#thread-filters > span:first-child')
             assert.equal(yield* Effect.promise(() => title.textContent()), 'All threads')
-            assert.isTrue(yield* Effect.promise(() => title.evaluate(el => el.scrollWidth <= el.clientWidth)), viewport.name)
+            const head = yield* readHead(page)
+            problems.push(...headProblems(`${viewport.name}, default width`, head, viewport.name === 'phone' ? 44 : 28, 'whole'))
             const toggle = page.locator(`[data-row-children="${lead}"]`)
             if ((yield* Effect.promise(() => toggle.getAttribute('aria-expanded'))) === 'false') yield* Effect.promise(() => toggle.click())
             for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`, 30_000)
@@ -85,6 +188,67 @@ describe('web: compact rows with subagents at work', () => {
             measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
             yield* Effect.promise(() => page.close())
           }
+
+          // The sidebar at each width from the default down to 224 px (not to the dock's 180 px minimum): every second keyboard press (32 px), read
+          // once the dock shows its new width. "All threads" must be whole from the threshold up; the controls stay inside
+          // the toolbar at each width.
+          type LivePage = Effect.Success<ReturnType<typeof open>>
+          const sweep = Effect.fn('test head sweep')(function* (page: LivePage, label: string, name?: string) {
+            const splitter = page.locator(splitterAt)
+            const minimum = Number(yield* Effect.promise(() => splitter.getAttribute('aria-valuemin')))
+            yield* Effect.promise(() => splitter.focus())
+            for (let press = 0; press <= sweepLast; press += sweepPresses) {
+              if (press > 0) {
+                const before = Number(yield* Effect.promise(() => splitter.getAttribute('aria-valuenow')))
+                yield* Effect.promise(async () => {
+                  for (let key = 0; key < sweepPresses; key++) await page.keyboard.press('ArrowLeft')
+                })
+                // The dock stops at its minimum, so the width it reaches is clamped there.
+                const expected = Math.max(minimum, before - 16 * sweepPresses)
+                yield* Effect.promise(() =>
+                  page.waitForFunction(
+                    ([at, value]: readonly [string, number]) => document.querySelector(at)?.getAttribute('aria-valuenow') === String(value),
+                    [splitterAt, expected] as const,
+                  ),
+                )
+              }
+              // The head is read once the dock's new width is drawn: its container is visible. A title cut to nothing is then a
+              // reported problem, not a wait that times out.
+              yield* Effect.promise(() => page.locator('#thread-filters').waitFor({ state: 'visible' }))
+              const head = yield* readHead(page)
+              problems.push(...headProblems(`${label}, press ${press}`, head, 28, name === undefined ? 'whole-from-threshold' : 'ellipsis', name))
+            }
+          })
+          const desktop = viewports[0]!
+          const phone = viewports[1]!
+
+          const plain = yield* open(desktop)
+          yield* openThreads(plain, desktop)
+          yield* sweep(plain, 'desktop, All threads')
+          yield* Effect.promise(() => plain.close())
+
+          // The saved view with the longest name: the device keeps it under the same key the View menu writes.
+          const saved = JSON.stringify([{ name: longViewName, filter: '', project: '', sort: '', group: 'state', by: '' }])
+          const named = yield* open(desktop)
+          yield* Effect.promise(() =>
+            named.evaluate(([key, value]) => globalThis.localStorage.setItem(key, value), ['notrecode.thread-list.views', saved] as const),
+          )
+          yield* Effect.promise(() => named.reload())
+          yield* openThreads(named, desktop)
+          yield* sweep(named, 'desktop, saved view', longViewName)
+          yield* Effect.promise(() => named.close())
+
+          const phoneNamed = yield* open(phone)
+          yield* Effect.promise(() =>
+            phoneNamed.evaluate(([key, value]) => globalThis.localStorage.setItem(key, value), ['notrecode.thread-list.views', saved] as const),
+          )
+          yield* Effect.promise(() => phoneNamed.reload())
+          yield* openThreads(phoneNamed, phone)
+          yield* Effect.promise(() => phoneNamed.locator('#thread-filters').waitFor({ state: 'visible' }))
+          const phoneHead = yield* readHead(phoneNamed)
+          problems.push(...headProblems('phone, saved view', phoneHead, 44, 'ellipsis', longViewName))
+          yield* Effect.promise(() => phoneNamed.close())
+
           yield* fs.writeFileString(gate, '')
 
           for (const { at, opened, alone, finished } of measured) {
@@ -97,6 +261,7 @@ describe('web: compact rows with subagents at work', () => {
             assert.strictEqual(finished, 0, `a running subagent draws no line for its finished ones (${at})`)
             assert.strictEqual(alone, 0, `a folded parent's running subagents are not rows of their own (${at})`)
           }
+          assert.deepStrictEqual(problems, [], `the head at every width (${problems.length} problems)`)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, a dozen calls, four agents at work, the list opened at 1280 and 390 px.

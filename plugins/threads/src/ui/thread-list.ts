@@ -3363,14 +3363,25 @@ const styles = {
   quietActiveCount: css.class({ flex: 'none', color: 'fg-muted', paddingInline: 0.5, fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
 
   /** The phone's bar floats its own New (`#phone-nav-new`) over the list: the head's would be a second one. */
-  newThread: css.class({ flex: 'none', marginInlineEnd: 'auto', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
+  newThread: css.class({
+    flex: 'none',
+    marginInlineEnd: 'auto',
+    gap: 0.5,
+    paddingInline: 1,
+    // Without its word the plus is one more icon of the row: the free room goes before the view's name, not after the plus.
+    '@container (inline-size < 22rem)': { marginInlineEnd: 0 },
+    '@container (inline-size < 24rem)': { '[id$="thread-list-toolbar"]:has([data-slot-item] button) &': { marginInlineEnd: 0 } },
+    phone: { display: 'none' },
+  }),
   /**
-   * New's word: a narrow head keeps the plus alone, its name in the tip and for a screen reader. A slot item's control
-   * takes the word's room sooner: the sidebar's usual width holds every icon, or New's word and one cut off.
+   * New's word: a narrow head keeps the plus alone, its name in the tip and for a screen reader. Under 22rem the head's
+   * icons (Add project, the layout button, Display, Select) and the "All threads" title need its room: at the sidebar's
+   * default 320 px width the toolbar is 304 px, and the title was cut by the layout button's 32 px while New's word stayed.
+   * A head with a slot item gives the word's room sooner, under 24rem: the slot item's control takes that room.
    */
   newWord: css.class({
-    '@container (inline-size < 15rem)': { display: 'none' },
-    '@container (inline-size < 22rem)': { '[id$="thread-list-toolbar"]:has([data-slot-item] button) &': { display: 'none' } },
+    '@container (inline-size < 22rem)': { display: 'none' },
+    '@container (inline-size < 24rem)': { '[id$="thread-list-toolbar"]:has([data-slot-item] button) &': { display: 'none' } },
   }),
   /**
    * The View menu's control: the head's end, beside the menu it opens; the first to give way when the head is narrow. A
@@ -3381,6 +3392,8 @@ const styles = {
     flex: '0 2 auto',
     minWidth: '72px',
     marginInlineStart: 'auto',
+    // A narrow desktop head gives the view's name the room its icons leave: its title is truncated, not the toolbar overflowed.
+    '@container (inline-size < 22rem)': { minWidth: '32px' },
     phone: { order: -1, marginInlineStart: 0, marginInlineEnd: 'auto', minWidth: 0 },
   }),
   /** The view's name as the head's title: no box, the fill on hover hugs the name and its chevron. */
@@ -6800,6 +6813,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .attr('data-sort', resolvedSort)
                 .attr('data-group', model.group)
                 .attr('aria-label', `View: ${viewLabel}`)
+                // A narrow head cuts the name, down to its chevron alone: the tip then says which view is chosen.
+                .attr('data-tip', viewLabel)
+                .attr('data-tip-when', 'cut')
                 .class(quietHead ? styles.quietTitle : classes(styles.headButton, styles.viewTrigger))
                 .children(
                   h.span.class(truncate).children(quietHead ? quietTitle : viewLabel),
