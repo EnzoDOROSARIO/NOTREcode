@@ -259,14 +259,24 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
       const content = yield* readWorkspaceFile(relative)
       const contentHash = yield* hash(content)
       // The mode travels with the content: a test that spawns a fixture CLI fails on the worker when it lands as 0600.
-      if (transfer && stamp && memo && content.length <= 8192 && content.length <= remaining && transfer.size < 16384 && !isRacyStamp(stamp, now, memo.racyWindowNanos)) {
+      if (
+        transfer &&
+        stamp &&
+        memo &&
+        content.length <= 8192 &&
+        content.length <= remaining &&
+        transfer.size < 16384 &&
+        !isRacyStamp(stamp, now, memo.racyWindowNanos)
+      ) {
         transfer.set(relative, { stamp, content })
         remaining -= content.length
       }
-      const executable = stamp?.executable ?? (yield* fs.stat(path.join(root, relative)).pipe(
-        Effect.map(info => (info.mode & 0o111) !== 0),
-        Effect.mapError(error => failure(relative, error.message)),
-      ))
+      const executable =
+        stamp?.executable ??
+        (yield* fs.stat(path.join(root, relative)).pipe(
+          Effect.map(info => (info.mode & 0o111) !== 0),
+          Effect.mapError(error => failure(relative, error.message)),
+        ))
       read += 1
 
       const entry: FileEntry = { path: relative, hash: contentHash, size: content.byteLength }

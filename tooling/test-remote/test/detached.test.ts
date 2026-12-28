@@ -150,7 +150,12 @@ describe('a run that still waits', () => {
   it('does not shuttle a run between long queues as their estimates trade places', () => {
     let host = 'a'
     let moves = 0
-    for (const [a, b] of [[1740, 1735], [1735, 1740], [1740, 1735], [1735, 1740]] as const) {
+    for (const [a, b] of [
+      [1740, 1735],
+      [1735, 1740],
+      [1740, 1735],
+      [1735, 1740],
+    ] as const) {
       const next = freerHost({ from: host, files: one, hosts: [status('a', 0, waits(a, a)), status('b', 0, waits(b, b))] })
       if (next === undefined) continue
       host = next.workerId

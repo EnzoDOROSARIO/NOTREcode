@@ -301,7 +301,15 @@ const Sent = Schema.Struct({
   sentAt: Schema.Number,
   /** The files that may only go to a host with this machine's version of a tool, on a later move too. */
   needs: Schema.Array(Schema.Struct({ tool: Schema.String, version: Schema.String, files: Schema.Array(Schema.String) })),
-  parts: Schema.Array(Schema.Struct({ workerId: Schema.String, sshTarget: Schema.optional(Schema.String), files: Schema.Array(Schema.String), workers: Schema.Number, expectedSeconds: Schema.Number })),
+  parts: Schema.Array(
+    Schema.Struct({
+      workerId: Schema.String,
+      sshTarget: Schema.optional(Schema.String),
+      files: Schema.Array(Schema.String),
+      workers: Schema.Number,
+      expectedSeconds: Schema.Number,
+    }),
+  ),
 })
 type Sent = typeof Sent.Type
 const encodeSent = Schema.encodeEffect(Schema.fromJsonString(Sent))
@@ -999,9 +1007,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const settle = Effect.fn('detached settle')(function* (moves: Moves, until: number, asksOn = true) {
     const follow = Effect.fnUntraced(function* (first: Sent['parts'][number]) {
       // A later wait may name the same machine differently. Never release a part from a reused name.
-      const source = parsed.workers.find(worker => first.sshTarget === undefined ? worker.workerId === first.workerId : worker.sshTarget === first.sshTarget)
+      const source = parsed.workers.find(worker => (first.sshTarget === undefined ? worker.workerId === first.workerId : worker.sshTarget === first.sshTarget))
       if (source === undefined) {
-        yield* Console.error(`[remote] Cannot move ${moves.id} from ${first.workerId}. Include the original host in NOTRECODE_TEST_REMOTE_WORKERS and wait again.`)
+        yield* Console.error(
+          `[remote] Cannot move ${moves.id} from ${first.workerId}. Include the original host in NOTRECODE_TEST_REMOTE_WORKERS and wait again.`,
+        )
         return
       }
       let part: Part = { ...first, workerId: source.workerId }
