@@ -286,6 +286,11 @@ describe('installation.doctor', () => {
             // A fresh home has no last known good build: a warning, and ai-accounts is opt-in in this profile.
             assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
             assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'skipped')
+            // A fresh installation includes the REPL and its file and shell tools. Asking for the package name
+            // instead of the plugin id used to send people to install a plugin that does not exist.
+            const plugins = report.findings.find(finding => finding.check === 'plugins')
+            assert.notInclude(plugins?.summary ?? '', 'cli-repl')
+            assert.notInclude(plugins?.hint ?? '', 'tools-core')
             // `tools` reads this machine's own versions through the process service the runtime boots with, so it names a
             // tool and the version that tool printed here rather than skipping. Which tool stands for this machine is the
             // host's business: one below a floor is named with the floor it misses and the hint that raises it.
