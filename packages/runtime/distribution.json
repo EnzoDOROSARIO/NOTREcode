@@ -26,7 +26,6 @@
     "@notrecode/browser-use",
     "@notrecode/bubblify",
     "@notrecode/budgets",
-    "@notrecode/cache",
     "@notrecode/carrier-iroh",
     "@notrecode/carrier-lan",
     "@notrecode/catch-up",

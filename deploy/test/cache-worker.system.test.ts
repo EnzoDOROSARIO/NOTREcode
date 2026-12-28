@@ -59,7 +59,7 @@ describe('cache Worker: Turborepo /v8/artifacts over R2 in workerd', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const deploy = path.resolve(import.meta.dirname, '..', '..', '..', 'deploy')
+          const deploy = path.resolve(import.meta.dirname, '..')
           // The path `wrangler.cache.jsonc` names, so the checked-in config is what workerd loads here and at deploy time.
           const bundle = yield* bundleWorker({
             entry: path.join(deploy, 'src', 'cache-worker.ts'),

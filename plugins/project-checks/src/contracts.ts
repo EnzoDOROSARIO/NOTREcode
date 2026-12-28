@@ -412,7 +412,7 @@ const ThreadId = Schema.optionalKey(
   }),
 )
 
-export const DeclaredCheck = Schema.Struct({
+const DeclaredCheck = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   command: Schema.String,

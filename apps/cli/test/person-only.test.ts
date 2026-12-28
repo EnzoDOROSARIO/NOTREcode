@@ -121,7 +121,6 @@ const open = {
     'invites.admit',
     'invites.askLink',
     'multiplayer.revokeAll',
-    'cache.enroll',
   ],
   'acts only in a project a person already trusts, asks that itself, and trusts none': ['runs.hostHeld'],
   'only mentions it': [

@@ -120,9 +120,6 @@
         "integration-queue": {
           "source": "notrecode:standard"
         },
-        "cache": {
-          "source": "notrecode:standard"
-        },
         "agent-mail": {
           "source": "notrecode:standard"
         },

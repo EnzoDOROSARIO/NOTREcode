@@ -1865,9 +1865,6 @@ importers:
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
-      '@notrecode/cache':
-        specifier: workspace:*
-        version: link:../../plugins/cache
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../plugins/chat-bridge
@@ -4133,57 +4130,6 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
-
-  plugins/cache:
-    dependencies:
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../packages/runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.1
-
-  plugins/cache/test:
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/cache':
-        specifier: workspace:*
-        version: link:..
-      '@notrecode/deploy':
-        specifier: workspace:*
-        version: link:../../../deploy
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/runtime-contracts
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../../packages/transport
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.1
-      wrangler:
-        specifier: 'catalog:'
-        version: 4.176.0(@types/node@24.19.2)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
   plugins/carrier-iroh:
     dependencies:

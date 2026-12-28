@@ -36,7 +36,6 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
-    "@notrecode/cache": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/docklayout": "workspace:*",

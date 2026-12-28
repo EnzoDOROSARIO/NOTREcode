@@ -202,7 +202,7 @@ export interface ResolvedProfile {
 }
 
 /** One profile document of the chain and the built-in plugin ids it names under `plugins.builtin`. */
-export interface ProfileBuiltinDocument {
+interface ProfileBuiltinDocument {
   readonly profile: string
   readonly file: string | null
   readonly ids: ReadonlyArray<string>

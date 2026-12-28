@@ -30,6 +30,7 @@ const recording = (store: ConfigStoreShape, writes: Array<ConfigTarget>): Config
 /** The retired plugins: the list in `packages/runtime/src/config.ts` names each one with the line its start logs. */
 const retired = [
   { id: 'dsh-compat', line: 'dsh-compat removed: the DSH plugin loader no longer exists, so its saved settings were taken out' },
+  { id: 'cache', line: 'cache removed: the result cache plugin no longer exists, so its saved settings were taken out' },
 ] as const
 
 for (const { id } of retired) {

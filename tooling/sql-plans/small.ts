@@ -92,7 +92,6 @@ export const smallTables: ReadonlyArray<{ readonly why: string; readonly tables:
       'ai_harness_fleet_plans',
       'ai_harness_probes',
       'ai_harness_update_plans',
-      'cache_entries',
       'codemode_paused',
       'discovery_entries',
       'drop_events',
