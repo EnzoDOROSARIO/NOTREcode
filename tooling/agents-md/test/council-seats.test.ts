@@ -165,7 +165,11 @@ const runAskClean = (args: ReadonlyArray<string>, exitCode = 7) =>
     )
     const [code, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))], { concurrency: 'unbounded' })
     const text = (yield* fs.exists(record)) ? yield* fs.readFileString(record) : ''
-    const field = (name: string) => text.split('\n').find(line => line.startsWith(`${name}=`))?.slice(name.length + 1) ?? null
+    const field = (name: string) =>
+      text
+        .split('\n')
+        .find(line => line.startsWith(`${name}=`))
+        ?.slice(name.length + 1) ?? null
 
     return { code: Number(code), stderr, field }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -231,8 +235,7 @@ describe('the skills never run opencode run in a bash block', () => {
       const offenders: Array<string> = []
       for (const file of files) {
         const text = yield* fs.readFileString(path.join(skills, file))
-        for (const block of text.matchAll(/```bash\n([\s\S]*?)```/g))
-          if (/\bopencode\s+run\b/.test(block[1] ?? '')) offenders.push(file)
+        for (const block of text.matchAll(/```bash\n([\s\S]*?)```/g)) if (/\bopencode\s+run\b/.test(block[1] ?? '')) offenders.push(file)
       }
       assert.deepStrictEqual(offenders, [])
     }).pipe(Effect.provide(NodeServices.layer)),
