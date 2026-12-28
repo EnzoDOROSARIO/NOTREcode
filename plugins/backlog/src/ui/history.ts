@@ -329,15 +329,13 @@ const valueNode = ({ h, props }: History, field: string, value: string | null) =
       : field === 'priority' && value !== null && isPriority(value)
         ? Glyphs.priority[value]
         : undefined
-  return h.span
-    .class(styles.side)
-    .children(
-      ...(glyph === undefined ? [] : [h.span.class(glyph).attr('aria-hidden', 'true').children()]),
-      h.span
-        .class(truncate)
-        .attr('data-tip', field === 'project' && value !== null ? value : undefined)
-        .children(wordOf(props, field, value)),
-    )
+  return h.span.class(styles.side).children(
+    ...(glyph === undefined ? [] : [h.span.class(glyph).attr('aria-hidden', 'true').children()]),
+    h.span
+      .class(truncate)
+      .attr('data-tip', field === 'project' && value !== null ? value : undefined)
+      .children(wordOf(props, field, value)),
+  )
 }
 
 const beforeAfter = (history: History, change: FieldChange) => [

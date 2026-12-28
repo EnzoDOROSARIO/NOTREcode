@@ -470,7 +470,8 @@ export const backlogRestore = defineOperation({
       description: 'The activity entry whose change to undo: its `id` in backlog.get.',
     }),
     field: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(32)).annotate({
-      description: 'Which changed field of that entry to put back (`title`, `body`, `status`, `priority`, `tags`, `assignee`, `parent`, `project`, `estimate`, `dueOn`).',
+      description:
+        'Which changed field of that entry to put back (`title`, `body`, `status`, `priority`, `tags`, `assignee`, `parent`, `project`, `estimate`, `dueOn`).',
     }),
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the earlier value back; without it, nothing changes.' })),
   }),
