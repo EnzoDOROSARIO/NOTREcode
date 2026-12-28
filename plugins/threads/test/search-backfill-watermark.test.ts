@@ -421,22 +421,20 @@ describe('thread search keeps the shown words once per database', () => {
       yield* seedStored(sql, 3)
       yield* ThreadSearchIndex.holdShownWordsOnce(sql)
 
+      // The writer stores a service message with its entry, holding the words a reader is shown, and notes the entry.
       yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
         VALUES ('t2', 'Later', NULL, ${participant}, 2000, 2000, NULL)`
       yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
         VALUES ('s-9', 't2', 1, ${JSON.stringify(stopped)}, ${background}, NULL, 'corr', 2000)`
+      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES ('s-9', 't2', 'message', ${ThreadSearch.textOfParts(stopped)})`
+      yield* sql`INSERT INTO thread_search_inserted (entry) SELECT rowid FROM thread_search_entries WHERE id = 's-9'`
 
       const written = yield* writesOf(ThreadSearchIndex.holdShownWordsOnce(sql))
-      assert.deepStrictEqual(written, [], 'a start after the mark only reads the mark')
-
-      // The entry the writer stores with the message, holding the stored words until the background check corrects them.
-      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES ('s-9', 't2', 'message', 'stopped a background command: pnpm harbour.')`
-      yield* ThreadSearchIndex.noteInserted(sql)
-      yield* ThreadSearchIndex.holdShownWords(sql)
+      assert.deepStrictEqual(written, [], 'a start after the mark only reads the mark, also with a noted entry present')
       assert.deepStrictEqual(
         (yield* messageTexts(sql)).find(row => row.id === 's-9'),
         { id: 's-9', text: 'stopped a background command.' },
-        'the entry written after the first start holds the shown words once the background check has run',
+        'the entry written after the first start holds the shown words',
       )
     }).pipe(Effect.provide(database)),
   )
