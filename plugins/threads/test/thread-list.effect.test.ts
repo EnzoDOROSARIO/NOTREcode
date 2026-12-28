@@ -6080,7 +6080,12 @@ describe('the thread list first paint and subagent toggles', () => {
       const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
       s.subscription(
         s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
-        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), subagents: 5 },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
       )
       s.subscription(Subscription.keyOf('counts', ['', '', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 1 } }) }))
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
@@ -6116,7 +6121,12 @@ describe('the thread list first paint and subagent toggles', () => {
       const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
       s.subscription(
         s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
-        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), subagents: 5 },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
       )
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
@@ -6131,7 +6141,12 @@ describe('the thread list first paint and subagent toggles', () => {
       const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
       s.subscription(
         s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
-        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), subagents: 5 },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
       )
       s.subscription(Subscription.keyOf('counts', ['', '', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 1 } }) }))
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
@@ -6150,7 +6165,12 @@ describe('the thread list first paint and subagent toggles', () => {
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'sub', state: null } }))
       s.subscription(
         s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
-        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5, state: 'working' }, { ...fact('sub', false), parent: 'lead' }] }),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), subagents: 5, state: 'working' },
+            { ...fact('sub', false), parent: 'lead' },
+          ],
+        }),
       )
       s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
       // It runs again, the lead still runs, and its page is still unread: still no placeholder.
