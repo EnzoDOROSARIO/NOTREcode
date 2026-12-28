@@ -2942,10 +2942,44 @@ describe('the thread list empty drafts', () => {
   )
 
   // Owner 2026-12-20: a subagent two levels under a folded lead ran and drew nowhere: no Active section, no row.
+  it.effect('a pinned parent shows all twenty workers once, folded, opened and folded again', () =>
+    Effect.gen(function* () {
+      const workers = Array.from({ length: 20 }, (_, i) => thread(`worker-${i}`, 20 - i))
+      const s = yield* loadedScene([thread('lead', 21), ...workers], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(key => key.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), pinned: true, subagents: workers.length },
+            ...workers.map(({ id }) => ({ ...fact(id, false), state: 'working' as const, parent: 'lead' })),
+          ],
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 21, working: 20, sections: { pinned: 1 }, activeSubagents: workers.map(({ id }) => ({ thread: id, ancestors: ['lead'] })) }),
+        }),
+      )
+      const header = Locator.attr('id', 'section-running')
+      for (const folded of [true, false, true]) {
+        s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+        if (folded) s.expect(Locator.inside(header, Locator.attr('data-part', 'section-count'))).toHaveText('20')
+        else s.expect(header).toBeAbsent()
+        for (const { id } of workers) {
+          const row = Locator.attr('data-thread', id)
+          s.expect(row).toHaveCount(1)
+          s.expect(Locator.inside(Locator.attr('data-section', folded ? 'running' : 'pinned'), row)).toExist()
+        }
+      }
+    }),
+  )
+
   // Owner 2026-12-26: folding the lead drew it again as a row under Running, with its parents' names on a second line.
-  it.effect('scene: a running subagent at any depth is drawn under its parents, and counted on the lead once that is folded', () =>
+  it.effect('scene: a running subagent at any depth is drawn under its parents, and once in Running when folded', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
+      s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'lead'))).toExist()
       s.subscription(
         Subscription.keyOf('counts', ['', '', '']),
         ThreadListMessage.LoadedCounts({
@@ -2978,7 +3012,14 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.attr('data-thread', 'grand')).toHaveAttribute('data-child-of', 'mid')
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
-      s.expect(Locator.attr('data-thread', 'grand')).toBeAbsent()
+      const grand = Locator.attr('data-thread', 'grand')
+      s.expect(Locator.inside(Locator.attr('data-section', 'running'), grand)).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('2'))).toExist()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(grand).toHaveCount(1)
+      s.expect(grand).toHaveAttribute('data-child-of', 'mid')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(grand).toHaveCount(1)
       s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText('1 running')
     }),
   )
@@ -4415,7 +4456,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(inRow('orphan', 'row-note')).toHaveText('Archived lead')
 
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      for (const id of works) s.expect(Locator.attr('data-thread', id)).toBeAbsent()
+      for (const id of works) oneLine(id)
       s.expect(inRow('lead', 'row-detail')).toHaveText('2 running')
       // One that asks for the person is never folded away.
       s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'asks'))).toExist()
@@ -4426,7 +4467,7 @@ describe("a thread's sub-threads in the list", () => {
 
   // Orchestrator 2026-12-24, on the visual council's finding: opened, the parent sat under Earlier with an idle dot and
   // Running vanished while two of its subagents worked.
-  it.effect('a parent with working subagents stands under Running with the same numbers, folded or opened', () =>
+  it.effect('a parent with working subagents stands under Running with one count per top-level row', () =>
     Effect.gen(function* () {
       const works = ['works-a', 'works-b']
       const waits = ['waits-a', 'waits-b', 'waits-c']
@@ -4460,15 +4501,16 @@ describe("a thread's sub-threads in the list", () => {
       const same = (expanded: 'true' | 'false') => {
         s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', expanded)
         s.expect(Locator.inside(Locator.attr('data-section', 'running'), lead)).toExist()
-        s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('2')
+        s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText(expanded === 'true' ? '1' : '3')
         s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText(/2 running · 3 waiting$/)
         // The solid dot is a turn that runs: as many as the number says. The parent's own turn rests, so its mark differs.
         const mark = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-glyph'))
         s.expect(mark('lead')).toHaveAttribute('data-state', 'subagents')
         s.expect(mark('lead')).toHaveText('Its subagents are running')
-        // Its running subagents are under it or, folded, in its count: never rows of their own (owner 2026-12-26).
+        for (const id of waits) s.expect(Locator.attr('data-thread', id)).toBeAbsent()
         for (const id of works) {
-          if (expanded === 'false') s.expect(Locator.attr('data-thread', id)).toBeAbsent()
+          s.expect(Locator.attr('data-thread', id)).toHaveCount(1)
+          if (expanded === 'false') s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))).toExist()
           else {
             s.expect(mark(id)).toHaveAttribute('data-state', 'working')
             s.expect(Locator.attr('data-thread', id)).toHaveAttribute('data-child-of', 'lead')
@@ -4492,7 +4534,7 @@ describe("a thread's sub-threads in the list", () => {
 
   // Orchestrator 2026-12-23: one count, one place. The numbers are those `threads.counts` gives the shared scene
   // (`plugins/agent-loop/test/thread-facts.test.ts`, "the bar, the list and a folded parent say the same numbers").
-  it.effect('scene: Running and a folded parent say what the status bar says: running, in line, and a paired server apart', () =>
+  it.effect('scene: Running counts local rows and leaves unseen remote work to the status bar', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 9), thread('works', 8), thread('next', 7), thread('later', 6), thread('alone', 5), thread('third', 4)], {
         facts: 'pending',
@@ -4526,7 +4568,7 @@ describe("a thread's sub-threads in the list", () => {
         }),
       )
       const header = Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))
-      s.expect(header).toHaveText('2 · 3 in line · 1 on build-box')
+      s.expect(header).toHaveText('3')
       // Folded or opened, the parent's own line reads the counts, also for a subagent this list holds no row for.
       s.expect(Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-detail'))).toHaveText(/1 running · 2 in line · 1 waiting$/)
     }),
@@ -4561,7 +4603,7 @@ describe("a thread's sub-threads in the list", () => {
       }
       const card = Locator.attr('data-summary', 'running')
       read('working', 1)
-      s.expect(card).toHaveText('1Running')
+      s.expect(card).toHaveText('2Running')
       read('idle', 0)
       s.expect(card).toHaveText('1Waiting')
     }),

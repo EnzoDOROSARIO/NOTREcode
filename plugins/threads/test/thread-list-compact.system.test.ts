@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { notreCli, openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { notreCli, openSession, openThreads, platform, press, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Compact rows with subagents at work, in the real app at 1280 and 390 px (owner 2026-12-26: "our compact rows used to be
- * .. actually compact"): each running subagent is one line under its parent, and folding the parent puts them away
- * instead of drawing each again under Running, two or three lines high.
+ * .. actually compact"): each running subagent is one line under its parent, and folding the parent moves them to Running
+ * without duplicating them.
  *
  * The head above the list is measured too: "All threads" stays whole from the toolbar's 22 rem threshold up, at every
  * sidebar width from the default down to 224 px (six keyboard presses; narrower is not measured here), and a saved
@@ -17,6 +17,7 @@ const Created = Schema.Struct({ id: Schema.String })
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
+  { name: 'panel', width: 1440, height: 900 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
@@ -122,7 +123,7 @@ const headProblems = (where: string, head: Head, minimum: number, title: 'whole'
 describe('web: compact rows with subagents at work', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws each running subagent on one line under its parent, and none of its own once the parent is folded',
+      'draws each running subagent on one line under its parent, and once in Running when the parent is folded',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -167,6 +168,23 @@ describe('web: compact rows with subagents at work', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openThreads(page, viewport)
+            if (viewport.name === 'panel') {
+              const splitter = '[data-wb-dock-splitter="left"]'
+              const width = Effect.promise(async () => Number(await page.locator(splitter).getAttribute('aria-valuenow')))
+              for (let step = 0; step < 20 && (yield* width) < 520; step += 1) yield* press(page, splitter, 'ArrowRight')
+              const offset = 520 - (yield* width)
+              if (offset !== 0)
+                yield* Effect.promise(async () => {
+                  const box = await page.locator(splitter).boundingBox()
+                  if (!box) return
+                  const x = box.x + box.width / 2
+                  await page.mouse.move(x, box.y + 100)
+                  await page.mouse.down()
+                  await page.mouse.move(x + offset, box.y + 100, { steps: 4 })
+                  await page.mouse.up()
+                })
+              assert.strictEqual(yield* width, 520)
+            }
             const row = (id: string) => page.locator(`#threads [data-thread="${id}"]`)
             for (const id of running) yield* seeVisible(page, `#threads [data-thread="${id}"]`, 30_000)
             const title = page.locator('#thread-filters > span:first-child')
@@ -259,7 +277,7 @@ describe('web: compact rows with subagents at work', () => {
               `each running subagent is one ${line} px line (${at}: ${opened.join(', ')})`,
             )
             assert.strictEqual(finished, 0, `a running subagent draws no line for its finished ones (${at})`)
-            assert.strictEqual(alone, 0, `a folded parent's running subagents are not rows of their own (${at})`)
+            assert.strictEqual(alone, tasks.length, `each running child appears once (${at})`)
           }
           assert.deepStrictEqual(problems, [], `the head at every width (${problems.length} problems)`)
           assert.deepStrictEqual(pageErrors, [])

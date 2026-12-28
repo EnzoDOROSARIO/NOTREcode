@@ -2409,8 +2409,7 @@ const namedThreads = (model: Pick<ActiveInput, 'counts' | 'filter'>): Counts['ac
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
  * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
  * a folded section leaves out, one behind "N finished", or a line of the item under a row (it nests nothing) draws
- * no subagent, so its subagents are here. A drawn parent that is folded keeps its working ones to itself: its "N running"
- * counts them at any depth (owner 2026-12-26: folding one drew each of them again under Running). One that asks for the
+ * no subagent, so its subagents are here. A folded parent draws no children. One that asks for the
  * person is never folded away. One that rests is not: its parent's "N waiting" line stands for it. The sections are the state grouping's, under All and Running.
  * The Running filter also draws here, in any grouping, a running thread no loaded page holds.
  */
@@ -2424,14 +2423,10 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
   const rows = childRows(model)
   const covered = new Set<string>()
   const visited = new Set<string>()
-  const folded = new Set<string>()
   const cover = (parent: string): void => {
     if (visited.has(parent)) return
     visited.add(parent)
-    if (!opensChildren(model, parent)) {
-      folded.add(parent)
-      return
-    }
+    if (!opensChildren(model, parent)) return
     for (const id of rows.drawnByItem(parent)) covered.add(id)
     for (const child of rows.shownOf(parent)) {
       covered.add(child.id)
@@ -2451,7 +2446,6 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
       const thread = known.get(entry.thread)
       if (entry.ancestors.length === 0 && listed.has(entry.thread)) return []
       if (thread === undefined || covered.has(thread.id) || stateUnread(model, thread.id) || rows.rests(thread.id) || !inScope(model, thread)) return []
-      if (stateOfModel(model, thread.id) === 'working' && entry.ancestors.some(ancestor => folded.has(ancestor))) return []
       // Drawn here, it draws its own opened subagents under it.
       covered.add(thread.id)
       cover(thread.id)
@@ -8517,22 +8511,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 inside,
                 sections.reduce((sum, section) => sum + (section === 'archived' ? 0 : counted.sections[section]), 0),
               )
-        // Running says how many threads work, the status bar's own number (`counts.working`), not how many rows it draws: a
-        // folded parent and an opened one draw different rows over the same work.
-        // An opened parent's page holds subagents the list also read for Running: each thread counts once.
-        const known = [...new Map(knownThreads(model).map(thread => [thread.id, thread])).values()].filter(thread => inScope(model, thread))
-        const atWork = known.filter(thread => stateOf(thread.id) === 'working')
-        const inLineRows = known.filter(thread => {
-          const facts = model.facts[thread.id]
-          return facts !== undefined && standsInLine(facts) && stateOf(thread.id) === 'waiting' && ThreadRow.hostOf(thread.id) === ''
-        })
-        const working = Math.max(atWork.filter(thread => ThreadRow.hostOf(thread.id) === '').length, counted?.working ?? 0)
-        const inLine = Math.max(inLineRows.length, counted?.inLine ?? 0)
-        // A paired server's work is named beside this server's number, never in it: the status bar counts this server's.
-        const elsewhere = new Map((counted?.elsewhere ?? []).map(server => [server.name, server.working]))
-        for (const [host, rows] of Map.groupBy(atWork, thread => ThreadRow.hostOf(thread.id)))
-          if (host !== '') elsewhere.set(host, Math.max(rows.length, elsewhere.get(host) ?? 0))
-        const workingElsewhere = [...elsewhere.values()].reduce((sum, count) => sum + count, 0)
         /** A subagent is under Running unless it needs the person; a thread of its own keeps its section. */
         const namedSection = (thread: Thread): Section => {
           const section = sectionOf(thread)
@@ -8540,11 +8518,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         }
         // The other groupings draw them among their rows; only the Running filter names any there.
         const besides = readGroup(model) === 'state' ? [] : subagentRows.map(entry => entry.thread)
-        const runningWords = [
-          ...(working === 0 ? [] : [String(working)]),
-          ...(inLine === 0 ? [] : [`${inLine} in line`]),
-          ...[...elsewhere].flatMap(([name, count]) => (count === 0 ? [] : [`${count} on ${name}`])),
-        ].join(' · ')
         return {
           sections: !model.painted
             ? firstSections(ordered, countOf)
@@ -8554,19 +8527,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 const subagents = subagentRows.map(entry => entry.thread).filter(thread => group.sections.includes(namedSection(thread)))
                 const inside = [...roots, ...subagents]
                 const running = group.key === 'running'
-                // Time alone moves a waiting row out of Running, and no new count comes for that: with nothing at work, its rows say how many are left.
-                const stale = running && working + inLine + workingElsewhere === 0
-                const count = stale ? inside.length : countOf(group.sections, roots.length) + subagents.length
+                // Count the same siblings the heading draws. Expanded children belong to their parent's row.
+                const count = running ? inside.length : countOf(group.sections, roots.length) + subagents.length
                 if (count === 0) return []
                 return [
                   {
                     key: group.key,
                     title: group.title,
                     inside,
-                    // The phone's card has room for one number: what runs, here first, and what waits only when nothing runs.
-                    count: running ? working || workingElsewhere || count : count,
-                    words: !running ? String(count) : runningWords === '' ? `${count} waiting` : runningWords,
-                    waits: running && working + workingElsewhere === 0,
+                    count,
+                    words: String(count),
+                    waits: running && inside.every(thread => stateOf(thread.id) === 'waiting' && workingUnder(thread.id) === 0),
                   },
                 ]
               }),
