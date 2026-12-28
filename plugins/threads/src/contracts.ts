@@ -565,8 +565,7 @@ export const threadsRename = defineOperation({
     thread: Schema.String,
     title: Title,
     expectedTitle: Schema.optionalKey(Title).annotate({
-      description:
-        'Write only while the thread still carries exactly this title, and keep `updated_at`; else ThreadTitleChanged, nothing written.',
+      description: 'Write only while the thread still carries exactly this title, and keep `updated_at`; else ThreadTitleChanged, nothing written.',
     }),
   }),
   output: Thread,
