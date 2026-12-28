@@ -66,7 +66,7 @@ export class LoadUpdate extends Command.Service<LoadUpdate>()('whats-new-island/
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(installationUpdates, {}).pipe(
+        client.invoke(installationUpdates, {}, { maxAge: 5_000 }).pipe(
           Effect.match({
             onSuccess: status => WhatsNewMessage.UpdateReported({ behind: status.behind, incoming: status.incoming }),
             onFailure: () => WhatsNewMessage.UpdateReported({ behind: 0, incoming: [] }),

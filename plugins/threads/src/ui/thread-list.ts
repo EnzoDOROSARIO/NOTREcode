@@ -300,7 +300,7 @@ const readKnownProjects = (_version: number) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       const contracts = yield* pageCode(() => import('../projects-contracts.ts'))
-      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
+      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}, { maxAge: 5_000 }))
 
       return ThreadListMessage.ReceivedKnownProjects({
         paths: result.projects.map(project => project.path),
