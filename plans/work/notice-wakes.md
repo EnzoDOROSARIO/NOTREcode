@@ -49,26 +49,28 @@ The waiting flag is the `waiting` column on `thread_turn_notices` (migration `00
 - a `wake` setting in place of mute
 - a cap on failure wakes
 
-## Not built: one block for many notices
+## One block for many notices
 
-Measured on 2026-12-28 over 19 hours of one lead thread, before building. All notice texts together were about 1 % of the thread's new input (0.9 to 1.3 %, depending on how many characters count as one token). The part a block could drop, the repeated last sentence, was 0.3 to 0.5 %. The status and the answer would have to stay. Too little for a second way to write a notice.
+`REJECTED` (orchestrator, 2026-12-28). Measured on 2026-12-28 over 19 hours of one lead thread, before building. All notice texts together were about 1 % of the thread's new input (0.9 to 1.3 %, depending on how many characters count as one token). The part a block could drop, the repeated last sentence, was 0.3 to 0.5 %. The status and the answer would have to stay. Too little for a second way to write a notice.
 
 ## Why a wake started the wrong provider
 
-Found by reading the code and the stored records, for `wkprv7da`; not reproduced in a test yet.
+Found by reading the code and the stored records, for `wkprv7da`.
 
 - `onThreadRuntime` in `plugins/triggers/src/pipeline.ts` compares the agent a wake names with the thread's saved route (`agent-loop.modelRoute`). When the route belongs to another CLI, it drops the agent, and the route picks the provider.
 - It was added on 2026-12-23 for a person who moves a thread to another CLI after the wake was set: the old CLI refused the new model at every fire.
 - Here it was the other way round. The thread had been moved from Vibe to Claude by turns that named Claude, and such a turn does not change the saved route. The route still said Vibe, so the wake dropped the right agent for the outdated one. The turn before the second wake ran on Claude, on its own session.
 - The old Vibe session in the run's input is a result, not the cause: once the provider is Vibe, its latest session is the one that is resumed.
-- Nothing is written on the thread when the agent is dropped.
+- Nothing was written on the thread when the agent was dropped.
 - So every wake that names its CLI, on a thread moved by turns alone, goes to the old provider. The session it should have continued is left waiting, and its cache can expire.
 
-Proposed repair: when the thread's last started turn ran on the agent the wake names, the wake keeps that agent and takes that turn's model with it, so the outdated route cannot make the CLI refuse. Only when the last turn ran elsewhere does the route decide, and the thread then says which provider was used and why. Still to decide: a person who picked another CLI and has not sent a turn since. The saved route holds no time, so this rule would keep the old CLI for that one wake.
+Built (`wkprv7da`): a wake that names a CLI and no model, on a thread whose saved route names another CLI, keeps the CLI its last started turn ran on, with that turn's model, when that turn ran on the named CLI and the route was not moved to another CLI after it started. Otherwise the route decides, and the thread's wake run says which provider it ran on and why the named one did not. The route moves are read from `config.history` (newest 500 changes of the whole installation, read once): "not moved" is proven only when that history reaches back before the turn, and an empty, unreadable or full-and-younger history counts as unknown, so the route decides. The wake's own text gets one line that says which provider ran it, and the saved route is never written. A person who moved the route after the turn gets the route's CLI, as on 2026-12-23.
 
-Red tests: the saved route names CLI A, the last turn ran on CLI B, a wake that names B runs on B with B's session; and the case of 2026-12-23 stays green.
+The saved route holds no time; the settings history does, so the rule reads the time of a move from there.
+
+Proof: `plugins/triggers/test/wake.test.ts`: red before the rule, 6 of 36 red (run `8ebb85926c85729e`); green after it, 40 of 40 over `wake.test.ts` and `lost-fire.test.ts` (run `6b8bcfa969a1d240`, after the last type and lint fixes; the earlier green run `b376c01f08585d44` predates them), the 2026-12-23 test unchanged.
 
 ## Open
 
-- [ ] A wake runs on the agent it names, with that agent's own session; when it cannot, it says so on the thread and keeps the provider. On 2026-12-28 two timer wakes that named claude-code started a Vibe turn (runs a175265b, 2dd8075f), failed on a used-up limit and each left a waiting resume run. Cause and repair: the section "Why a wake started the wrong provider". Waits for this first part to land; red test first. Orchestrator mail 138f58ce. ^wkprv7da
+- [x] A wake runs on the agent it names, with that agent's own session; when it cannot, it says so on the thread and keeps the provider. On 2026-12-28 two timer wakes that named claude-code started a Vibe turn (runs a175265b, 2dd8075f), failed on a used-up limit and each left a waiting resume run. Cause and repair: the section "Why a wake started the wrong provider". Built: see the section above; proof in its last paragraph. Orchestrator mail 138f58ce. ^wkprv7da
 - [ ] The native loop starts a next turn for a quiet message that arrives after its last model call (`leftBy` in agent-loop's turns.ts reads `isInput` without the quiet flag). Same as today, so no regression; waits for this part to land. ^ntvqt4ms
