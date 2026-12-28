@@ -2340,7 +2340,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', subagents: 2 }] }),
       )
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('nested', 2), thread('lined', 1)],
@@ -4475,7 +4475,7 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       // Opening reads the subagents a second time, beside the ones the list already held: they count once.
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...works, ...waits].map((id, index) => thread(id, 8 - index)), next: null }),
       )
       same('true')
@@ -4977,15 +4977,16 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
-  // Owner 2026-12-20: 17 of a running lead's 25 failed subagents hid behind "Show 43 finished": only its newest 8 were read.
-  it.effect('scene: a running parent that holds its finished subagents back reads them all, so every failed one is drawn', () =>
+  // Owner 2026-12-28: opening a row with hundreds of subagents read 200 of them with their facts; the first page it draws is what
+  // it reads now (`web.subagentsShown`), the count coming from the list's own facts.
+  it.effect('scene: an opened row reads only its first subagent page, also a parent that holds its finished ones back', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
       s.subscription(
         Subscription.keyOf('facts', ['lead', 0]),
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 51 }] }),
       )
-      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 200]))
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 8]))
     }),
   )
 
@@ -4998,7 +4999,7 @@ describe("a thread's sub-threads in the list", () => {
         ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 2 }] }),
       )
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('broke-sub', 2), thread('done-sub', 1)],
@@ -5038,7 +5039,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-05')).toBeAbsent()
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
       )
       s.click(Locator.attr('data-row-children-more', 'lead'))
@@ -5077,7 +5078,7 @@ describe("a thread's sub-threads in the list", () => {
       // Until its subagent page answers, the count would be a guess (owner 2026-12-20: "Show 51 finished", then 49).
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('run', 8), thread('ask', 7), thread('old-a', 6), thread('old-b', 5)],
@@ -5123,7 +5124,7 @@ describe("a thread's sub-threads in the list", () => {
       s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('sub', 2)],
@@ -5134,7 +5135,7 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:sub', ['sub', 200]),
+        Subscription.keyOf('children:sub', ['sub', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'sub',
           threads: [thread('grandchild', 1)],
@@ -5155,7 +5156,7 @@ describe("a thread's sub-threads in the list", () => {
       // A settled parent stays folded: its chevron opens it.
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), { ...thread('sub-b', 10), title: 'Second helper' }], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -5183,7 +5184,7 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a' } }))
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -5193,7 +5194,7 @@ describe("a thread's sub-threads in the list", () => {
       // `asked` out of the read, and a subagent shared again never shows.
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 200, asked: 1 })).resolve(
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 8, asked: 1 })).resolve(
         LoadChildren,
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null, asked: 1 }),
       )
@@ -5211,7 +5212,7 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a', cursor: 'g:5' } }))
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -5228,7 +5229,7 @@ describe("a thread's sub-threads in the list", () => {
       s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -5250,7 +5251,7 @@ describe("a thread's sub-threads in the list", () => {
       const guess = { _tag: 'Archived', threadId: 'sub-a' } as const
       s.subscription('thread-guesses', ThreadListMessage.Guessed({ event: { id: 1, guess, step: 'held', at: 30 } }))
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), thread('sub-b', 10)], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -5406,8 +5407,8 @@ describe('the thread list reads only what it draws', () => {
           { ...fact('old-lead', false), settled: true, subagents: 40 },
         ],
       )
-      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 200]))
-      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', ['old-lead', 200]), 'its row sits under the folded Earlier')
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 8]))
+      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', ['old-lead', 8]), 'its row sits under the folded Earlier')
       globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )
@@ -5596,7 +5597,7 @@ describe('the thread list first paint and subagent toggles', () => {
       s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 1 }] }))
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('broke', 2)],
@@ -5609,11 +5610,173 @@ describe('the thread list first paint and subagent toggles', () => {
       s.expect(Locator.attr('data-thread', 'broke')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'broke')).toHaveAttribute('data-child-of', 'lead')
-      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 200 })).resolve(
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 8 })).resolve(
         LoadChildren,
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('broke', 2)], next: null }),
       )
       s.expect(Locator.attr('data-thread', 'broke')).toHaveCount(1)
+    }),
+  )
+
+  // Owner 2026-12-28: pressing "Show subagents" on a row with hundreds of children showed nothing for a few seconds. The press opens the
+  // row and draws placeholder lines at once while the first page is read; the rows replace them when it answers.
+  it.effect('scene: opening a row with no page yet turns its arrow and draws placeholder lines at once', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 600 }] }))
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(3)
+      s.expect(Locator.text('Loading subagents…')).toExist()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('broke', 2)],
+          next: null,
+          facts: [{ ...fact('broke', false), state: 'failed', parent: 'lead' }],
+        }),
+      )
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.attr('data-thread', 'broke')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('599 finished')
+    }),
+  )
+
+  // The count is the list's own (the parent's facts), not the first page's: it stays whole while 8 rows load.
+  it.effect('scene: a failed subagent read says so in the row and Try again reads it once more', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 4 }] }))
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription(Subscription.keyOf('children:lead', ['lead', 8]), ThreadListMessage.ChildrenFailed({ parent: 'lead', message: 'the server is down' }))
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.inside(Locator.attr('data-row-children-failed', 'lead'), Locator.text('Could not read the subagents: the server is down'))).toExist()
+      s.expect(Locator.attr('data-row-children-retry', 'lead')).toHaveText('Try again')
+      s.click(Locator.attr('data-row-children-retry', 'lead'))
+      s.expect(Locator.attr('data-row-children-failed', 'lead')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(3)
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('broke', 2)], next: null }),
+      )
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.attr('data-row-children-failed', 'lead')).toBeAbsent()
+    }),
+  )
+
+  // 2026-12-28: a row with hundreds of subagents drew only its newest page, so a subagent that failed long ago was not drawn
+  // at all. The first read brings the failed ones beside the newest page, drawn at once; Dismiss takes one out.
+  it.effect('scene: a row with 600 subagents draws its three old failed ones at once, and Dismiss takes one out', () =>
+    Effect.gen(function* () {
+      yield* foldedSubagents
+      const newest = Array.from({ length: 8 }, (_, index) => thread(`new-${String(index + 1).padStart(2, '0')}`, 200 - index))
+      const old = ['old-1', 'old-2', 'old-3'].map((id, index) => thread(id, 10 + index))
+      const s = yield* loadedScene([thread('lead', 1000), ...newest], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [['lead', ...newest.map(child => child.id)].sort().join(','), 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [{ ...fact('lead', false), subagents: 600 }, ...newest.map(child => ({ ...fact(child.id, false), parent: 'lead' }))],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: newest.toReversed(),
+          next: 'page-2',
+          failed: old,
+          facts: old.map(child => ({ ...fact(child.id, false), state: 'failed', parent: 'lead' })),
+        }),
+      )
+      for (const child of old) s.expect(Locator.attr('data-thread', child.id)).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('597 finished')
+      s.click(Locator.attr('data-row-dismiss', 'old-2'))
+      s.expectExact(MarkThread.make({ threadId: 'old-2', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'old-2' }))
+      s.expect(Locator.attr('data-thread', 'old-2')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'old-1')).toHaveAttribute('data-child-of', 'lead')
+    }),
+  )
+
+  // A Show more whose read fails says so under the row, is not busy, and Try again asks that same page again.
+  it.effect('scene: a failed Show more says so, is not busy, and Try again asks the same page with its cursor and limit', () =>
+    Effect.gen(function* () {
+      yield* foldedSubagents
+      const children = Array.from({ length: 12 }, (_, index) => thread(`sub-${String(index + 1).padStart(2, '0')}`, 10 + index))
+      const s = yield* loadedScene([thread('lead', 100), ...children], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [['lead', ...children.map(child => child.id)].sort().join(','), 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('lead', false), ...children.map(child => ({ ...fact(child.id, false), parent: 'lead' }))] }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
+      )
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toHaveAttribute('aria-busy', 'true')
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ChildrenFailed({ parent: 'lead', message: 'the server is down', cursor: 'page-2', limit: 20 }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-row-children-failed', 'lead'), Locator.text('Could not read the subagents: the server is down'))).toExist()
+      s.expect(Locator.attr('aria-busy', 'true')).toBeAbsent()
+      s.click(Locator.attr('data-row-children-retry', 'lead'))
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...children.slice(0, 4).toReversed(), thread('sub-00', 5)], next: null }),
+      )
+      s.expect(Locator.attr('data-thread', 'sub-00')).toExist()
+      s.expect(Locator.attr('data-row-children-failed', 'lead')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Show more pressed again after a failed one asks the same page once more, and shown does not grow twice', () =>
+    Effect.gen(function* () {
+      yield* foldedSubagents
+      const children = Array.from({ length: 12 }, (_, index) => thread(`sub-${String(index + 1).padStart(2, '0')}`, 10 + index))
+      const s = yield* loadedScene([thread('lead', 100), ...children], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [['lead', ...children.map(child => child.id)].sort().join(','), 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('lead', false), ...children.map(child => ({ ...fact(child.id, false), parent: 'lead' }))] }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
+      )
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ChildrenFailed({ parent: 'lead', message: 'the server is down', cursor: 'page-2', limit: 20 }),
+      )
+      // Pressed again, the failed read is asked again as it was: the same cursor and the same limit, not a larger one.
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...children.slice(0, 4).toReversed(), thread('sub-00', 5)], next: null }),
+      )
+      s.expect(Locator.attr('data-row-children-failed', 'lead')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-00')).toExist()
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toBeAbsent()
+    }),
+  )
+
+  // Reading ahead on pointer-over or focus is one small read (the first page), and leaving cancels it.
+  it.effect('scene: resting on a row’s chevron reads its first subagent page ahead, and leaving cancels it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 600 }] }))
+      s.fire(Locator.attr('data-row-children', 'lead'), 'mouseenter')
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 8]))
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
+      s.fire(Locator.attr('data-row-children', 'lead'), 'mouseleave')
+      assert.notInclude(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 8]))
     }),
   )
 
@@ -5661,7 +5824,7 @@ describe('a thread list about projects draws a thread started from another proje
       s.expect(Locator.attr('data-thread', 'lead')).toHaveCount(1)
       s = s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s = s.subscription(
-        Subscription.keyOf('children:lead', ['lead', 200]),
+        Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [inProject('exec', '/p/bakery', 2)],

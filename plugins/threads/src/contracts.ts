@@ -183,6 +183,9 @@ export const threadsList = defineOperation({
     parent: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
     }),
+    failed: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'With `parent`: only subagents whose last turn failed and that you have not marked done.',
+    }),
     linkKind: Schema.optionalKey(LinkKind).annotate({
       description:
         'Only the threads recorded with this kind of link (`delegation`, `side-chat`, …), also a kind lists leave out; omit for every thread a list shows.',

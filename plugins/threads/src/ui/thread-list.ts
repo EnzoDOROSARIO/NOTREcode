@@ -172,6 +172,17 @@ const ChildPage = Schema.Struct({
   loading: Schema.Boolean,
 })
 
+/**
+ * An opened row's subagent read: in flight, or the message it failed with. A failed Show more keeps the cursor and the
+ * limit it was asked with, so Try again asks that same read.
+ */
+const ChildRead = Schema.Struct({
+  loading: Schema.Boolean,
+  error: Schema.String,
+  cursor: Schema.optionalKey(Schema.String),
+  limit: Schema.optionalKey(Schema.Number),
+})
+
 /** The list's counts (`@notrecode/threads/facts`, `threads.counts`), mirrored like the facts. */
 const Counts = Schema.Struct({
   all: Schema.Number,
@@ -453,6 +464,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledFilters: { open: Schema.Boolean },
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
+  /** The pointer or keyboard focus came onto a row's chevron: its first subagent page is read ahead while it rests there. */
+  AheadChildren: { threadId: Schema.String },
+  /** The pointer or keyboard focus left a row's chevron: a read ahead it started is cancelled. */
+  UnaheadChildren: { threadId: Schema.String },
+  /** Try again under an opened row whose subagent read failed. */
+  RetriedChildren: { threadId: Schema.String },
   /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
   ShowMoreChildren: { threadId: Schema.String },
   ToggledFinishedChildren: { threadId: Schema.String },
@@ -463,10 +480,21 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
     facts: Schema.optionalKey(Schema.Array(Facts)),
+    /**
+     * The row's failed subagents, however old: a first page reads them beside its newest page, and they are drawn as
+     * active threads (`activeThreads`), not as page rows, so Show more never counts them.
+     */
+    failed: Schema.optionalKey(Schema.Array(Thread)),
     /** As `ReceivedPage`'s. */
     asked: Schema.optionalKey(Schema.Number),
   },
-  ChildrenFailed: { parent: Schema.String, message: Schema.String },
+  /** The read that failed, with the cursor and limit it was asked with (none for a first page). */
+  ChildrenFailed: {
+    parent: Schema.String,
+    message: Schema.String,
+    cursor: Schema.optionalKey(Schema.String),
+    limit: Schema.optionalKey(Schema.Number),
+  },
   /** The active subagents and their ancestors read for the Active section: this read holds the key until it answers. */
   ReadingActiveSubagents: { ids: Schema.String },
   /**
@@ -892,6 +920,11 @@ const childPageMax = 200
  * One page of a row's subagent threads, with their facts: a page whose rows waited for the list's own facts read drew
  * its failed subagents behind "N finished" until that read answered (owner 2026-12-20: 12 to 30 s on :7340). A
  * server that cannot read facts leaves them to that read.
+ *
+ * A first page (no cursor) also reads every failed subagent of the row, however old (`threads.list` with `failed`), so
+ * the first open draws them before "N finished": the newest page alone hides an old failure behind the count (owner
+ * 2026-12-20: 17 of 25 failed ones hidden). Both reads run at once and the facts are read once for both. A failed read
+ * of either fails the whole page, which Try again reads again.
  */
 const readChildPage = (input: {
   readonly parent: string
@@ -901,13 +934,36 @@ const readChildPage = (input: {
 }) => {
   const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, childPageMax) }
   if (input.cursor !== undefined) request.cursor = input.cursor
+  const firstPage = input.cursor === undefined
   return KernelClient.use(client =>
     Effect.gen(function* () {
-      const page = yield* client.invoke(threadsList, request)
+      // Every page of the failed subagents, until `next` is null.
+      const failedRead = Effect.gen(function* () {
+        const failed: Array<Thread> = []
+        let cursor: string | undefined
+        do {
+          const page = yield* client.invoke(threadsList, {
+            parent: input.parent,
+            failed: true,
+            limit: childPageMax,
+            ...(cursor === undefined ? {} : { cursor }),
+          })
+          failed.push(...page.threads)
+          cursor = page.next ?? undefined
+        } while (cursor !== undefined)
+
+        return failed
+      })
+      const [page, failed] = yield* Effect.all([client.invoke(threadsList, request), firstPage ? failedRead : Effect.succeed([])], {
+        concurrency: 2,
+      })
+      // A failed subagent on the newest page is already a page row: only the others are active threads.
+      const onPage = new Set(page.threads.map(thread => thread.id))
+      const failedOnly = failed.filter(thread => !onPage.has(thread.id))
       const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
       const facts = yield* Effect.forEach(
         Array.chunksOf(
-          page.threads.map(thread => thread.id),
+          [...page.threads, ...failedOnly].map(thread => thread.id),
           factsBatch,
         ),
         threads => client.invoke(contracts.threadsFacts, { threads }),
@@ -921,10 +977,23 @@ const readChildPage = (input: {
         threads: page.threads,
         next: page.next,
         facts,
+        ...(firstPage ? { failed: failedOnly } : {}),
         ...(input.asked === undefined ? {} : { asked: input.asked }),
       })
     }),
-  ).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))))
+  ).pipe(
+    Effect.catch(error =>
+      // The cursor and limit are kept so Try again asks this same read, not the first page.
+      Effect.succeed(
+        ThreadListMessage.ChildrenFailed({
+          parent: input.parent,
+          message: describeError(error),
+          ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+          limit: input.limit,
+        }),
+      ),
+    ),
+  )
 }
 
 /** The most threads one `threads.many` call takes (its input's max length). */
@@ -1019,12 +1088,35 @@ const opensChildren = (model: ChildFolds, threadId: string) =>
 const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedParents.includes(threadId) && opensChildren(model, threadId)
 
 /**
- * How many subagents an opened row's first page reads: a row that holds its finished ones behind "N finished" reads
- * them all (up to `childPageMax`), since a failed one past its newest few is drawn too (owner 2026-12-20: 17 of 25 failed
- * subagents hid behind the line); any other reads `web.subagentsShown`.
+ * How many subagents an opened row's first page reads: the first page it draws (`web.subagentsShown`), never every child a
+ * lead ever had (owner 2026-12-28: a row with hundreds of children waited seconds before any row showed).
  */
-const childPageLimit = (model: ChildFolds & { readonly runningSubagentsOnly: boolean; readonly subagentsShown: number }, threadId: string) =>
-  !opensByItself(model, threadId) || model.runningSubagentsOnly ? childPageMax : model.subagentsShown
+const childPageLimit = (model: { readonly subagentsShown: number }) => Math.min(model.subagentsShown, childPageMax)
+
+/**
+ * A failed read of a row's subagent page, asked again as it was asked: the same cursor and limit, so the page the failed
+ * Show more was meant to add loads in place. Nothing when the page has no read with a cursor to ask again.
+ */
+const repeatedPageRead = (
+  model: {
+    readonly childPages: Readonly<Record<string, typeof ChildPage.Type>>
+    readonly childReads: Readonly<Record<string, typeof ChildRead.Type>>
+    readonly subagentsShown: number
+  },
+  threadId: string,
+) => {
+  const page = model.childPages[threadId]
+  const read = model.childReads[threadId]
+  if (page === undefined || read?.cursor === undefined) return undefined
+  const cursor = read.cursor
+  const limit = read.limit ?? childPageLimit(model)
+  return {
+    cursor,
+    limit,
+    childReads: { ...model.childReads, [threadId]: { loading: true, error: '', cursor, limit } },
+    childPages: { ...model.childPages, [threadId]: { ...page, loading: true } },
+  }
+}
 
 /**
  * The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. The list
@@ -3173,6 +3265,22 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
   }),
+  /** The subagents an opened row is still reading: a line the height of its child rows, with its words or a skeleton bar. */
+  // The inner div of each placeholder line fills its flex row: a bare percentage bar had no width to take a part of.
+  childLoading: css.class({ flex: 1, minWidth: 0, paddingInlineStart: '10px' }),
+  childLoadingWords: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  /** A failed subagent read under its row: what failed is said in words and Try again reads it once more. */
+  childFailed: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+  }),
+  childFailedWords: css.class({ flex: 1, minWidth: 0 }),
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
@@ -4075,6 +4183,10 @@ const ThreadListDef = Html.component({
     foldedParents: Schema.Array(Schema.String),
     /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
     childPages: Schema.Record(Schema.String, ChildPage),
+    /** Each row's first subagent read while it runs, or why it failed: what the row draws until its page lands. */
+    childReads: Schema.Record(Schema.String, ChildRead),
+    /** The row whose chevron the pointer or focus is on: its first subagent page is read ahead (`AheadChildren`). */
+    childAhead: Schema.String,
     /** The threads `missingThreads` named that were read: the Active section's subagents, a subagent group's parent. */
     activeThreads: Schema.Array(Thread),
     /** The ids the active subagents read in flight serves; `null` when none runs. */
@@ -4260,6 +4372,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         expandedParents: readListFolds().expandedParents,
         foldedParents: readListFolds().foldedParents,
         childPages: {},
+        childReads: {},
+        childAhead: '',
         activeThreads: [],
         activeReading: null,
         activeGone: [],
@@ -4348,14 +4462,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       Subscription.make('subagent-window', subagentWindow),
       // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, and, while
       // Expand subagents is on, every row with a subagent it has not folded; never one under a folded section or group.
-      ...openedParents($.model)
-        .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
-        .map(parent => {
-          const limit = childPageLimit($.model, parent)
-          // Not in the key: a removal while the page is read must not start the read again.
-          const asked = askedAt($.model.feed)
-          return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit, ...asked })))
-        }),
+      // A row's chevron the pointer or focus rests on reads its first page ahead, and that read is cancelled when it leaves.
+      ...(() => {
+        const opened = openedParents($.model).filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
+        const ahead = $.model.childAhead === '' || $.model.childPages[$.model.childAhead] !== undefined ? [] : [$.model.childAhead]
+        const limit = childPageLimit($.model)
+        // Not in the key: a removal while the page is read must not start the read again.
+        const asked = askedAt($.model.feed)
+        return [...new Set([...opened, ...ahead])]
+          .filter(parent => ($.model.childReads[parent]?.error ?? '') === '')
+          .map(parent => Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit, ...asked }))))
+      })(),
       // A read that runs holds this key, so a counts push during it neither cancels it nor asks its ids again: each
       // restart cancelled every `threads.get` it had sent before any answered. An id the server says is gone leaves the
       // key for good (`activeGone`), so a later counts push that still names it asks nothing.
@@ -5033,12 +5150,42 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const remember = RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })
         // The item under the row says again what it draws once it is mounted again.
         const childrenDrawn = Record.remove($.model.childrenDrawn, threadId)
-        const folded = $.evolve({ expandedParents, foldedParents, finishedShown, waitingShown, childrenDrawn })
+        // An opening with no page yet draws placeholder lines at once; a fold clears the read's note until next time.
+        const childReads = open
+          ? Record.remove($.model.childReads, threadId)
+          : $.model.childPages[threadId] === undefined
+            ? { ...$.model.childReads, [threadId]: { loading: true, error: '' } }
+            : Record.remove($.model.childReads, threadId)
+        const folded = $.evolve({
+          expandedParents,
+          foldedParents,
+          finishedShown,
+          waitingShown,
+          childrenDrawn,
+          childReads,
+          ...(open ? { childAhead: $.model.childAhead === threadId ? '' : $.model.childAhead } : {}),
+        })
         if (open || $.model.childPages[threadId] === undefined) return folded.run(remember)
-        return folded.run(
-          remember,
-          LoadChildren.make({ parent: threadId, limit: childPageLimit({ ...$.model, expandedParents, foldedParents }, threadId), ...askedAt($.model.feed) }),
-        )
+        return folded.run(remember, LoadChildren.make({ parent: threadId, limit: childPageLimit($.model), ...askedAt($.model.feed) }))
+      },
+      AheadChildren: ($, { threadId }) => {
+        const read = $.model.childReads[threadId]
+        const cleared = read === undefined || read.error === '' ? $.model.childReads : { ...$.model.childReads, [threadId]: { loading: true, error: '' } }
+        return $.evolve({ childAhead: threadId, childReads: cleared })
+      },
+      UnaheadChildren: ($, { threadId }) => ($.model.childAhead === threadId ? $.evolve({ childAhead: '' }) : $.evolve({})),
+      RetriedChildren: ($, { threadId }) => {
+        // A failed Show more asks its own page again, with the cursor and limit it was asked with.
+        const again = repeatedPageRead($.model, threadId)
+        if (again !== undefined) {
+          return $.evolve({ childReads: again.childReads, childPages: again.childPages }).run(
+            LoadChildren.make({ parent: threadId, limit: again.limit, cursor: again.cursor, ...askedAt($.model.feed) }),
+          )
+        }
+        const loading = $.evolve({ childReads: { ...$.model.childReads, [threadId]: { loading: true, error: '' } } })
+        return $.model.childPages[threadId] === undefined
+          ? loading
+          : loading.run(LoadChildren.make({ parent: threadId, limit: childPageLimit($.model), ...askedAt($.model.feed) }))
       },
       ToggledFinishedChildren: ($, { threadId }) =>
         $.evolve({
@@ -5050,6 +5197,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         }),
       ShowMoreChildren: ($, { threadId }) => {
         const page = $.model.childPages[threadId]
+        const read = $.model.childReads[threadId]
+        // A Show more that failed is tried again as Try again does it: the page was shown more when it was first pressed.
+        const again = read !== undefined && read.error !== '' ? repeatedPageRead($.model, threadId) : undefined
+        if (again !== undefined) {
+          return $.evolve({ childReads: again.childReads, childPages: again.childPages }).run(
+            LoadChildren.make({ parent: threadId, limit: again.limit, cursor: again.cursor, ...askedAt($.model.feed) }),
+          )
+        }
         if (page === undefined || page.loading) return $.evolve({})
         const shown = page.shown + $.model.subagentsMore
         const reads = page.next !== null && page.threads.length < shown
@@ -5058,9 +5213,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next, ...askedAt($.model.feed) }))
           : opened
       },
-      ReceivedChildren: ($, { parent, threads: read, next, facts = [], asked }) => {
-        if (!opensChildren($.model, parent)) return $.evolve({})
+      ReceivedChildren: ($, { parent, threads: read, next, facts = [], failed = [], asked }) => {
+        if (!opensChildren($.model, parent) && $.model.childAhead !== parent) return $.evolve({})
         const threads = ThreadFeed.withoutRemoved($.model.feed, read, asked)
+        // The failed subagents are active threads, not page rows: Show more counts the page's, and childRows nests these
+        // under their parent by its facts, the same as the threads of the counts.
+        const failedThreads = ThreadFeed.withoutRemoved($.model.feed, failed, asked)
+        const failedIds = new Set(failedThreads.map(thread => thread.id))
         const page = $.model.childPages[parent]
         // The page's facts count as this facts version's read, so the list's own read does not ask for them again.
         const fresh = facts.filter(fact => $.model.factsAt[fact.thread] !== factsStale)
@@ -5069,6 +5228,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ...$.model.childPages,
             [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
           },
+          activeThreads: [...$.model.activeThreads.filter(thread => !failedIds.has(thread.id)), ...failedThreads],
+          childReads: Record.remove($.model.childReads, parent),
           facts: { ...$.model.facts, ...Object.fromEntries(fresh.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])) },
           factsAt: { ...$.model.factsAt, ...Object.fromEntries(fresh.map(fact => [fact.thread, $.model.factsVersion])) },
         }
@@ -5086,14 +5247,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         }
         return $.evolve({ ...loaded, painted: paintedAfter({ ...$.model, ...loaded }) })
       },
-      ChildrenFailed: ($, { parent, message }) => {
-        if (!opensChildren($.model, parent)) return $.evolve({})
-        const page = $.model.childPages[parent]
-        const childPages = {
-          ...$.model.childPages,
-          [parent]: { threads: page?.threads ?? [], next: page?.next ?? null, shown: page?.shown ?? $.model.subagentsShown, loading: false },
-        }
-        return $.evolve({ error: message, childPages, painted: paintedAfter({ ...$.model, childPages }) })
+      ChildrenFailed: ($, { parent, message, cursor, limit }) => {
+        const failedPage = $.model.childPages[parent]
+        // A failed Show more is no longer loading (its button is not busy); a failed first page leaves a Show more that runs alone.
+        return $.evolve({
+          childReads: {
+            ...$.model.childReads,
+            [parent]: { loading: false, error: message, ...(cursor === undefined ? {} : { cursor }), ...(limit === undefined ? {} : { limit }) },
+          },
+          ...(cursor === undefined || failedPage === undefined ? {} : { childPages: { ...$.model.childPages, [parent]: { ...failedPage, loading: false } } }),
+          painted: paintedAfter($.model),
+        })
       },
       SubagentWindow: ($, { shown, more }) => $.evolve({ subagentsShown: shown, subagentsMore: more }),
       ArchiveGroup: ($, { threadIds }) => {
@@ -7485,6 +7649,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             .attr('aria-label', `${open ? 'Hide' : 'Show'} ${count} subagent threads of ${thread.title}`)
             .attr('data-tip', open ? 'Hide subagents' : 'Show subagents')
             .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
+            .on('mouseenter', ThreadListMessage.AheadChildren({ threadId: thread.id }))
+            .on('mouseleave', ThreadListMessage.UnaheadChildren({ threadId: thread.id }))
+            .on('focus', ({ focusVisible }) => (focusVisible ? ThreadListMessage.AheadChildren({ threadId: thread.id }) : undefined))
+            .on('blur', ThreadListMessage.UnaheadChildren({ threadId: thread.id }))
             .children(h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'), h.span.children(String(count))),
         ]
       }
@@ -7787,6 +7955,51 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ...treeLines(through),
           )
 
+      /** Placeholder lines under an opened row whose first subagent page is still read: the height of its child rows. */
+      const loadingChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
+        [0, 1, 2].slice(0, Math.min(3, Math.max(1, childCount(thread.id)))).map(index =>
+          h.li
+            .key(`loading-${rowKey}-${String(index)}`)
+            .class(classes(rowClass, styles.row, styles.nested, largeIcon ? styles.rowLarge : model.dense ? false : styles.rowRegular))
+            .style({ '--tree-depth': String(depth + 1) })
+            .attr('data-row-children-loading', thread.id)
+            .children(
+              // The elbow and the tree line of a real nested row, so a placeholder reads as one of its rows.
+              h.div.class(classes(styles.rowMain, styles.elbow, largeIcon ? styles.rowMainLarge : false)).children(
+                index === 0
+                  ? h.div
+                      .class(classes(styles.line, styles.childLoading, styles.childLoadingWords))
+                      .attr('role', 'status')
+                      .children('Loading subagents…')
+                  : h.div
+                      .class(classes(styles.line, styles.childLoading))
+                      .attr('aria-hidden', 'true')
+                      .children(h.span.class(`${Ui.skeletonBar} ${Ui.skeletonWidths[index % Ui.skeletonWidths.length] ?? ''}`)),
+              ),
+              ...treeLines(through),
+            ),
+        )
+
+      /** A failed first subagent read under its opened row: said in the row, with Try again. */
+      const failedChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>, message: string) =>
+        h.li
+          .key(`failed-${rowKey}`)
+          .class(classes(styles.nested, styles.elbow))
+          .style({ '--tree-depth': String(depth + 1) })
+          .attr('data-row-children-failed', thread.id)
+          .children(
+            h.div.class(styles.childFailed).children(
+              h.span.class(classes(styles.childFailedWords, truncate)).attr('role', 'alert').children(`Could not read the subagents: ${message}`),
+              h.button
+                .attr('type', 'button')
+                .class(classes(buttonClasses.secondarySm, phoneTargets))
+                .attr('data-row-children-retry', thread.id)
+                .on('click', ThreadListMessage.RetriedChildren({ threadId: thread.id }))
+                .children('Try again'),
+            ),
+            ...treeLines(through),
+          )
+
       type TreeEntry = {
         readonly thread: Thread
         readonly parent: string | undefined
@@ -7795,7 +8008,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         readonly depth: number
         /** The levels whose tree line goes on below this entry. */
         readonly through: ReadonlyArray<number>
-        readonly line: 'row' | 'waiting' | 'finished' | 'more'
+        readonly line: 'row' | 'waiting' | 'finished' | 'more' | 'loading' | 'failed'
       }
       /**
        * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
@@ -7812,7 +8025,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const finished = children.filter(child => !stillDrawn(child.id))
         const holds = holdsFinished(thread)
         const more = hidesChildren(thread)
-        const held = (line: 'waiting' | 'finished' | 'more'): ReadonlyArray<TreeEntry> => [{ thread, parent, rowKey, depth, through: [], line }]
+        const read = model.childReads[thread.id]
+        const failed = isExpanded(thread.id) && read !== undefined && read.error !== ''
+        const loading =
+          isExpanded(thread.id) && model.childPages[thread.id] === undefined && !failed && childCount(thread.id) > 0 && (read === undefined || read.loading)
+        const held = (line: 'waiting' | 'finished' | 'more' | 'loading' | 'failed'): ReadonlyArray<TreeEntry> => [
+          { thread, parent, rowKey, depth, through: [], line },
+        ]
         const blocks = [
           ...running.map(child => openedTree(child, thread.id, depth + 1, rowKey)),
           ...(waits ? [held('waiting')] : []),
@@ -7820,6 +8039,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ...(holds ? [held('finished')] : []),
           ...finished.map(child => openedTree(child, thread.id, depth + 1, rowKey)),
           ...(more ? [held('more')] : []),
+          ...(failed ? [held('failed')] : loading ? [held('loading')] : []),
         ]
         return [
           { thread, parent, rowKey, depth, through: [], line: 'row' },
@@ -7830,13 +8050,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       }
 
       const withChildren = (thread: Thread) =>
-        openedTree(thread).map(entry =>
-          entry.line === 'more'
-            ? moreChildren(entry.thread, entry.depth, entry.rowKey, entry.through)
-            : entry.line === 'waiting' || entry.line === 'finished'
-              ? heldChildren(entry.thread, entry.depth, entry.rowKey, entry.through, entry.line)
-              : row(entry.thread, entry.parent, entry.rowKey, entry.depth, entry.through),
-        )
+        openedTree(thread).flatMap(entry => {
+          if (entry.line === 'more') return [moreChildren(entry.thread, entry.depth, entry.rowKey, entry.through)]
+          if (entry.line === 'waiting' || entry.line === 'finished') return [heldChildren(entry.thread, entry.depth, entry.rowKey, entry.through, entry.line)]
+          if (entry.line === 'loading') return loadingChildren(entry.thread, entry.depth, entry.rowKey, entry.through)
+          if (entry.line === 'failed')
+            return [failedChildren(entry.thread, entry.depth, entry.rowKey, entry.through, model.childReads[entry.thread.id]?.error ?? '')]
+          return [row(entry.thread, entry.parent, entry.rowKey, entry.depth, entry.through)]
+        })
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is

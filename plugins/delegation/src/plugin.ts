@@ -2567,6 +2567,77 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         lookup: (_viewerAndCoordinator: string) => Effect.sync(() => new Map<string, RunSummary>()),
         idleTimeToLive: '10 minutes',
       })
+      /** The run states a live child has: every state that still goes, the list `agent-loop` reads as working or waiting. */
+      const goingStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
+      /**
+       * The children of a parent that are live now: their delegated run still goes, a later turn of theirs does, or their
+       * batch waits to start them. One going-run read (few ever run) finds them among hundreds without reading every child.
+       */
+      const liveRowsOf = (parent: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const going = yield* kernel
+            .invoke(runsList, { states: [...goingStates], limit: 1000 })
+            .pipe(Effect.mapError(failure('reading the running subagents')))
+          const runIds = [...new Set(going.map(run => run.runId))]
+          const threads = [...new Set([...going.flatMap(run => (run.threadId === null ? [] : [run.threadId])), ...starting])]
+          const terms = [...(runIds.length === 0 ? [] : [sql.in('run_id', runIds)]), ...(threads.length === 0 ? [] : [sql.in('child_thread', threads)])]
+          if (terms.length === 0) return []
+
+          return yield* Effect.flatMap(
+            sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${parent} AND ${sql.or(terms)} ORDER BY created_at, rowid`,
+            decodeFacts,
+          ).pipe(Effect.mapError(storage('read delegations')))
+        })
+      /**
+       * The recent settled children of a coordinator, oldest first, chosen by when they ENDED: the newest `recentSettled`
+       * by their runs' `updatedAt` (a child created long ago that finished today is shown). Only the children's ids and one
+       * run per child are read; the rows of the chosen ones are read after. A child with no turn run falls back to the
+       * newest by creation, and only when fewer than `recentSettled` ended children exist.
+       */
+      const settledRowsOf = (parent: string, liveIds: ReadonlySet<string>) =>
+        Effect.gen(function* () {
+          const ids = yield* sql<{ readonly child_thread: string }>`SELECT child_thread FROM delegations WHERE parent_thread = ${parent}`.pipe(
+            Effect.mapError(storage('read delegations')),
+          )
+          const candidates = ids.map(row => row.child_thread).filter(id => !liveIds.has(id))
+          // A thread without settled children asks nothing about runs.
+          if (candidates.length === 0) return []
+          const kernel = yield* Kernel
+          const turnKinds = yield* TurnRuns.kindsOf(kernel).pipe(Effect.mapError(failure('reading the turn kinds')))
+          const newest = yield* TurnRuns.newestOf({ threads: candidates, kinds: turnKinds, limit: recentSettled }).pipe(
+            Effect.mapError(failure('reading the runs of the subagents')),
+          )
+          // `newestOf` gives one run per thread, newest first, cut at the limit: its threads are the ended ones, in that order.
+          const chosen = newest.flatMap(run => (run.threadId === null ? [] : [run.threadId]))
+          const fill = recentSettled - chosen.length
+          if (fill > 0) {
+            const chosenSet = new Set(chosen)
+            const byCreated = yield* newestByParent({ parent, limit: recentSettled + liveIds.size + chosenSet.size })
+            for (const row of byCreated.toReversed()) {
+              if (chosen.length >= recentSettled) break
+              if (liveIds.has(row.child_thread) || chosenSet.has(row.child_thread)) continue
+              chosen.push(row.child_thread)
+              chosenSet.add(row.child_thread)
+            }
+          }
+          if (chosen.length === 0) return []
+          // INDEXED BY: with one or a few ids SQLite would take the primary key and open each row with its task text; the
+          // facts index covers every column read here.
+          const picked =
+            yield* sql`SELECT ${sql.literal(factColumns)} FROM delegations INDEXED BY delegations_facts WHERE parent_thread = ${parent} AND ${sql.in('child_thread', chosen)} ORDER BY created_at, rowid`.pipe(
+              Effect.flatMap(decodeFacts),
+              Effect.mapError(storage('read delegations')),
+            )
+
+          return picked
+        })
+      /** How many children a coordinator ever had, without reading a row of them: the count the card's finished line keeps. */
+      const childCountOf = (parent: string) =>
+        sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM delegations WHERE parent_thread = ${parent}`.pipe(
+          Effect.map(rows => rows[0]?.count ?? 0),
+          Effect.mapError(storage('count delegations')),
+        )
       /**
        * One thread's subagents for its card and its expanded list: the ones still working first (in start order), then
        * the recent settled ones, newest end first. Every delegation its coordinator recorded — whether it ran inside a
@@ -2580,9 +2651,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const viewer = yield* SharedSubagents.viewerKey
           const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
-          // Delegations: classified once by their threads' current state, every live one kept and the recent settled ones
-          // capped. A finished child's row is read once per viewer and kept until its thread moves again.
-          const rows = yield* byParent(threadId)
+          // Delegations: every live child is kept and the recent settled ones are capped. Only those rows are read, with
+          // their placements and runs: a 600-child coordinator no longer reads all 600 for the first page the card shows.
+          const live = yield* liveRowsOf(threadId)
+          const liveIds = new Set(live.map(row => row.child_thread))
+          const recent = yield* settledRowsOf(threadId, liveIds)
+          const rows = [...live, ...recent]
+          const total = yield* childCountOf(threadId)
           const placements = yield* placementsOf(rows.map(row => row.child_thread))
           const now = yield* Clock.currentTimeMillis
           const knownOf = (row: Facts) => {
@@ -2600,8 +2675,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const isActive = (state: (typeof states)[number]) => state.known === null && state.reading.state === 'running'
           const endedAt = (state: (typeof states)[number]) => state.known?.finishedAt ?? state.reading.finishedAt ?? 0
           const activeRows = states.filter(isActive)
-          const allSettledRows = states.filter(state => !isActive(state))
-          const settledRows = allSettledRows.toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at).slice(0, recentSettled)
+          const settledRows = states
+            .filter(state => !isActive(state))
+            .toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at)
+            .slice(0, recentSettled)
           const tasks = yield* tasksOf([...activeRows, ...settledRows].flatMap(({ row, known }) => (known === null ? [row.child_thread] : [])))
           const withTask = (row: Facts) => ({ ...row, task: tasks.get(row.child_thread) ?? '' })
           const delegatedActive = yield* Effect.forEach(
@@ -2659,7 +2736,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const settledAll = all.filter(child => child.state !== 'running').toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
           // Every settled child is counted, though only the recent ones are listed (owner 2026-12-20: 51 read "25 finished").
           const listed = new Set(delegatedSettled.map(child => child.id))
-          const settledCount = allSettledRows.length + settledAll.filter(child => !listed.has(child.id)).length
+          const settledCount = total - activeRows.length + settledAll.filter(child => !listed.has(child.id)).length
 
           return { active, settled: settledAll.slice(0, recentSettled), settledCount }
         }).pipe(Effect.scoped)
