@@ -307,7 +307,8 @@ export const threadsCreate = defineOperation({
 export const threadsCreateTemporary = defineOperation({
   id: 'threads.createTemporary',
   kind: 'mutation',
-  description: 'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it.',
+  description:
+    'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it. Runs only when the agent loop needs one.',
   input: Schema.Struct({
     title: Title.annotate({ description: 'The thread title shown while the turn runs.' }),
     project: Schema.optionalKey(Schema.String.annotate({ description: 'The throwaway folder the turn works in.' })),

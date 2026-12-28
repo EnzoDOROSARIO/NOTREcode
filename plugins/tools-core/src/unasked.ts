@@ -78,7 +78,7 @@ export const unasked = {
     'chrome.stop',
     'compositions.propose',
     'compositions.rollback',
-    'codex-resets.saved',
+    'codexResets.saved',
     'operations.configure',
     'portals.close',
     'portals.extend',

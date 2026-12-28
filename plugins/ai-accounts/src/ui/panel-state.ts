@@ -380,7 +380,7 @@ export class ResetCommand extends Command.Service<ResetCommand>()('ai-accounts-p
     Effect.gen(function* () {
       const client = yield* KernelClient
       const read = (account: string) =>
-        client.invokeById('codex-resets.available', { account }, { readOnly: true }).pipe(
+        client.invokeById('codexResets.available', { account }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ResetAnswer)),
           Effect.orElseSucceed(() => null),
         )
@@ -390,10 +390,10 @@ export class ResetCommand extends Command.Service<ResetCommand>()('ai-accounts-p
           const { account, identity, credit, action, minutes } = args
           let result = ''
           if (action === 'enable' || action === 'disable') {
-            const ok = yield* client.invokeById('codex-resets.automatic', { account, identity, enabled: action === 'enable', minutes })
+            const ok = yield* client.invokeById('codexResets.automatic', { account, identity, enabled: action === 'enable', minutes })
             if (ok !== true) result = 'Could not change the setting. Check saved resets again.'
           } else if (action !== 'read') {
-            const answer = yield* client.invokeById('codex-resets.saved', { account, identity, credit, action })
+            const answer = yield* client.invokeById('codexResets.saved', { account, identity, credit, action })
             if (typeof answer === 'string' && action === 'use') result = answer
           }
           const card = yield* read(account)
