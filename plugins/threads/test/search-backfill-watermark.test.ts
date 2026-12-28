@@ -405,10 +405,7 @@ const writesOf = <A, E, R>(run: Effect.Effect<A, E, R>) => {
       seen.push(statement.compile()[0])
       return statement
     })
-  return Effect.map(
-    Effect.provideService(run, Statement.CurrentTransformer, watch),
-    () => seen.filter(sql => writes.test(sql)).map(sql => sql.slice(0, 120)),
-  )
+  return Effect.map(Effect.provideService(run, Statement.CurrentTransformer, watch), () => seen.filter(sql => writes.test(sql)).map(sql => sql.slice(0, 120)))
 }
 
 describe('thread search keeps the shown words once per database', () => {
