@@ -123,3 +123,118 @@ describe.skipIf(!jqOnPath)('ask-council seats through the official CLIs', () => 
     }),
   )
 })
+
+/**
+ * `ask-clean.sh` run as written, with a stub `opencode` (`OPENCODE_BIN`) that records what it was started with: its
+ * environment, arguments and working folder, then exits with `exitCode`. The caller passes an invented secret and its own
+ * XDG folder, which the script must not hand on.
+ */
+const runAskClean = (args: ReadonlyArray<string>, exitCode = 7) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const askClean = path.resolve(import.meta.dirname, '../../../packs/notrecode-skills/skills/ask-council/ask-clean.sh')
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'ask-clean-test-' })
+    const record = path.join(dir, 'opencode-call')
+    const stub = path.join(dir, 'opencode-stub')
+    const fields = ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'CALLER_SECRET', 'OPENCODE_CONFIG_CONTENT']
+    yield* fs.writeFileString(
+      stub,
+      [
+        '#!/bin/sh',
+        `{ echo "pwd=$(pwd)"; echo "args=$*"; ${fields.map(name => `echo "${name}=$${name}"`).join('; ')}; } > '${record}'`,
+        `exit ${String(exitCode)}`,
+      ].join('\n') + '\n',
+    )
+    yield* fs.chmod(stub, 0o755)
+    const prompt = path.join(dir, 'prompt.txt')
+    yield* fs.writeFileString(prompt, 'Answer from knowledge only.\n')
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(
+      ChildProcess.make('sh', [askClean, ...args.map(arg => (arg === '<prompt>' ? prompt : arg))], {
+        cwd: dir,
+        stdin: 'ignore',
+        extendEnv: false,
+        env: {
+          PATH: process.env.PATH ?? '',
+          OPENCODE_BIN: stub,
+          CALLER_SECRET: 'invented-caller-value',
+          XDG_CONFIG_HOME: '/caller/config',
+        },
+      }),
+    )
+    const [code, stderr] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))], { concurrency: 'unbounded' })
+    const text = (yield* fs.exists(record)) ? yield* fs.readFileString(record) : ''
+    const field = (name: string) => text.split('\n').find(line => line.startsWith(`${name}=`))?.slice(name.length + 1) ?? null
+
+    return { code: Number(code), stderr, field }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('ask-clean.sh runs OpenCode with no caller state', () => {
+  it.effect('HOME and the four XDG folders lie inside one scratch folder that is gone afterwards', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const fs = yield* FileSystem.FileSystem
+      const ran = yield* runAskClean(['cellar-test/none-1', '<prompt>'])
+      const home = ran.field('HOME') ?? ''
+      const root = path.dirname(home)
+      assert.notStrictEqual(root, path.parse(root).root, 'the scratch folder is not the file system root')
+      for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'])
+        assert.strictEqual(path.dirname(ran.field(name) ?? ''), root, `${name} lies in the scratch folder`)
+      assert.strictEqual(ran.field('pwd'), path.join(root, 'work'), 'the working folder is the neutral one inside the scratch folder')
+      assert.isFalse(yield* fs.exists(root), 'the scratch folder is removed when the script ends')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a variable set by the caller does not reach OpenCode, and the caller XDG folder neither', () =>
+    Effect.gen(function* () {
+      const ran = yield* runAskClean(['cellar-test/none-1', '<prompt>'])
+      assert.strictEqual(ran.field('CALLER_SECRET'), '', 'the invented caller variable is not passed on')
+      assert.notStrictEqual(ran.field('XDG_CONFIG_HOME'), '/caller/config', 'the caller XDG folder is not passed on')
+    }),
+  )
+
+  it.effect('OPENCODE_CONFIG_CONTENT denies every tool and OpenCode runs standalone with the question', () =>
+    Effect.gen(function* () {
+      const ran = yield* runAskClean(['cellar-test/none-1', '<prompt>'])
+      assert.include(ran.field('OPENCODE_CONFIG_CONTENT') ?? '', '"permission":"deny"')
+      assert.match(ran.field('args') ?? '', /^--standalone run /)
+      assert.include(ran.field('args') ?? '', '-m cellar-test/none-1')
+      assert.include(ran.field('args') ?? '', 'Answer from knowledge only.')
+    }),
+  )
+
+  it.effect('the exit code of OpenCode is the exit code of the script', () =>
+    Effect.gen(function* () {
+      const ran = yield* runAskClean(['cellar-test/none-1', '<prompt>'], 7)
+      assert.strictEqual(ran.code, 7, ran.stderr)
+    }),
+  )
+
+  it.effect('a missing argument exits 2 with the usage line', () =>
+    Effect.gen(function* () {
+      const ran = yield* runAskClean(['cellar-test/none-1'])
+      assert.strictEqual(ran.code, 2)
+      assert.include(ran.stderr, 'usage: ask-clean.sh <provider/model> <prompt-file> [extra-config.json]')
+    }),
+  )
+})
+
+describe('the skills never run opencode run in a bash block', () => {
+  it.effect('no SKILL.md under packs/notrecode-skills/skills has a bash line that runs opencode run', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const skills = path.resolve(import.meta.dirname, '../../../packs/notrecode-skills/skills')
+      const files = (yield* fs.readDirectory(skills, { recursive: true })).filter(entry => entry.endsWith('SKILL.md'))
+      assert.isAbove(files.length, 5, 'the walk found the skills')
+      const offenders: Array<string> = []
+      for (const file of files) {
+        const text = yield* fs.readFileString(path.join(skills, file))
+        for (const block of text.matchAll(/```bash\n([\s\S]*?)```/g))
+          if (/\bopencode\s+run\b/.test(block[1] ?? '')) offenders.push(file)
+      }
+      assert.deepStrictEqual(offenders, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

@@ -155,15 +155,14 @@ else
   echo "astra seat not run: no signed-in account with quota lists gpt-6.3-astra (notre accounts list)" > astra.out
 fi
 claude -p --model claude-opus-5-6 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
-echo "Flash seat unavailable until prompt isolation is verified (pcdrnsd4)" > flash.out
+echo "Flash seat unavailable until one real question is answered through ask-clean.sh (pcdrnsd4, see The OpenCode seat)" > flash.out
 wait
 ```
 
 1. Codex runs only under the CODEX_HOME of an enabled, signed-in NOTREcode account with quota left whose catalog lists
    the seat's model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare
    `codex exec` spends whoever is signed in there, and NOTREcode records none of it. Without that account, `astra.out`
-   names the missing seat. Leave the OpenCode CLI off until a captured request proves it sends only the intended
-   prompt. It can include global instructions even outside the repository. Apply the seat minimum above.
+   names the missing seat. Keep the OpenCode seat off (see The OpenCode seat below). Apply the seat minimum above.
 2. Opus reads the prompt from stdin, never as an argument. Only `claude-opus-5-6` and `claude-haiku-5-5` may be used on
    Claude accounts. Gemini Hydrogen has no line here: its account signs in with a
    `secret:` reference that only NOTREcode resolves, so without subagents it runs as a thread or is reported missing.
@@ -173,6 +172,14 @@ wait
    needs Codex CLI 0.177 or newer.
 5. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
    whole repository, use [blind-council](../blind-council/SKILL.md), which snapshots it first.
+
+## The OpenCode seat
+
+The OpenCode seat is off. Never call `opencode run` directly. It sends the user's own rules and skills with every
+question, and it lets the model read files outside its folder. The only allowed way is `sh <this skill's folder>/ask-clean.sh <provider/model> <prompt-file>`.
+The script runs OpenCode with an empty home and settings folders, a neutral working folder and every tool denied.
+Run its check, `node <this skill's folder>/check-ask-clean.ts`, after every OpenCode update. The seat stays off until one
+real question has been answered through the script.
 
 ## Lessons
 

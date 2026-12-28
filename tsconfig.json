@@ -28,6 +28,7 @@
     "packages/*/bench",
     "apps/*/*.ts",
     "packages/*/*.ts",
+    "packs/*/skills/*/*.ts",
     "packages/language-host/examples",
     "plugins/*/*.ts",
     "poc/*/src",

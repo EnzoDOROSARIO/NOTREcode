@@ -94,9 +94,8 @@ done
    model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare `codex exec`
    spends whoever is signed in there and NOTREcode records none of it. With no such account, only Opus runs
    and the missing seat is recorded as failed.
-3. Sol runs with `-s read-only`. Report Flash as unavailable in this fallback. Even in the snapshot, the OpenCode
-   CLI can send global instructions. Leave it off until a captured request proves it sends only the intended prompt
-   (pcdrnsd4).
+3. Sol runs with `-s read-only`. Report Flash as unavailable in this fallback; the
+   [OpenCode seat rules](../ask-council/SKILL.md#the-opencode-seat) apply even to the snapshot.
 4. Check the newest Sol and Opus model ids before a run and update their commands together.
 5. Answers stay verbatim in `$out`. Remove the snapshot when the verification is done (golden rule 13).
 
