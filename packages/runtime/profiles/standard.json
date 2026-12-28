@@ -473,8 +473,7 @@
           "enabled": false
         },
         "codemode": {
-          "source": "notrecode:standard",
-          "enabled": false
+          "source": "notrecode:standard"
         },
         "watchtower": {
           "source": "notrecode:standard",

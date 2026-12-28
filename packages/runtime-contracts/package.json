@@ -17,6 +17,8 @@
     "./cache-key": "./src/cache-key.ts",
     "./calling-agent": "./src/calling-agent.ts",
     "./changelog": "./src/changelog.ts",
+    "./caller-tools": "./src/caller-tools.ts",
+    "./codemode-turn": "./src/codemode-turn.ts",
     "./cli-aliases": "./src/cli-aliases.ts",
     "./cli-settings": "./src/cli-settings.ts",
     "./command-text": "./src/command-text.ts",

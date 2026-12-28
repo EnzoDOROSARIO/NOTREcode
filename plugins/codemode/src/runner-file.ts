@@ -10,19 +10,18 @@ const shippedRelative = 'codemode/sandbox-runner.mjs'
 const runnerFile = 'sandbox-runner.mjs'
 
 /** Finds `codemode/sandbox-runner.mjs` beside this program: a bundled module lives in `dist/chunks/`, so the build output is one of three directories up. */
-const findShipped = (fs: FileSystem.FileSystem, path: Path.Path) =>
-  Effect.gen(function* () {
-    const start = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orElseSucceed(() => ''))
-    if (start === '') return undefined
-    let directory = path.dirname(start)
-    for (let up = 0; up < 3; up += 1) {
-      const candidate = path.join(directory, shippedRelative)
-      if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return candidate
-      directory = path.dirname(directory)
-    }
+const findShipped = Effect.fn('codemode find runner')(function* (fs: FileSystem.FileSystem, path: Path.Path) {
+  const start = yield* path.fromFileUrl(new URL(import.meta.url)).pipe(Effect.orElseSucceed(() => ''))
+  if (start === '') return undefined
+  let directory = path.dirname(start)
+  for (let up = 0; up < 3; up += 1) {
+    const candidate = path.join(directory, shippedRelative)
+    if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return candidate
+    directory = path.dirname(directory)
+  }
 
-    return undefined
-  })
+  return undefined
+})
 
 /**
  * The sandbox runner's path, in the order the copies can exist: the runner's own source in a checkout, the shipped

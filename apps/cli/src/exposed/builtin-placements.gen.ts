@@ -156,7 +156,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"terminal","enabled":true,"conditional":false,"people":false,"operations":[]},
   {"id":"codex-resets","enabled":false,"conditional":false,"people":false,"operations":["codexResets.*"]},
   {"id":"code-intel","enabled":true,"conditional":false,"people":false,"operations":["code.*"]},
-  {"id":"codemode","enabled":false,"conditional":false,"people":false,"operations":["codemode.*"]},
+  {"id":"codemode","enabled":true,"conditional":false,"people":false,"operations":["codemode.*"]},
   {"id":"watchtower","enabled":true,"conditional":false,"people":false,"operations":[]},
   {"id":"sessions","enabled":true,"conditional":false,"people":false,"operations":["sessions.*"]},
   {"id":"ai-accounts","enabled":true,"conditional":false,"people":false,"operations":["accounts.*","harness.*","releases.*"]},

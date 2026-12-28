@@ -4965,6 +4965,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models

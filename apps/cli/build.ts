@@ -21,7 +21,7 @@ import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.t
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
 import { publishDist } from './dist-swap.ts'
-import { embeddedRunnerPlugin, isolationChildPlugin, packEmbeddedChild } from './isolation-child.ts'
+import { IsolationChild } from './isolation-child.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
@@ -205,7 +205,7 @@ const buildCli = Effect.fn('cli build')(function* () {
             output: { dir: directory, entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].mjs', format: 'esm', minify: true },
           }),
         )
-        const packed = yield* packEmbeddedChild(directory)
+        const packed = yield* IsolationChild.pack(directory)
         yield* fs.remove(directory, { recursive: true })
 
         return packed
@@ -229,7 +229,7 @@ const buildCli = Effect.fn('cli build')(function* () {
             output: { dir: directory, entryFileNames: '[name].mjs', format: 'esm', minify: true },
           }),
         )
-        const packed = yield* packEmbeddedChild(directory)
+        const packed = yield* IsolationChild.pack(directory)
         yield* fs.remove(directory, { recursive: true })
 
         return packed
@@ -254,8 +254,8 @@ const buildCli = Effect.fn('cli build')(function* () {
         distributionEntriesPlugin(distributionEntries),
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
         ...(uiAssets === undefined ? [] : [uiAssetsPlugin(uiAssets)]),
-        ...(embeddedChild === undefined ? [] : [isolationChildPlugin(embeddedChild)]),
-        ...(embeddedRunner === undefined ? [] : [embeddedRunnerPlugin(embeddedRunner)]),
+        ...(embeddedChild === undefined ? [] : [IsolationChild.plugin(embeddedChild)]),
+        ...(embeddedRunner === undefined ? [] : [IsolationChild.runnerPlugin(embeddedRunner)]),
       ],
       logLevel: 'warn',
       output: { dir: stage, entryFileNames: ownEntry, format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },

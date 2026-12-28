@@ -1805,7 +1805,7 @@
     "code.renamePreview": ["policies","tracing"],
     "code.symbols": ["policies","tracing"],
     "codemode.api": ["policies","tracing"],
-    "codemode.run": ["budgets","mcp","members","policies","self-improve","tools","tracing"],
+    "codemode.run": ["budgets","members","policies","self-improve","tools","tracing"],
     "codexResets.automatic": ["mcp","policies","self-improve","tracing"],
     "codexResets.available": ["policies","tracing"],
     "codexResets.saved": ["mcp","policies","self-improve","tracing"],

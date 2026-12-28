@@ -1,7 +1,8 @@
 import { Host } from '@notrecode/host'
 import type { ApprovalRequired } from '@notrecode/kernel/errors'
+import { ApprovalWait } from '@notrecode/runtime-contracts/caller-tools'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
-import { Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Clock, Deferred, Duration, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { ChildProcessHandle } from 'effect/process/ChildProcessSpawner'
 import { type CodemodeBackend, ProgramError, SandboxUnavailable } from './contracts.ts'
@@ -232,6 +233,22 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
       const permits = yield* Semaphore.make(8)
       let calls = 0
       let transferred = 0
+      // Waiting for a person's approval pauses the time limit; everything else counts.
+      const pendingApprovals = yield* Ref.make(0)
+      const approvalsChanged = yield* Queue.sliding<void>(1)
+      const markApproval = (delta: number) =>
+        Effect.gen(function* () {
+          yield* Ref.update(pendingApprovals, count => count + delta)
+          yield* Queue.offer(approvalsChanged, undefined)
+        })
+      const approvalWait = {
+        wait: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          Effect.acquireUseRelease(
+            markApproval(1),
+            () => effect,
+            () => markApproval(-1),
+          ),
+      }
 
       const answer = (id: number, reply: CallReply) => Effect.asVoid(Queue.offer(outbox, JSON.stringify({ t: 'reply', id, ...reply })))
 
@@ -245,6 +262,7 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
             refuse(message.operationId, 'CallLimit', `the program made more than ${request.limits.maxCalls} operation calls; do less per program`),
           )
         return request.call(message.operationId, message.input).pipe(
+          Effect.provideService(ApprovalWait, approvalWait),
           permits.withPermit,
           Effect.flatMap(reply => answer(message.id, reply)),
           Effect.catch(approval => Deferred.fail(done, approval)),
@@ -299,7 +317,33 @@ export const makeSandbox = Effect.fn('sandbox make')(function* (options: Sandbox
           limits: { maxLogBytes: request.limits.maxLogBytes, maxResultBytes: request.limits.maxResultBytes },
         }),
       )
-      const outcome = yield* Effect.timeoutOption(Deferred.await(done), Duration.millis(request.limits.timeoutMs))
+      const timeoutAfter = Effect.gen(function* () {
+        let remaining = request.limits.timeoutMs
+        let activeSince: number | undefined = yield* Clock.currentTimeMillis
+        for (;;) {
+          const pending = yield* Ref.get(pendingApprovals)
+          const now = yield* Clock.currentTimeMillis
+          if (activeSince !== undefined) {
+            remaining -= now - activeSince
+            activeSince = undefined
+          }
+          if (remaining <= 0) return 'timeout' as const
+          if (pending > 0) {
+            yield* Queue.take(approvalsChanged)
+            continue
+          }
+          activeSince = now
+          const woke = yield* Effect.raceFirst(
+            Effect.sleep(Duration.millis(remaining)).pipe(Effect.as('timeout' as const)),
+            Queue.take(approvalsChanged).pipe(Effect.as('changed' as const)),
+          )
+          if (woke === 'timeout') return 'timeout' as const
+        }
+      })
+      const outcome = yield* Effect.raceFirst(
+        Deferred.await(done).pipe(Effect.map(Option.some)),
+        timeoutAfter.pipe(Effect.map(() => Option.none<ProgramOutcome>())),
+      )
       yield* Effect.annotateCurrentSpan({ 'codemode.calls': calls })
 
       return Option.getOrElse(outcome, () =>
