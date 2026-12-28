@@ -221,12 +221,12 @@ export const removeSetup = defineOperation({
   personOnly:
     'run it yourself: `notre approved-command remove --machine <name> --yes` takes the machine out and answers the one command that removes the helper there',
   description:
-    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the user asked.',
+    'Takes a machine out of the settings (or, with `--everything`, also removes the approval window, its key and its folder here) and answers the one command that removes the helper on that machine. Only the installation that made the key removes it; any other one names that installation and changes nothing. Without `--yes` it only lists what it would remove and changes nothing. Runs only when the user asked.',
   input: Schema.Struct({
     /** One machine to forget. Leave it out with `everything` to remove the window itself. */
     machine: Schema.optionalKey(MachineName),
     everything: Schema.optionalKey(PlainOptIn).annotate({
-      description: 'Also remove the approval window, its key and its folder on this Mac.',
+      description: 'Also remove the approval window, its key and its folder on this Mac, when this installation made the key.',
     }),
     confirm: Schema.optionalKey(ConfirmOptIn),
   }),

@@ -170,6 +170,7 @@ describe('the folder of the approval window', () => {
           const key = `${support}/key.blob`
           yield* fs.makeDirectory(support, { recursive: true })
           yield* fs.writeFileString(key, 'key')
+          yield* fs.writeFileString(`${support}/installation`, `${dir.path('installation/data/approved-command')}\n`)
           yield* fs.makeDirectory(dir.path('installation/data/approved-command'), { recursive: true })
           yield* script(dir, 'installation/data/approved-command/approve-command', `[ "$1" = remove ] && rm ${word(key)}`)
           const programs = yield* installationPrograms.pipe(

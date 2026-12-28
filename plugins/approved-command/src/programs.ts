@@ -66,6 +66,10 @@ export const pathsOf = (programs: ApprovedCommandPrograms) => ({
   approverCode: join(programs.data, 'approver.code'),
   /** The approver key the window signs with: its presence is what "a key exists" means. */
   keyBlob: join(programs.support, 'key.blob'),
+  /** The machine keys the window pinned. */
+  pinnedMachines: join(programs.support, 'machines.json'),
+  /** The data folder of the installation that made the key (`owner.ts`). */
+  owner: join(programs.support, 'installation'),
   /** The window's `mac/build.sh` and the Swift files beside it. */
   macSources: join(programs.sources, 'mac'),
   /** The helper's Go sources and the two systemd units. */

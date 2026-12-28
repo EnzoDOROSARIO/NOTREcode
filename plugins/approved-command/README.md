@@ -75,9 +75,13 @@ and itself, and takes `/usr/local/libexec` away when the installer made it and i
 install, counts a dangling link at any target as present, and a second run says there is nothing to remove.
 
 `notre approved-command remove --everything --yes` also takes the window, its key and this plugin's folder off the Mac,
-and forgets every machine. When the window program is missing but its known files (`key.blob`, `machines.json`, `lock`)
-are still there, it removes those files and the folder if it is empty. When something could not be removed, the answer
-says `removed: false` with the path. Neither script touches `sudo`, PAM, passwords, groups or any other file. The
+and forgets every machine. The key belongs to your home, so another installation on the same Mac sees it too: only the
+installation that made it removes it, and any other one names that installation and changes nothing. `prepare` records
+which one that is, in the file `installation` beside the key.
+
+When the window program is missing but its known files (`key.blob`, `machines.json`, `lock`) are still there, it removes
+those files and the folder if it is empty. When something could not be removed, the answer says `removed: false` with
+the path. Neither script touches `sudo`, PAM, passwords, groups or any other file. The
 installer refuses before writing when `/usr/local/libexec`, `/etc/systemd/system`, `/etc` or a parent is a link, not
 owned by root, or writable by group or others, and names the folder to change.
 

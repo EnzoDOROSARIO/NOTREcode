@@ -963,6 +963,7 @@ describe('approvedCommand.remove', () => {
           yield* fs.writeFileString(dir.path('support/key.blob'), 'key')
           yield* fs.writeFileString(dir.path('support/machines.json'), '{}')
           yield* fs.writeFileString(dir.path('support/lock'), '')
+          yield* fs.writeFileString(dir.path('support/installation'), `${dir.path('data')}\n`)
           const kernel = yield* boot({ dir, programs, machines: { [machine]: { ssh: 'me@box' } }, writes })
 
           const removed = yield* kernel.invoke(removeSetup, { everything: true, confirm: true })
@@ -980,6 +981,86 @@ describe('approvedCommand.remove', () => {
   )
 
   it.live(
+    'two installations, one home: the one that did not make the key names the other and changes nothing, the owner removes it',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const key = dir.path('support/key.blob')
+          const writes = yield* Ref.make<ReadonlyArray<ConfigWrite>>([])
+          const machines = { [machine]: { ssh: 'me@box' } }
+          yield* fs.makeDirectory(dir.path('support'), { recursive: true })
+          yield* fs.writeFileString(key, 'key')
+          yield* fs.writeFileString(dir.path('support/installation'), `${dir.path('first')}\n`)
+          // Both have a window that would delete the one key they share, and the second also has a copy of the public key.
+          yield* Effect.forEach(['first', 'second'], name =>
+            fs
+              .makeDirectory(dir.path(name))
+              .pipe(
+                Effect.andThen(
+                  script(dir, `${name}/approve-command`, `printf '%s\\n' "$*" >> ${word(dir.path(`${name}.log`))}; [ "$1" != remove ] || rm ${word(key)}`),
+                ),
+                Effect.andThen(fs.writeFileString(dir.path(`${name}/approver.pub`), 'PUBKEY\n')),
+                Effect.andThen(fs.writeFileString(dir.path(`${name}/approver.code`), 'CODE\n')),
+              ),
+          )
+          const second = yield* boot({ dir, programs: programsOf(dir, { data: dir.path('second') }), machines, writes })
+
+          const preview = yield* second.invoke(removeSetup, { everything: true })
+          const refused = yield* second.invoke(removeSetup, { everything: true, confirm: true })
+
+          for (const answer of [preview, refused]) {
+            assert.isFalse(answer.removed)
+            assert.include(answer.removing, 'the approval window and its key on this Mac')
+            assert.include(answer.message, 'Nothing was changed')
+            assert.include(answer.message, dir.path('first'))
+          }
+          assert.isTrue(yield* fs.exists(key))
+          assert.isTrue(yield* fs.exists(dir.path('second/approve-command')))
+          assert.deepStrictEqual(yield* logged(dir.path('second.log')), [])
+          assert.deepStrictEqual(yield* Ref.get(writes), [])
+
+          // Forgetting one machine there takes its own setting away and leaves the first one's pinned key alone.
+          const forgot = yield* second.invoke(removeSetup, { machine, confirm: true })
+          assert.isTrue(forgot.removed)
+          assert.include(forgot.message, dir.path('first'))
+          assert.deepStrictEqual(yield* logged(dir.path('second.log')), [])
+
+          const first = yield* boot({ dir, programs: programsOf(dir, { data: dir.path('first') }), machines, writes })
+          const removed = yield* first.invoke(removeSetup, { everything: true, confirm: true })
+          assert.isTrue(removed.removed)
+          assert.isFalse(yield* fs.exists(dir.path('support')))
+          assert.isFalse(yield* fs.exists(dir.path('first')))
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a key nobody recorded stays, and the answer says how its installation takes it over',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const programs = programsOf(dir, { data: dir.path('data') })
+          yield* fs.makeDirectory(dir.path('support'), { recursive: true })
+          yield* fs.writeFileString(dir.path('support/key.blob'), 'key')
+          const kernel = yield* boot({ dir, programs, machines: {} })
+
+          const refused = yield* kernel.invoke(removeSetup, { everything: true, confirm: true })
+
+          assert.isFalse(refused.removed)
+          assert.include(refused.message, 'Nothing was changed')
+          assert.include(refused.message, 'notre approved-command prepare')
+          assert.isTrue(yield* fs.exists(dir.path('support/key.blob')))
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'answers removed: false with the path when a known window file cannot be removed',
     () =>
       live(
@@ -991,6 +1072,7 @@ describe('approvedCommand.remove', () => {
           yield* fs.makeDirectory(dir.path('data'), { recursive: true })
           yield* fs.makeDirectory(dir.path('support/key.blob'), { recursive: true })
           yield* fs.writeFileString(dir.path('support/key.blob/inner'), 'x')
+          yield* fs.writeFileString(dir.path('support/installation'), `${dir.path('data')}\n`)
           yield* fs.writeFileString(dir.path('support/machines.json'), '{}')
           const kernel = yield* boot({ dir, programs, machines: { [machine]: { ssh: 'me@box' } }, writes })
 
@@ -1018,6 +1100,7 @@ describe('approvedCommand.remove', () => {
           yield* fs.writeFileString(dir.path('support/key.blob'), 'key')
           yield* fs.writeFileString(dir.path('support/machines.json'), '{}')
           yield* fs.writeFileString(dir.path('support/lock'), '')
+          yield* fs.writeFileString(dir.path('support/installation'), `${dir.path('data')}\n`)
           yield* fs.writeFileString(dir.path('support/notes.txt'), 'other')
           const kernel = yield* boot({ dir, programs, machines: { [machine]: { ssh: 'me@box' } }, writes })
 

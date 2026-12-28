@@ -28,6 +28,7 @@ import {
   statusOf,
 } from './contracts.ts'
 import { restartExchange } from './exchange.ts'
+import { keyOwnerOf, notOwnerMessage } from './owner.ts'
 import { missingSourceFolders, prepareMachine as prepareTheMachine } from './prepare.ts'
 import { pathsOf, remoteHelper, remoteRemoveCommand, sourcesFolderOf, type ApprovedCommandPrograms } from './programs.ts'
 import { refuseLine } from './protocol.ts'
@@ -141,6 +142,8 @@ const takeTheWindowOff = Effect.fn('approved-command take the window off')(funct
       if (gone._tag === 'Failure') return { removed: false, problem: { path: file, reason: gone.failure.message } }
     }
   }
+  const forgotten = yield* Effect.result(fs.remove(paths.owner, { force: true }))
+  if (forgotten._tag === 'Failure') return { removed: false, problem: { path: paths.owner, reason: forgotten.failure.message } }
   const remaining = yield* fs.readDirectory(programs.support).pipe(Effect.option)
   let note: string | undefined
   if (Option.isSome(remaining)) {
@@ -465,6 +468,14 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
               const previewCommand = everything
                 ? 'notre approved-command remove --everything --yes'
                 : `notre approved-command remove --machine ${machineName ?? ''} --yes`
+              const owner = yield* spawning(keyOwnerOf(paths))
+              if (everything && (owner._tag === 'other' || owner._tag === 'unknown'))
+                return {
+                  removing,
+                  removed: false,
+                  commands,
+                  message: `Nothing was changed. This would remove: ${removing.join('; ')}. ${notOwnerMessage(owner, programs.support)}`,
+                }
               if (input.confirm !== true)
                 return {
                   removing,
@@ -487,6 +498,8 @@ export const approvedCommandPlugin = (settings: ApprovedCommandConfig, programs:
                     message: `Could not remove ${off.problem.path}: ${off.problem.reason}. Run \`notre approved-command remove --everything --yes\` again once that is fixed.`,
                   }
                 extraNote = off.note
+              } else if (owner._tag === 'other') {
+                extraNote = `The machine key pinned in the approval window stays: ${notOwnerMessage(owner, programs.support)}`
               } else if (machineName !== undefined) {
                 const forgot = yield* spawning(
                   Effect.gen(function* () {
