@@ -373,10 +373,7 @@ const checkRow = HealthDef.fragment((h, finding: HealthFinding) =>
         .children(
           h.span
             .class(panelClasses.rowMain)
-            .children(
-              h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)),
-              h.span.class(panelClasses.mono).children(finding.check),
-            ),
+            .children(h.span.class(panelClasses.rowTitle).children(sentence(finding.summary)), h.span.class(panelClasses.mono).children(finding.check)),
           h.span.attr('data-doctor-status', finding.status).class(checkChip[finding.status].tone).children(checkChip[finding.status].label),
         ),
       finding.hint === null ? [] : h.p.class(panelClasses.note).children(...PanelParts.inlineCode(h, finding.hint)),
@@ -429,7 +426,10 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
       ),
       answer === null
         ? []
-        : h.p.attr('data-doctor-ran', '').class(panelClasses.note).children(`Ran at ${TextKit.time({ at: answer.at })}`),
+        : h.p
+            .attr('data-doctor-ran', '')
+            .class(panelClasses.note)
+            .children(`Ran at ${TextKit.time({ at: answer.at })}`),
       failure === null
         ? []
         : PanelParts.error(h, {
@@ -459,10 +459,7 @@ const doctorSection = HealthDef.fragment((h, model: HealthModel) => {
                     .attr('aria-controls', 'health-doctor-passed')
                     .class(classes(styles.fold, styles.tap))
                     .on('click', () => HealthMessage.ToggledDoctorPassed())
-                    .children(
-                      h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)),
-                      passedSummary(answer.report.findings),
-                    ),
+                    .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevron, styles.caret)), passedSummary(answer.report.findings)),
                 ]),
             ...(answer !== null && model.doctorPassedOpen && passedChecks(answer.report.findings).length > 0
               ? [

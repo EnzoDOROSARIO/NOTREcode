@@ -388,7 +388,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     ['NOTRECODE_RENDER_BASELINE', env.renderBaseline],
   ] as const
   const refusedSwitch = switches.map(([name, value]) => recordingSwitchRefusal(name, value)).find(message => message !== undefined)
-  if (refusedSwitch !== undefined) return yield* new DetachedFailure({ message: refusedSwitch, hint: 'Nothing was sent: run it again with one value per switch.' })
+  if (refusedSwitch !== undefined)
+    return yield* new DetachedFailure({ message: refusedSwitch, hint: 'Nothing was sent: run it again with one value per switch.' })
   const recording = switches
     .filter(([, value]) => value !== '')
     .map(([name, value]) => `${name}=${value}`)

@@ -102,7 +102,9 @@ describe('notre config against a running notre serve', () => {
           env: { NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' },
           args: ['config', 'set', 'runs.pollIntervalMillis', '250', '--remote-url', url],
         })
-        transcript.push(`$ notre config set runs.pollIntervalMillis 250 --remote-url <the address notre serve printed>\n${remote.stdout}${remote.stderr}`.trimEnd())
+        transcript.push(
+          `$ notre config set runs.pollIntervalMillis 250 --remote-url <the address notre serve printed>\n${remote.stdout}${remote.stderr}`.trimEnd(),
+        )
         assert.strictEqual(remote.code, 0, remote.stderr)
         assert.include(remote.stderr, 'Live now.')
         assert.notInclude(remote.stderr, 'picks it up')

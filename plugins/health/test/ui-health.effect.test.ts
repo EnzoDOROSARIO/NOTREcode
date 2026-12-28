@@ -174,10 +174,7 @@ describe('Health on Effect UI', () => {
       const s = yield* HtmlScene.make(HealthNoDeps, {})
       s.resolve(LoadHealth, loaded(entriesOf('health-empty')))
         .click(button('Run doctor'))
-        .resolve(
-          RunDoctor,
-          HealthMessage.FailedDoctor({ message: 'OperationDenied: installation.doctor is not exposed by this server', now }),
-        )
+        .resolve(RunDoctor, HealthMessage.FailedDoctor({ message: 'OperationDenied: installation.doctor is not exposed by this server', now }))
         .expect(HtmlLocator.role('alert'))
         .toExist()
         .expect(Locator.attr('data-panel-error-message'))

@@ -211,8 +211,7 @@ const showSettings = Effect.fn('show settings')(function* (options: {
  * the watcher that picks the saved file up, and where a failure shows, instead of claiming the change is live: a bundled
  * plugin that failed to load made "applies now" a lie while the previous plugin set kept serving.
  */
-const notAppliedLine = (failed: { readonly message: string; readonly hint: string }) =>
-  `Saved, but not applied: ${failed.message}. ${failed.hint}`
+const notAppliedLine = (failed: { readonly message: string; readonly hint: string }) => `Saved, but not applied: ${failed.message}. ${failed.hint}`
 
 export const restartLine = (result: SetResult, remote: boolean) => {
   if (result.live?.failed) return ` ${notAppliedLine(result.live.failed)}`
