@@ -70,7 +70,7 @@ const fixture = (line: { readonly code: string }) =>
     const onOrigin = (branch: string, file: string) => exec({ command: 'git', args: ['--git-dir', origin, 'show', `${branch}:${file}`], cwd: root })
     const branches = exec({ command: 'git', args: ['--git-dir', origin, 'branch', '--format=%(refname:short)'], cwd: root })
 
-    return { staging, tip, jj, onOrigin, branches }
+    return { staging, tip, jj, onOrigin, branches, commitId, write }
   })
 
 describe('landing staging', () => {
@@ -87,6 +87,33 @@ describe('landing staging', () => {
         assert.include(plan, '- from the line')
         assert.strictEqual(yield* jj('log', '-r', 'main@origin::l-routine & conflicts()', '--no-graph', '-T', 'commit_id'), '')
         assert.strictEqual(yield* jj('bookmark', 'list', 'land-line-l-routine'), '')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.effect(
+    'refuses a merge below corrections before moving either parent or pushing the line',
+    () =>
+      Effect.gen(function* () {
+        const { staging, tip, jj, branches, commitId, write } = yield* fixture({ code: 'export const a = 2\n' })
+        yield* jj('bookmark', 'set', 'contributor', '-r', tip)
+        yield* jj('new', 'main@origin', tip)
+        yield* jj('restore', '--from', 'main@origin', 'src/routes.gen.ts', 'plans/p.md')
+        yield* jj('commit', '-m', `Merge the reviewed line\n\nPull-Request: #12 at ${tip}`)
+        const merge = yield* commitId('@-')
+        yield* write('correction.txt', 'follow-up\n')
+        yield* jj('commit', '-m', 'correct the merged line')
+        const corrected = yield* commitId('@-')
+        yield* jj('bookmark', 'set', 'reviewed', '-r', corrected)
+        yield* jj('new', 'main@origin')
+        const refused = yield* Effect.flip(staging.stage({ tip: corrected, bookmark: 'l-merge' }))
+        assert.strictEqual(refused.code, 2)
+        assert.include(refused.message, merge.slice(0, 12))
+        assert.include(refused.hint, 'landq.sh enqueue l-merge')
+        assert.strictEqual(yield* commitId('contributor'), tip)
+        assert.strictEqual(yield* commitId('reviewed'), corrected)
+        assert.strictEqual(yield* jj('bookmark', 'list', 'land-line-l-merge'), '')
+        assert.notInclude(yield* branches, 'l-merge')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     timeout,
   )

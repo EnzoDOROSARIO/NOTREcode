@@ -12,7 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 class StagingRefused extends Schema.TaggedError<StagingRefused>()('StagingRefused', {
   message: Schema.String,
   hint: Schema.String,
-  /** The shell's exit: 1 for a tip it cannot read, 2 for a conflict a person resolves, 4 for a refused push. */
+  /** The shell's exit: 1 for unreadable history, 2 for a merge or a conflict, 4 for a refused push. */
   code: Schema.Number,
 }) {}
 
@@ -161,6 +161,20 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
       return yield* refuse(1, `${bookmark}: cannot pin ${line.tip}`, 'Check the commit id.')
 
     return yield* Effect.gen(function* () {
+      // Rebasing the roots of a merge rewrites its second parent, even with corrections above the merge.
+      const merge = yield* jjr('log', '-r', `merges() & (main@origin..${pin})`, '--limit', '1', '--no-graph', '-T', 'commit_id.short(12)')
+      if (!merge.ok)
+        return yield* refuse(
+          1,
+          `${bookmark}: cannot read the history of ${line.tip}`,
+          'Run `jj git fetch` and check main@origin and the tip before staging again.',
+        )
+      if (merge.out !== '')
+        return yield* refuse(
+          2,
+          `${bookmark}: staging would rewrite merge ${merge.out} and its parents.`,
+          `Keep main@origin first and the pull request head second in the merge. Push the reviewed tip as ${bookmark}, then run \`landq.sh enqueue ${bookmark}\`.`,
+        )
       if (line.forgetWorkspace !== undefined) notes.push(`${bookmark}: ${yield* forget(line.forgetWorkspace)}`)
       const roots = (yield* jjr('log', '-r', `roots(main@origin..${pin})`, '--no-graph', '-T', 'commit_id.short(12)++" "')).out
         .split(' ')

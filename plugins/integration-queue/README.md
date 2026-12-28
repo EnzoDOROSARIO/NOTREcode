@@ -416,7 +416,9 @@ enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <br
 stage <tip> <bookmark>             rebase the line at commit <tip> onto main@origin, resolve its routine conflicts
   [--repo <ws>] [--forget-workspace <name>] [--by <who>]
                                    (src/landing-staging.ts, tooling/land-line/README.md), push it as <bookmark>,
-                                   then enqueue it as above; exit 1 unreadable tip, 2 a real conflict, 4 push refused
+                                   then enqueue it as above. Exit 1 for unreadable history, 2 for a merge or conflict,
+                                   4 for a refused push. For a merge, push the reviewed tip as a fleet branch and
+                                   use landq.sh enqueue <branch> so the author's commits stay intact.
 cancel <seq|branch> hold | replaced | drop <why> [--by <who>]
                                    `CANCELLED <seq> <branch>`; `WITHDRAWN <seq> <branch>` for a running one: its gate
                                    goes on, a green one lands it only with `replaced`,
