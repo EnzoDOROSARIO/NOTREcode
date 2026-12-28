@@ -279,8 +279,9 @@ describe('a page drawn in the test process', () => {
         process.env.USER = 'Host login'
         process.env.LOGNAME = 'Host login'
         const restore = Effect.sync(() => {
-          for (const [name, value] of Object.entries(host)) if (value === undefined) delete process.env[name]
-          else process.env[name] = value
+          for (const [name, value] of Object.entries(host))
+            if (value === undefined) delete process.env[name]
+            else process.env[name] = value
         })
         yield* Effect.gen(function* () {
           const first = yield* Scope.make()

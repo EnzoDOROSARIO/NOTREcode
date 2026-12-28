@@ -228,16 +228,19 @@ const settledBox = (page: Page, selector: string) =>
           const positioner = el?.parentElement
           return Boolean(
             el &&
-              positioner &&
-              positioner.style.getPropertyValue('--available-height') !== '' &&
-              positioner.style.top !== '' &&
-              el.getBoundingClientRect().height > 0,
+            positioner &&
+            positioner.style.getPropertyValue('--available-height') !== '' &&
+            positioner.style.top !== '' &&
+            el.getBoundingClientRect().height > 0,
           )
         },
         selector,
         { timeout: 5_000 },
       )
-      .then(() => true, () => false)
+      .then(
+        () => true,
+        () => false,
+      )
     if (!placed) {
       const viewport = await page.viewportSize()
       const facts = await page.evaluate((sel: string) => {
@@ -289,7 +292,10 @@ describe('web: the Messages list', () => {
             // The name above the person's first message is the invented one: the session never shows the host's login.
             yield* Effect.promise(() => page.locator('[data-part="author"]:has-text("Robin")').first().waitFor({ timeout: 20_000 }))
             const authors = yield* Effect.promise(() => page.locator('[data-part="author"]').allInnerTexts())
-            assert.isTrue(authors.some(name => /Robin/u.test(name)), `no author reads Robin: ${authors.join(' | ')}`)
+            assert.isTrue(
+              authors.some(name => /Robin/u.test(name)),
+              `no author reads Robin: ${authors.join(' | ')}`,
+            )
             const opener = page.locator('[data-part="messages-open"]')
             const tap = (selector: string) => Effect.promise(() => (phone ? page.locator(selector).first().tap() : page.locator(selector).first().click()))
 
