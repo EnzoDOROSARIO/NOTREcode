@@ -112,7 +112,8 @@ it.live('ends with the code of a step that crashed beside a finding, when it is 
     const path = yield* Path.Path
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lint-crash-' })
     yield* fs.makeDirectory(path.join(cwd, 'node_modules/.bin'), { recursive: true })
-    yield* fs.writeFileString(path.join(cwd, 'node_modules/.bin/oxlint'), '#!/bin/sh\nkill -SEGV $$\n')
+    // KILL leaves no crash dump: one of SEGV would push a real dump out of the few a host keeps.
+    yield* fs.writeFileString(path.join(cwd, 'node_modules/.bin/oxlint'), '#!/bin/sh\nkill -KILL $$\n')
     yield* fs.chmod(path.join(cwd, 'node_modules/.bin/oxlint'), 0o755)
     yield* fs.writeFileString(path.join(cwd, 'package.json'), JSON.stringify({ scripts: { 'plans:check': 'exit 1' } }))
     const main = path.resolve(import.meta.dirname, '..', 'main.ts')
@@ -123,6 +124,6 @@ it.live('ends with the code of a step that crashed beside a finding, when it is 
           ChildEnd.code,
         ),
       )
-    expect(yield* Effect.all([lint(), lint('--crash-first')], { concurrency: 2 })).toEqual([1, 139])
+    expect(yield* Effect.all([lint(), lint('--crash-first')], { concurrency: 2 })).toEqual([1, 137])
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 )
