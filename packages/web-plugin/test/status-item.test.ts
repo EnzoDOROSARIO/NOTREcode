@@ -86,10 +86,7 @@ const kernelWith = (gate: Latch.Latch) =>
       participant: { id: 'alice', kind: 'human' },
       invoke: () => Effect.die('a declared query reads by id'),
       invokeById: (operation, input) =>
-        Ref.update(reads, list => [...list, { operation, input }]).pipe(
-          Effect.andThen(gate.await),
-          Effect.as({ newCommits: 3 }),
-        ),
+        Ref.update(reads, list => [...list, { operation, input }]).pipe(Effect.andThen(gate.await), Effect.as({ newCommits: 3 })),
       stream: () => Stream.unwrap(Ref.update(opens, n => n + 1).pipe(Effect.as(Stream.never))),
       generations: Stream.empty,
       status: SubscriptionRef.changes(status),
