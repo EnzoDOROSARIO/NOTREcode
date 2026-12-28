@@ -1,9 +1,14 @@
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { classes } from '@notrecode/web-plugin/design'
+import { type FileChange, fileChangeCells, fileChangeTotal } from '@notrecode/web-plugin/file-change-row'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { codeBar, codeBlock, codeFrame, diffBlock, diffRow, prose } from '@notrecode/web-plugin/markdown-blocks'
+import { foldLine } from '@notrecode/web-plugin/fold-line'
+import { fileLocation } from '@notrecode/web-plugin/path-openers'
+import { type TestRunFailure, testRun } from '@notrecode/web-plugin/test-run'
 import { Shapes } from '../../lang/shapes.ts'
 import { Coerce } from '../../lang/coerce.ts'
 import type { ActionValue, Value } from '../../lang/types.ts'
@@ -138,17 +143,33 @@ const styles = {
     minWidth: 0,
     '& ul[data-references]': { margin: 0, padding: 0, listStyleType: 'none' },
     '& ul[data-references] > li': { margin: 0 },
+    '& ul[data-file-changes]': { margin: 0, padding: 0, listStyleType: 'none' },
+    '& ul[data-file-changes] > li': { margin: 0 },
     '& > details': { margin: 0, padding: 0 },
   }),
-  moreReferences: css.class({
+  changes: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
+  changeList: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyleType: 'none', minWidth: 0 }),
+  changeRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    width: '100%',
+    minWidth: 0,
+    minHeight: '28px',
+    paddingBlock: 0.25,
+    paddingInline: 0.5,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    phone: touch44,
+    touch: touch44,
+  }),
+  changeButton: css.class({
     cursor: 'pointer',
-    fontSize: 'sm',
-    color: 'fg-muted',
-    width: 'fit-content',
-    paddingTop: 0.75,
-    $raw: { lineHeight: '32px' },
-    touch: { paddingTop: 1, $raw: { lineHeight: '44px' } },
-    _hover: { color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: focusRing,
   }),
   referenceRow: css.class({
     display: 'flex',
@@ -654,6 +675,88 @@ const List = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> =>
   return h.div.class(styles.listBlock).children(title !== null && h.div.class(styles.listTitle).children(title), h.ul.class(styles.rows).children(...items))
 }
 
+const diffKindOf = (kind: 'same' | 'removed' | 'added'): 'context' | 'expected' | 'actual' =>
+  kind === 'same' ? 'context' : kind === 'removed' ? 'expected' : 'actual'
+
+const withLineDiff = (failure: TestRunFailure): TestRunFailure => {
+  const expected = failure.diff.filter(line => line.kind === 'expected')
+  const actual = failure.diff.filter(line => line.kind === 'actual')
+  if (expected.length === 0 || actual.length === 0) return failure
+  const lines = diffLines(
+    expected.map(line => line.text).join('\n'),
+    actual.map(line => line.text).join('\n'),
+  )
+  return { ...failure, diff: lines.map(line => ({ kind: diffKindOf(line.kind), text: line.text })) }
+}
+
+const openedFileAt = <M>(ctx: RenderContext<M>, location: string) => {
+  const openFile = ctx.openFile
+  const located = fileLocation(location)
+  if (located === null || openFile === undefined) return null
+  return openFile({ path: located.path, line: located.line })
+}
+
+/** `TestRun([passed, failed, skipped?], "6.3s"?, [failures]?, [files]?)`: one run drawn by the shared test-run drawing. */
+const TestRun = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
+  const shapes = Shapes.testRun(args)
+  if (shapes === null) return null
+  const data = { ...shapes, failures: shapes.failures.map(withLineDiff) }
+  const id = ctx.path.replace(/[^A-Za-z0-9_-]/gu, '-')
+  return testRun(ctx.h, {
+    id,
+    data,
+    state: {
+      ui: key => {
+        const value = ctx.ui(`${ctx.path}:${key}`)
+        return typeof value === 'string' ? value : undefined
+      },
+      set: (key, value) => ctx.setUi(`${ctx.path}:${key}`, value),
+    },
+    openLocation: location => openedFileAt(ctx, location),
+    copy: ctx.copy,
+  })
+}
+
+/** `Changes([[path, additions?, deletions?, status?]])`: changed files with the shared file rows. */
+const Changes = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
+  const { h } = ctx
+  const changes = args.length === 1 ? Shapes.changes(args[0]) : null
+  if (changes === null) return null
+  if (changes.length === 0) return h.span.class(styles.itemSubtitle).children('No changes')
+  const openFile = ctx.openFile
+  const rowOf = (change: FileChange) => {
+    const opening = openFile === undefined ? null : openFile({ path: change.path, change: true })
+    const cells = fileChangeCells(h, { change, folder: true })
+    return h.li.children(
+      opening === null
+        ? h.div.attr('data-file-change', change.path).class(styles.changeRow).children(...cells)
+        : h.button
+            .attr('type', 'button')
+            .attr('data-file-change', change.path)
+            .attr('data-tip', opening.title)
+            .class(classes(styles.changeRow, styles.changeButton))
+            .on('click', () => opening.message)
+            .children(...cells),
+    )
+  }
+  const visible = changes.slice(0, 4)
+  const rest = changes.slice(4)
+  // The list and its fold share one box with no gap, so the fold sits under the last row as the rows sit under each other.
+  return h.div
+    .class(classes(styles.report, styles.changes))
+    .children(
+      fileChangeTotal(h, changes),
+      h.div.children(
+        h.ul.attr('data-file-changes', '').class(styles.changeList).children(...visible.map(rowOf)),
+        rest.length > 0 &&
+          h.details.children(
+            foldLine(h, `${String(rest.length)} more file${rest.length === 1 ? '' : 's'}`),
+            h.ul.attr('data-file-changes', '').class(styles.changeList).children(...rest.map(rowOf)),
+          ),
+      ),
+    )
+}
+
 const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
   const { h } = ctx
   const items = list(args[0]).flatMap(value => {
@@ -662,11 +765,11 @@ const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyA
     const { label, reference, detail } = row
     const tone = toneOf(detail)
     const heading = h.span.class(styles.referenceLine).children(
-      h.span.class(styles.referenceLabel).attr('title', label).children(label),
-      tone === null ? detail !== '' && h.span.class(styles.referenceText).attr('title', detail).children(detail) : badge(h, detail, tone),
+      h.span.class(styles.referenceLabel).attr('data-tip', label).children(label),
+      tone === null ? detail !== '' && h.span.class(styles.referenceText).attr('data-tip', detail).children(detail) : badge(h, detail, tone),
     )
     const source = h.span.class(styles.referenceLine).children(
-      h.span.class(styles.referenceText).attr('title', reference).children(reference),
+      h.span.class(styles.referenceText).attr('data-tip', reference).children(reference),
       copyButton(ctx, reference, `Copy ${label} reference`, true),
     )
     return [{ failed: tone === 'danger', node: h.li.class(styles.referenceRow).children(heading, source) }]
@@ -682,7 +785,7 @@ const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyA
     h.ul.attr('data-references', '').children(...ordered.slice(0, visible)),
     remaining > 0 &&
       h.details.children(
-        h.summary.class(styles.moreReferences).children(`${String(remaining)} more ${noun.toLowerCase()}`),
+        foldLine(h, `${String(remaining)} more ${noun.toLowerCase()}`),
         h.ul.attr('data-references', '').children(...ordered.slice(visible)),
       ),
   )
@@ -1019,7 +1122,8 @@ export const contentRenderers = {
   KeyValue,
   Comparison,
   Runs: references('Runs'),
-  Changes: references('Changes'),
+  TestRun,
+  Changes,
   List,
   Item,
   Timeline,

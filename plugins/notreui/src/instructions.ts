@@ -25,7 +25,7 @@ export const instructionsText = (options: { readonly advises: boolean } = { advi
     '- a status with numbers: `Metrics`',
     '- options compared, or values before and after: `Table`, at most 4 columns of short cells',
     '- the progress of several agents or jobs: one `Progress` each',
-    '- copyable references: `Runs([["Unit","run ID","passed"]])` or `Changes([["Fix","path or revision"]])`',
+    '- a test run: `TestRun([14, 1, 2], "6.3s", [["src/a.test.ts:18", "test name", "message"]])`; changed files: `Changes([["src/a.ts", 12, 3]])`',
     '- For several runs, threads, files or revisions use `List([Item("Unit", "ID", "passed", null, copy("ID"))])`. Copy the exact reference. This pattern needs no lookup.',
     '- a change over time: `LineChart("Title", ["Mon", "Tue"], [Series("Runs", [3, 5])])`',
     '',
