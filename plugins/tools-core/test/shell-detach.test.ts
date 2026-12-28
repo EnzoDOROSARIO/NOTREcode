@@ -224,21 +224,22 @@ open("release").read()'`,
     () =>
       Effect.gen(function* () {
         const { kernel, root } = yield* workspace({ tools: { shell: { detachAfterMs: 5000, warningMs: { general: 20 } } } })
-        const notices: string[] = []
+        const notices = yield* Queue.unbounded<string>()
         const moved = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(
           withInvocation(agentIn('t1', root)),
           Effect.provideService(CommandNotice, text => {
-            notices.push(text)
+            Queue.offerUnsafe(notices, text)
           }),
         )
         assert.strictEqual(moved._tag, 'Backgrounded')
+        // The warning may be set just after the command moved: its notice says that it is there.
+        const notice = yield* Queue.take(notices)
         const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
         assert.strictEqual(jobs.own[0]?.warning, 'Taking longer than usual')
-        assert.lengthOf(notices, 1)
-        assert.include(notices[0] ?? '', 'shell.output')
+        assert.include(notice, 'shell.output')
         yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
         if (moved._tag === 'Backgrounded') assert.strictEqual((yield* kernel.invoke(shellOutput, { jobId: moved.jobId, wait: true })).exitCode, 0)
-        assert.lengthOf(notices, 1)
+        assert.strictEqual(yield* Queue.size(notices), 0)
       }),
     spawning,
   )
