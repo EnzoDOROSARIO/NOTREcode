@@ -30,7 +30,12 @@ describe('web: compact rows with subagents at work', () => {
           const gate = path.join(gates, 'all.open')
           const script = JSON.stringify(
             tasks.flatMap(task => [
-              { match: task, toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo released` } }] },
+              {
+                match: task,
+                toolCalls: [
+                  { name: 'shell_run', params: { command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done; echo released` } },
+                ],
+              },
               { match: task, text: ['Done.'] },
             ]),
           )

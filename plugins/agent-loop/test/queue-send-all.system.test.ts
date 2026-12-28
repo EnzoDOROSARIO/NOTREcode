@@ -193,7 +193,12 @@ describe('web: the whole queue sent at once', () => {
           const script = JSON.stringify([
             {
               match: 'Hold',
-              toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done`, description: 'Run the test suite' } }],
+              toolCalls: [
+                {
+                  name: 'shell_run',
+                  params: { command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done`, description: 'Run the test suite' },
+                },
+              ],
             },
             { text: ['Read them all.'] },
           ])

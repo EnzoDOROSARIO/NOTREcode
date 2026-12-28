@@ -179,7 +179,10 @@ describe('web: what a thread does after a send', () => {
           const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'after-send-' })
           const gateOf = (scene: (typeof scenes)[number]) => path.join(gates, `${scene.setting}-${scene.place}`)
           const holds = (gate: string) => [
-            { name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done`, description: 'Run the test suite' } },
+            {
+              name: 'shell_run',
+              params: { command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done`, description: 'Run the test suite' },
+            },
           ]
           const script = scenes.flatMap(scene => [
             // The steer ends this command; the next one holds the turn halfway through its answer until the test read the page.

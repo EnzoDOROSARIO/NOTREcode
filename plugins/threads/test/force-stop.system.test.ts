@@ -44,7 +44,11 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
                   name: 'shell_run',
                   params: { command, background: true },
                 })),
-                { id: `${viewport.name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate(viewport)} ]; do sleep 0.05; done` } },
+                {
+                  id: `${viewport.name}-hang`,
+                  name: 'shell_run',
+                  params: { command: `while [ ! -e ${gate(viewport)} ] && [ -d ${gates} ]; do sleep 0.05; done` },
+                },
               ],
             })),
           )

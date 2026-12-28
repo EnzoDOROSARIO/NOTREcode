@@ -115,7 +115,7 @@ describe('the folder a worker keeps for a workspace', () => {
           const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-kept-signal-' })
           const go = path.join(outside, 'go')
           const here = path.join(outside, 'here')
-          const long = yield* Effect.forkScoped(run(`pwd; touch ${here}; until [ -e ${go} ]; do sleep 0.05; done`))
+          const long = yield* Effect.forkScoped(run(`pwd; touch ${here}; until [ -e ${go} ] || [ ! -d ${path.dirname(go)} ]; do sleep 0.05; done`))
           yield* fs.exists(here).pipe(Effect.repeat({ until: found => found }))
           const other = yield* run('pwd; cat a.txt')
           yield* fs.writeFileString(go, '')
@@ -188,7 +188,7 @@ describe('the folder a worker keeps for a workspace', () => {
           // Each command waits for the other to be inside its folder, so the two always overlap.
           const both = (round: string) => {
             const meet = (mine: string, theirs: string) =>
-              `touch ${path.join(signals, round + mine)}; until [ -e ${path.join(signals, round + theirs)} ]; do sleep 0.05; done; pwd; cat a.txt; echo; ls`
+              `touch ${path.join(signals, round + mine)}; until [ -e ${path.join(signals, round + theirs)} ] || [ ! -d ${signals} ]; do sleep 0.05; done; pwd; cat a.txt; echo; ls`
             return Effect.all([run(meet('a', 'b')), runOther(meet('b', 'a'))], { concurrency: 2 })
           }
           yield* putOther('two')

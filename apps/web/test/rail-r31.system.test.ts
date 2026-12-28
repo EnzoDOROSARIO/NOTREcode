@@ -193,7 +193,7 @@ const working: ReadonlySet<string> = new Set(works)
  * mode asks for (`Asks to write a file`), a failed turn says why not, and a command stays in the foreground behind the
  * gate so its thread is at work while the pictures are taken.
  */
-const foldedScript = (gate: string) =>
+const foldedScript = (gate: string, folder: string) =>
   JSON.stringify(
     [...asks, ...breaks, ...works].map(title => {
       if (asking.has(title)) return { match: title, toolCalls: [{ name: 'fs_write', params: { path: 'note.txt', content: 'note\n' } }] }
@@ -202,7 +202,12 @@ const foldedScript = (gate: string) =>
         // and a thread waiting for one is not the state the rail draws.
         return {
           match: title,
-          toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 1; done`, onTimeout: 'kill', timeoutMs: 1_800_000 } }],
+          toolCalls: [
+            {
+              name: 'shell_run',
+              params: { command: `while [ ! -e ${gate} ] && [ -d ${folder} ]; do sleep 1; done`, onTimeout: 'kill', timeoutMs: 1_800_000 },
+            },
+          ],
         }
       return { match: title, fail: 'auth' }
     }),
@@ -220,7 +225,7 @@ describe('rail round 31', () => {
           const project = yield* makeProject
           const gate = path.join(project, 'gate.open')
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, '').pipe(Effect.ignore))
-          const { paths, open, pageErrors, home, invoke } = yield* openSession(foldedScript(gate), {
+          const { paths, open, pageErrors, home, invoke } = yield* openSession(foldedScript(gate, path.dirname(gate)), {
             devArgs: ['--project', project],
             env: { NOTRECODE_WEB_ENABLE: 'tracing' },
           })

@@ -643,7 +643,9 @@ describe('web: the boxes of menus checked in process', () => {
           yield* Effect.addFinalizer(() => Effect.ignore(fs.writeFileString(gate, '')))
           const hang = (name: string) => ({
             match: `Hang on ${name}`,
-            toolCalls: [{ id: `${name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done` } }],
+            toolCalls: [
+              { id: `${name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done` } },
+            ],
           })
           const { open, invoke, pageErrors, paths } = yield* openSession(
             JSON.stringify([{ match: 'One', text: ['First answer.'] }, hang(desktop.name), hang(phone.name)]),
