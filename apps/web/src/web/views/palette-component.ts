@@ -1485,8 +1485,9 @@ export const PaletteNoDeps = PaletteDef.make({
       return active?.previews === true ? $.emit(PaletteEvents.Unpreviewed({ command: active.command })).emit(PaletteEvents.Closed()) : closed
     },
     // A tab whose plugin went off while the palette was open falls back to Everything.
-    // A typed query answers once per scope: each answer adds its rows in their ranked place, and the highlight stays on
-    // the row it was on, so Enter runs what the person saw highlighted.
+    // A typed query answers once per scope: each answer adds its rows in their ranked place, and the highlight follows
+    // them: a row the person moved to stays, while the first row (the best match) takes the highlight whenever they did
+    // not choose one.
     ScopesFound: ($, { query, read }) => {
       // An answer to words no longer typed says nothing about the ones that are.
       if (query !== $.model.query.trim()) return $
@@ -1502,17 +1503,10 @@ export const PaletteNoDeps = PaletteDef.make({
       // The same words asked again (a wider tab, Retry): a scope still being read keeps the rows it had.
       const again = $.model.scopedQuery === query
       const kept = again ? Record.filter($.model.scoped.rows, (_rows, id) => waiting.includes(id)) : {}
-      // What the person sees before this answer: a typed query lists its commands at once, an opened palette nothing yet.
-      const drawn = query !== '' || (again && $.model.answered) ? paletteRows($.model, $.props.context) : []
-      const place = drawn.findIndex(row => row.key === activeKey($.model, drawn))
-      const highlighted = drawn[place]
-      // A way to create is held only when the person moved to it: it was first because the rows that answer were not here.
-      const creates = highlighted?.action._tag === 'Capture' || highlighted?.opens?.startsWith('capture:') === true
-      const held = creates && highlighted?.key !== $.model.active ? undefined : highlighted?.key
+      const chosen = $.model.active
       const next = $.evolve({
         scoped: { ...read, rows: { ...kept, ...read.rows } },
         scopedQuery: query,
-        active: held ?? '',
         answered: $.model.answered || waiting.length === 0 || Object.keys(read.rows).length > 0,
         loading: waiting.length > 0,
         // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
@@ -1528,12 +1522,14 @@ export const PaletteNoDeps = PaletteDef.make({
             ? $.model.scope
             : everything,
       })
-      if (held === undefined) return next
+      if (chosen === '') return next
       const rows = paletteRows(next.model, $.props.context)
       const reveal = (key: string) => RevealListRow.make({ id: `palette-row-${key}` }).pipe(Command.asNoop)
-      const now = rows.findIndex(row => row.key === held)
-      if (now !== -1) return now > place ? next.run(reveal(held)) : next
-      // The highlighted row is gone: the first row takes over, in view, and stays when more rows arrive.
+      // What the person saw before this answer: a typed query lists its commands at once, an opened palette nothing yet.
+      const drawn = query !== '' || (again && $.model.answered) ? paletteRows($.model, $.props.context) : []
+      const place = drawn.findIndex(row => row.key === chosen)
+      if (rows.some(row => row.key === chosen)) return place !== -1 && rows.findIndex(row => row.key === chosen) > place ? next.run(reveal(chosen)) : next
+      // The chosen row is gone: the first row takes over, in view, and stays when more rows arrive.
       const first = next.evolve({ active: '' })
       return place > 0 && rows[0] !== undefined ? first.run(reveal(rows[0].key)) : first
     },

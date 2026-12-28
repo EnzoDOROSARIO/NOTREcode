@@ -641,18 +641,19 @@ describe('the palette draws each scope as it answers', () => {
       return s
     })
 
-  it.effect('a scope that answered lists its rows while another is still being read, and the highlight stays on its row', () =>
+  it.effect('a scope that answered lists its rows while another is still being read, and a better match that arrives later takes the highlight', () =>
     Effect.gen(function* () {
       const s = yield* typed('zzz')
       s.next(ReadScopes, partly('zzz', [threads], { [files]: ['a zzz file'] }))
       s.expect(Locator.attr('data-value', `scope:${files}:a zzz file`)).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.attr('id', 'palette-loading')).toExist()
-      // The late thread starts with the typed word, so it ranks above the file: the file moves down and stays chosen.
-      s.resolve(ReadScopes, partly('zzz', [], { [files]: ['a zzz file'], [threads]: ['zzz'] })).resolve(RevealListRow, undefined)
-      s.expect(Locator.attr('data-value', `scope:${threads}:zzz`)).toHaveAttribute('aria-selected', 'false')
-      s.expect(Locator.attr('data-value', `scope:${files}:a zzz file`)).toHaveAttribute('aria-selected', 'true')
+      // The late thread starts with the typed word, so it ranks above the file: the person did not move the highlight,
+      // so it follows the better match.
+      s.resolve(ReadScopes, partly('zzz', [], { [files]: ['a zzz file'], [threads]: ['zzz'] }))
+      s.expect(Locator.attr('data-value', `scope:${threads}:zzz`)).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-value', `scope:${files}:a zzz file`)).toHaveAttribute('aria-selected', 'false')
       s.expect(Locator.attr('id', 'palette-loading')).toBeAbsent()
-      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.composer.type', input: { text: ' @file:a zzz file ', append: true } } }))
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'zzz' } } }))
     }),
   )
 
@@ -669,17 +670,26 @@ describe('the palette draws each scope as it answers', () => {
     }),
   )
 
-  it.effect('a command highlighted before any scope answered stays highlighted when a better match arrives', () =>
+  it.effect('a better match that arrives later takes the highlight from the default first row, while a move stays on its row', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.resolve(FocusInput, PaletteMessage.Focused())
       s.type(input, 'new thr')
       s.expect(Locator.attr('data-value', 'action:thread.new')).toHaveAttribute('aria-selected', 'true')
-      // The thread carries both typed words whole, so it ranks above the command.
-      s.resolve(ReadScopes, partly('new thr', [], { [threads]: ['new thr'], [files]: [] })).resolve(RevealListRow, undefined)
-      s.expect(Locator.attr('data-value', `scope:${threads}:new thr`)).toHaveAttribute('aria-selected', 'false')
-      s.expect(Locator.attr('data-value', 'action:thread.new')).toHaveAttribute('aria-selected', 'true')
-      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.new', input: {} } }))
+      // The thread carries both typed words whole, so it ranks above the command; nobody moved the highlight, so it follows.
+      s.resolve(ReadScopes, partly('new thr', [], { [threads]: ['new thr'], [files]: [] }))
+      s.expect(Locator.attr('data-value', `scope:${threads}:new thr`)).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toHaveAttribute('aria-selected', 'false')
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'new thr' } } }))
+      // A row the person moved to is kept when another scope answers with new rows.
+      const moved = yield* typed('zzz')
+      moved.next(ReadScopes, partly('zzz', [threads], { [files]: ['zzz one', 'zzz two'] }))
+      moved.keydown(input, 'ArrowDown').resolve(RevealListRow, undefined)
+      moved.expect(Locator.attr('data-value', `scope:${files}:zzz two`)).toHaveAttribute('aria-selected', 'true')
+      // The late thread ranks above, so the chosen row moves down and the list scrolls to keep it in view.
+      moved.resolve(ReadScopes, partly('zzz', [], { [files]: ['zzz one', 'zzz two'], [threads]: ['zzz'] })).resolve(RevealListRow, undefined)
+      moved.expect(Locator.attr('data-value', `scope:${files}:zzz two`)).toHaveAttribute('aria-selected', 'true')
+      moved.expect(Locator.attr('data-value', `scope:${threads}:zzz`)).toHaveAttribute('aria-selected', 'false')
     }),
   )
 
@@ -865,7 +875,7 @@ describe("the palette's row anatomy, from the identity each contributor declares
       s.type(input, 'palette')
       // The theme page's rows are a query-driven read like any command's: this open asked for it, so settle it.
       s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'theme.choose', answer: [] }))
-      // The thread ranks above the command row the highlight was on, so the list scrolls to keep that row in view.
+      // The thread ranks above the command row that led before the answer, and takes the highlight from it.
       s.resolve(
         ReadScopes,
         PaletteMessage.ScopesFound({
@@ -877,7 +887,7 @@ describe("the palette's row anatomy, from the identity each contributor declares
             failures: {},
           },
         }),
-      ).resolve(RevealListRow, undefined)
+      )
       const row = Locator.attr('data-value', 'scope:threads.threads:th-1')
       // Seven marks, one per letter of the word, and no scatter beyond it.
       s.expect(Locator.inside(row, Locator.tag('mark'))).toHaveCount(7)
