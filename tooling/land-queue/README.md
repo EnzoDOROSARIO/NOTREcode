@@ -735,7 +735,9 @@ every 60 s while a list waits. It reads the lists of every lander, keeps those w
 once on main's tip. It uses one lander at a time, only one that gates nothing, never one named by `never=` or `spare=`,
 never one named by `main_check_deferred_never=` (one optional line of the queue configuration, which leaves a lander out
 of this run alone and moves no gate), and at low priority in its own worktree. `main_check_hold_until` stops the full
-unit run only: the deferred run goes on.
+unit run only: the deferred run goes on. When those settings leave every lander with a `config=` out, the run says so
+once a day, naming each lander and the setting that excludes it (`no machine may run the after-push files: ...`), and
+never says it when a lander is only busy or unreachable.
 
 Always, without a switch, the list is the system files (own, cut and reached) plus the near unit files. With
 `LAND_RUN_CUT_FIRST=1` on a lander it is every path in `cut.files`, other unit files included. Unit files run through

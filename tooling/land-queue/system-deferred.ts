@@ -9,6 +9,16 @@
 const kinds = ['own', 'cut', 'near', 'unit', 'reached'] as const
 type Kind = (typeof kinds)[number]
 
+/** The queue configuration lines that leave a host out of the after-push run, as the configuration writes them. */
+export type RestingSetting = 'never=' | 'main_check_deferred_never=' | 'spare='
+
+/** A name list names a host when it holds the name or the host's prefix (`emi` covers `emi-wsl`). */
+const listsHost = (list: string, name: string) =>
+  list
+    .split(/[\s,]+/u)
+    .filter(word => word !== '')
+    .some(word => name === word || name.startsWith(`${word}-`))
+
 interface DeferredFile {
   /** `own`: the line changed it; `cut`: the gate's deadline stopped it; `near`: a near unit file (direct, linked or likely-red); `unit`: another unit omission; `reached`: only an import of it changed. */
   readonly kind: Kind
@@ -124,11 +134,23 @@ export class SystemDeferred {
     }
   }
 
-  /** A host this run never starts on its own: a `never` name (`emi` covers `emi-wsl`) or the spare, which may be asleep. */
-  static resting(input: { readonly name: string; readonly never: string; readonly spare: string }) {
-    const words = `${input.never} ${input.spare}`.split(/[\s,]+/u).filter(word => word !== '')
+  /**
+   * The queue configuration setting that leaves a host out of the after-push run, in the order the run reads them, or
+   * undefined when none does: `never=`, `main_check_deferred_never=` and `spare=`.
+   */
+  static exclusion(input: {
+    readonly name: string
+    readonly never: string
+    readonly mainCheckDeferredNever: string
+    readonly spare: string
+  }): RestingSetting | undefined {
+    const settings: ReadonlyArray<readonly [RestingSetting, string]> = [
+      ['never=', input.never],
+      ['main_check_deferred_never=', input.mainCheckDeferredNever],
+      ['spare=', input.spare],
+    ]
 
-    return words.some(word => input.name === word || input.name.startsWith(`${word}-`))
+    return settings.find(([, list]) => listsHost(list, input.name))?.[0]
   }
 
   /** The reds after a run: a file that ran is judged by this run alone, one it cannot run has none, every other file keeps its reds. */

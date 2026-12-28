@@ -987,10 +987,17 @@ const program = Effect.gen(function* () {
         return false
       }
       // `main_check_deferred_never` leaves a lander out of this run alone; where gates may go stays in `never=` and `spare=`.
-      const never = [parsed.get('never') ?? '', parsed.get('main_check_deferred_never') ?? ''].join(' ')
-      const landers = parsed.hosts
+      const settings = {
+        never: parsed.get('never') ?? '',
+        mainCheckDeferredNever: parsed.get('main_check_deferred_never') ?? '',
+        spare: parsed.get('spare') ?? '',
+      }
+      const candidates = parsed.hosts
         .map(QueueConfRules.host)
-        .filter(host => host.config !== '' && !SystemDeferred.resting({ name: host.name, never, spare: parsed.get('spare') ?? '' }))
+        .filter(host => host.config !== '')
+        .map(host => ({ host, setting: SystemDeferred.exclusion({ name: host.name, ...settings }) }))
+      const landers = candidates.flatMap(({ host, setting }) => (setting === undefined ? [host] : []))
+      const excluded = candidates.flatMap(({ host, setting }) => (setting === undefined ? [] : [{ name: host.name, setting }]))
       const visits = (yield* Effect.forEach(landers, visit, { concurrency: 4 })).filter(seen => seen !== undefined)
       const tip = yield* mainTip
       const fetched = yield* exec('git', [`--git-dir=${repo}`, 'fetch', '-q', 'origin', 'refs/heads/main'], { cwd: fleetPath })
@@ -1016,6 +1023,18 @@ const program = Effect.gen(function* () {
       if (files.length === 0) return gone.length > 0
       const free = visits.find(seen => !seen.gating && seen.worktree !== '')
       if (free === undefined) {
+        if (landers.length === 0 && excluded.length > 0) {
+          const who = excluded.map(({ name, setting }) => `${name} (${setting})`).join(', ')
+          if (trimAll(yield* readText(namedFile)) === day) {
+            yield* say(`no machine may run the after-push files; ${String(files.length)} file(s) still wait, named earlier today`)
+            return false
+          }
+          yield* say(
+            `no machine may run the after-push files: ${who}; ${String(files.length)} file(s) wait: ${files.join(', ')}. Change one of those settings (never=, main_check_deferred_never=, spare=) in the queue config to let a lander run them`,
+          )
+          yield* fs.writeFileString(namedFile, `${day}\n`)
+          return false
+        }
         yield* say(`${String(files.length)} file(s) wait for a lander with no gate: ${files.join(', ')}`)
         return false
       }

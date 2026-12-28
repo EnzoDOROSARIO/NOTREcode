@@ -249,5 +249,17 @@ printf 'own\ts/plain.system.test.ts\t0\n' >"$T/two/state/system-deferred/$TWO"
 go
 check "a list file without the mark still reads, and its file runs" 'ran "one plain " && [ ! -e "$D/$TWO" ]'
 
+# 12. Every configured lander excluded by a setting: the files wait for a machine nobody allows, not for a free gate,
+# and the run names each lander with the setting that excludes it, once a day.
+sed 's/^never=.*/never=one rest/' "$T/landq.conf" >"$T/landq-none.conf"
+printf 'main_check_deferred_never=two down\n' >>"$T/landq-none.conf"
+rm -f "$D/named-day" "$D/recorded-seconds"; printf 'branch\tline-none\nown\ts/green.system.test.ts\t0\n' >"$D/$TWO"; : >"$T/ssh-calls"
+go "$T/landq-none.conf"
+check "when every configured lander is excluded, the run names each one and its setting, the files, and what to change" 'ran "" && [ ! -s "$T/ssh-calls" ] && grep -q "no machine may run the after-push files: one (never=), two (main_check_deferred_never=), rest-box (never=), down (main_check_deferred_never=); 1 file(s) wait: s/green.system.test.ts. Change one of those settings (never=, main_check_deferred_never=, spare=) in the queue config to let a lander run them" "$T/out" && [ -s "$D/$TWO" ]'
+go "$T/landq-none.conf"
+check "the same day it is named briefly instead of in full" 'ran "" && grep -q "no machine may run the after-push files; 1 file(s) still wait, named earlier today" "$T/out" && ! grep -q "Change one of those settings" "$T/out" && [ -s "$D/$TWO" ]'
+rm -f "$D/$TWO"; go "$T/landq-none.conf"
+check "with no waiting file it says nothing about machines" 'ran "" && ! grep -q "no machine may run" "$T/out"'
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

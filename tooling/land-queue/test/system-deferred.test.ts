@@ -83,9 +83,12 @@ describe('SystemDeferred', () => {
     assert.deepStrictEqual(SystemDeferred.reds({ before: ['a.test.ts', 'b.test.ts > old'], report }), ['b.test.ts > old'])
   })
 
-  it('never picks a resting host, also when `never` names the machine and the host line its WSL side', () => {
-    const resting = (name: string) => SystemDeferred.resting({ name, never: 'emi', spare: 'box' })
-    assert.deepStrictEqual([resting('emi'), resting('emi-wsl'), resting('box'), resting('m1'), resting('emilia')], [true, true, true, false, false])
+  it('names the setting that leaves a lander out of the after-push run by the same name rule, and none when none does', () => {
+    const exclusion = (name: string) => SystemDeferred.exclusion({ name, never: 'emi', mainCheckDeferredNever: 'box slow', spare: 'spare' })
+    assert.deepStrictEqual(
+      [exclusion('emi'), exclusion('emi-wsl'), exclusion('box'), exclusion('slow-1'), exclusion('spare'), exclusion('m1'), exclusion('emilia')],
+      ['never=', 'never=', 'main_check_deferred_never=', 'main_check_deferred_never=', 'spare=', undefined, undefined],
+    )
   })
 })
 
