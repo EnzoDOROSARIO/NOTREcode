@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -76,7 +76,7 @@ const driver = (start: ShellModel) =>
   })
 
 // The find bar's code loads on its first open; the driver below applies Messages and runs no Command, so it is loaded first.
-beforeAll(() => Effect.runPromise(ThreadViewPart.loadFind))
+await Effect.runPromise(ThreadViewPart.loadFind)
 
 describe('the thread’s click-only rows as commands', () => {
   it('declares a command for send now, the tool row’s head, earlier messages and Settings’ size', () => {

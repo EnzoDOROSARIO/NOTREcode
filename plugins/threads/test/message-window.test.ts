@@ -1,5 +1,5 @@
 import type { Command } from '@effect/ui'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { timelinePage } from '@notrecode/threads/timeline'
@@ -7,7 +7,7 @@ import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } f
 import { MessageWindow, windowLimit } from '../src/ui/message-window.ts'
 
 // The find bar's code loads the way the bar's first open loads it, before any Find message is sent to `update`.
-beforeAll(() => Effect.runPromise(ThreadViewPart.loadFind))
+await Effect.runPromise(ThreadViewPart.loadFind)
 
 /**
  * The budget of a thread tab (`verification/bench/tab-memory`): however far a reader scrolls, the tab holds at most
