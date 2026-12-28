@@ -3529,14 +3529,13 @@ const styles = {
     '&[aria-pressed="true"]': { color: 'fg' },
     phone: { minHeight: '44px' },
   }),
-  /** Beside Archived while the facts are out, unseen for the first 300 ms: a quick answer flashes nothing. A phone's New thread button floats at the end. */
+  /** Beside Archived while the facts are out, unseen for the first 300 ms: a quick answer flashes nothing. */
   footerChecking: css.class({
     flex: 'none',
     animation: 'fade 120ms ease-out 300ms both',
     paddingInline: 1.25,
     color: 'fg-subtle',
     fontSize: 'sm',
-    phone: { marginInlineEnd: '64px' },
   }),
   menuHead: css.class({
     display: 'flex',
@@ -9229,7 +9228,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const inArchive = ListScope.onlyArchived(model.filter)
         const count = model.counts?.archived ?? ((model.countsReading || !model.painted) && model.scoped === null ? model.lastArchived : null)
         // Said once for the whole list, where nothing moves when it goes (Apple Mail's foot).
-        const checking = readGroup(model) === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
+        // A phone's search and filters sit at the foot, where this line pushed them up and let them drop again.
+        const checking = !phoneScreen() && readGroup(model) === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
         // A phone gives a line to the archive only when something is in it.
         const archive = !phoneScreen() || inArchive || (count !== null && count > 0)
         if (!archive && !checking) return []
