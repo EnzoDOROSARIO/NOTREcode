@@ -285,6 +285,38 @@ was busier read 292 / 399, 415 / 299 and 645 / 526 ms, so the gain shrinks under
 | A faster snapshot | `OPEN` | 1.1 s p50, 5.7 s p90; `git add -A` over the whole tree is the likely part, _estimate_ |
 | Emilie's M2 as a worker in its allowed hours | `OPEN` | waits for the roster's allowed hours; the client then leaves it out as it does a paused host |
 
+### Hand-made checkouts and scratch folders on fleet hosts (b:3tts)
+
+**DECIDED** (orchestrator, 2026-12-25, mail 852bbe4e). Record who owns each folder and when their work ends.
+Show the list before removing anything. The existing holds on individual folders still apply.
+
+A quiet checkout can hold commits that no branch keeps. A trial's owner may be ready to discard its
+generated databases. Age and size alone cannot tell those cases apart.
+
+**CANDIDATE** for `tooling/test-remote`. Extend the job runner and the shared disk report. Keep the queue's
+`host.sh` pruning of completed test runs separate from permission to remove a hand-made folder.
+
+1. Keep the thread on the first line of `.owner`, as `job-runner.sh` and `disk.sh` expect. Let the owner give
+   an end time or name a run on that host. Keep the folder until that time passes or the named run is
+   known to have ended, whichever the owner chose. A missing run record leaves the end unknown. Renew the record
+   when a checkout is reused so an old end time cannot apply to the next job.
+2. Preview the selected folders with path, owner, end, estimated space and the reason each can go or must
+   stay. Reuse the size estimate from `disk_holders`. Its cached six largest entries cannot establish what
+   is safe to remove. A missing owner or end, a running or waiting job, another process using the folder,
+   or an incomplete inspection keeps it. Leave the shared repository, queue files and job records alone.
+3. Require explicit approval for the exact paths in the preview. Recheck every condition immediately
+   before removal. The checkout lock covers checkout reuse alone. If a job can still claim the folder
+   during removal, keep it. Keep changed or replaced folders, links, unsaved edits, local-only
+   history and any output whose recovery is uncertain. Include ignored files and nested repositories in
+   that decision. Report what stayed and why, without opening sign-in files.
+
+**Resume here** when implementation is cleared. Start with a preview on a scratch home in
+`tooling/test-remote/test/job-runner-stub.sh` and register its checks in `job-runner.test.ts`.
+Show that the preview changes nothing. Then let a job claim one
+folder after preview, renew a second and leave an unpushed commit in a third. Only a fourth, explicitly
+selected, expired and disposable folder may go. Repeating the request must leave a replacement at that
+path untouched. No host change is part of this plan.
+
 ### What the cache runner adds to each batch (2026-12-24)
 
 Every batch of a gate is a new cache run, and since `58365ef7` each one reads the checkout twice and stores its passes. The gap between two batches on m1
