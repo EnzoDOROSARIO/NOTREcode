@@ -2083,6 +2083,18 @@ export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/
 
 /** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) loads the page after the cursor `threads.list` returned. */
 const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+/**
+ * The sentinel of a page after the first: until the person scrolls, the next page is read only while the end of the list
+ * is really in view, so folded rows that leave it in reach no longer read page after page by themselves; the first
+ * scroll puts the two-screen read-ahead back (`ReachEdge` `untilScroll`).
+ */
+const reachEndInView = ReachEdge({ edge: 'end', untilScroll: true }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+
+/** Whether only the first page is loaded: the ids the last page read added are the first page's own, until another page appends rows. */
+const firstPageOnly = (model: { readonly firstPage?: ReadonlyArray<string> | undefined; readonly lastPage: ReadonlyArray<string> }): boolean => {
+  const first = model.firstPage ?? []
+  return first.length === model.lastPage.length && first.every((id, at) => id === model.lastPage[at])
+}
 
 /** A rename field opens with the whole title selected, so typing replaces it (Finder, VS Code, Linear). */
 export const SelectRenameTitle = Mount.make('ThreadRenameSelectAll', { args: {} }, (element: Element) =>
@@ -8712,13 +8724,14 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ),
             ]
           : [
-              // Keyed by the cursor: each page mounts a fresh observer, which reports at once while the end is still in reach.
+              // Keyed by the cursor: each page mounts a fresh observer. The first page reads ahead two screens; a later
+              // page's observer reads on by itself only while the end is really in view, until the person scrolls.
               h.li
                 .key(`threads-more:${model.next}`)
                 .attr('id', domId('threads-more'))
                 .class(styles.sentinel)
                 .attr('aria-hidden', 'true')
-                .onMount(reachEnd)
+                .onMount(firstPageOnly(model) ? reachEnd : reachEndInView)
                 .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
             ]
       }

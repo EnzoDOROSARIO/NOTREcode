@@ -10,6 +10,7 @@ import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit
 import { Component, Subscription } from '@effect/ui'
 import { Effect, Option, Stream } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { slotItemChild } from '@notrecode/web-plugin/slot-items'
 import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
@@ -5730,6 +5731,32 @@ describe('the thread list reads only what it draws', () => {
         'only the row never read is asked about, not the ones read under the folded Earlier',
       )
     }).pipe(Effect.ensuring(Effect.sync(() => globalThis.localStorage.clear()))),
+  )
+
+  // The first page's sentinel reads ahead two screens as before; a later page's sentinel reads on by itself only while
+  // the end of the list is really in view, until the person scrolls.
+  it.effect('scene: the first page’s end sentinel reads ahead as always, and a later page’s only until the person scrolls', () =>
+    Effect.gen(function* () {
+      /** Whether the scene renders exactly `mount`: a match acknowledges it, a mismatch throws naming the mounts it has. */
+      const hasMount = (scene: HtmlScene.Steps<typeof ThreadListNoDeps>, mount: ReturnType<typeof ReachEdge>): boolean => {
+        try {
+          scene.expectMount(mount)
+          return true
+        } catch {
+          return false
+        }
+      }
+      const s = yield* pagedScene([thread('new-a', 2), thread('new-b', 1)], [fact('new-a', false), fact('new-b', false)], 'cursor-1')
+      s.expectMount(ReachEdge({ edge: 'end' }))
+      s.mounted(ReachEdge, undefined)
+        .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('old-a', 0)], next: 'cursor-2', append: true, empty: [] }))
+      // The sentinel of a page after the first is not the plain two-screen read-ahead: it waits for the end to be in view.
+      assert.isFalse(hasMount(s, ReachEdge({ edge: 'end' })), 'a later page’s end sentinel is not the plain two-screen read-ahead')
+      s.expectMount(ReachEdge({ edge: 'end', untilScroll: true }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+    }),
   )
 
   it.effect('scene: a turn that moves reads the facts of the drawn rows again, not of the rows under the folded Earlier', () =>
