@@ -104,6 +104,7 @@ import { RunStates } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { SessionSpool } from './session-spool.ts'
+import { agentExternalCacheWarmClaim, cacheWarmClaimOf } from './cache-warm-check.ts'
 import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -438,7 +439,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
     version: '0.1.0',
     operations:
       options.protocol === claudeCodeProtocolId
-        ? [agentExternalSessionsUnposted, agentExternalSessionsWake]
+        ? [agentExternalSessionsUnposted, agentExternalSessionsWake, agentExternalCacheWarmClaim]
         : isCodexProtocol(options.protocol)
           ? [agentCodexGuardHook]
           : [],
@@ -454,6 +455,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const path = yield* Path.Path
       const host = yield* Host
       const forkScope = yield* Effect.scope
+      // One claim list per loaded copy: the operation resolves to the current copy (cache-warm-check.ts).
+      const cacheWarmClaim = cacheWarmClaimOf()
       // The protocols this boot resolves, from the layer (`Protocols` defaults to the five adapters), plus any a caller
       // hands this one runtime: a provider adds itself instead of editing the built-ins.
       const registry = protocolRegistry([...(yield* Protocols), ...(extra?.protocols ?? [])])
@@ -1015,6 +1018,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 unposted: [...WarmSpool.unpostedOf(each.spool)],
               })),
             ),
+        }),
+        contribute(agentExternalCacheWarmClaim).impl({
+          name: definition.id,
+          run: cacheWarmClaim,
         }),
         contribute(agentExternalSessionsWake).impl({
           name: definition.id,

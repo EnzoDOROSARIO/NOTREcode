@@ -116,6 +116,7 @@ import { nearResetOf } from './near-reset.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
+import { agentExternalCacheWarmClaim, guardedCacheWarmCall } from './cache-warm-check.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
 import { vibeTurnEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
@@ -3114,11 +3115,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ),
               )
               const account = leased.account
-              // A ping is a billed call like any other: none on an account whose plan is spent.
-              const ping =
-                account === null || !planChecked
-                  ? pinged
-                  : Effect.flatMap(planCheck(account), answer => (answer !== null && answer.stop !== null ? Effect.succeed(undefined) : pinged))
+              // The warmer calls `ping` once per due call, so the call's number counts them. A ping is a billed call like any
+              // other: none on an account whose plan is spent, and none once a newer turn of the thread ran (cache-warm-check.ts).
+              let pings = 0
+              const ping = Effect.suspend(() => {
+                pings += 1
+                return guardedCacheWarmCall({
+                  threadId: input.threadId,
+                  plan:
+                    account === null || !planChecked ? Effect.succeed(true) : Effect.map(planCheck(account), answer => answer === null || answer.stop === null),
+                  claim: kernel
+                    .invoke(agentExternalCacheWarmClaim, { agent: input.agent, threadId: input.threadId, runId, call: pings })
+                    .pipe(withInvocation(as)),
+                  call: pinged,
+                })
+              })
               const size = yield* Ref.get(context)
               yield* warm.warmer.arm({
                 threadId: input.threadId,
