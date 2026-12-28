@@ -553,6 +553,9 @@ const widestStep = 100
 /** The places one page of what people wrote goes over while the thread's turns are still being worked out; it says so and where to go on. */
 const soughtPlaces = 1000
 
+/** What one row of the thread list reads of its messages: the newest few after a reader's place, never the thread. */
+export const factsPage = 20
+
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 /**
  * A message's parts as `MessageViews.brief` leaves them, cut inside the statement: a page of 500 messages of an agent's
@@ -1135,12 +1138,40 @@ const makeOwnStore = (options: StoreOptions) => {
             Effect.mapError(storageFailure),
           ),
 
+    /** `participant`'s marks on each of `threads`, by thread id; a thread never marked is absent. */
+    marksOfMany: (input: { readonly threads: ReadonlyArray<string>; readonly participant: string }) =>
+      input.threads.length === 0
+        ? Effect.succeed(new Map<string, { readonly pinned: boolean; readonly doneSeq: number | null; readonly snoozedUntil: number | null }>())
+        : sql<{
+            readonly thread_id: string
+            readonly pinned: number
+            readonly done_seq: number | null
+            readonly snoozed_until: number | null
+          }>`SELECT thread_id, pinned, done_seq, snoozed_until FROM thread_marks WHERE participant = ${input.participant} AND ${sql.in('thread_id', input.threads)}`.pipe(
+            Effect.map(
+              rows => new Map(rows.map(row => [row.thread_id, { pinned: row.pinned === 1, doneSeq: row.done_seq, snoozedUntil: row.snoozed_until }] as const)),
+            ),
+            Effect.mapError(storageFailure),
+          ),
+
     /** When `thread` was last written (a message, a rename, a move), or `null` when it is gone. */
     updatedAtOf: (thread: string) =>
       sql<{ readonly updated_at: number }>`SELECT updated_at FROM threads WHERE id = ${thread}`.pipe(
         Effect.map(rows => rows[0]?.updated_at ?? null),
         Effect.mapError(storageFailure),
       ),
+
+    /** When each of `threads` was last written, by thread id; a thread that is gone is absent. */
+    updatedAtOfMany: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed(new Map<string, number>())
+        : sql<{
+            readonly id: string
+            readonly updated_at: number
+          }>`SELECT id, updated_at FROM threads WHERE ${sql.in('id', threads)}`.pipe(
+            Effect.map(rows => new Map(rows.map(row => [row.id, row.updated_at] as const))),
+            Effect.mapError(storageFailure),
+          ),
 
     /**
      * The thread `thread` was made from (`threads.link`), or `null` for a root, and whether its parent is in another
@@ -1160,6 +1191,34 @@ const makeOwnStore = (options: StoreOptions) => {
         })),
         Effect.mapError(storageFailure),
       ),
+
+    /** The same for each of `threads`, by thread id: what a page of rows needs of where each one came from, in one read. */
+    parentPlacementOfMany: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed(new Map<string, { readonly parent: string | null; readonly parentElsewhere: boolean }>())
+        : sql<{
+            readonly thread: string
+            readonly parent: string | null
+            readonly parent_elsewhere: number
+          }>`SELECT t.id AS thread,
+            l.parent_thread AS parent,
+            (l.parent_thread IS NOT NULL AND NOT (p.project IS t.project)) AS parent_elsewhere
+          FROM threads t
+          LEFT JOIN thread_links l ON l.thread_id = t.id
+          LEFT JOIN threads p ON p.id = l.parent_thread
+          WHERE ${sql.in('t.id', threads)}`.pipe(
+            Effect.map(rows => new Map(rows.map(row => [row.thread, { parent: row.parent, parentElsewhere: row.parent_elsewhere === 1 }] as const))),
+            Effect.mapError(storageFailure),
+          ),
+
+    /** Which of `threads` store some of their messages in another thread (a fork): those read their pages the long way. */
+    sharedOfMany: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed(new Set<string>())
+        : sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM thread_shared WHERE ${sql.in('thread_id', threads)}`.pipe(
+            Effect.map(rows => new Set(rows.map(row => row.thread_id))),
+            Effect.mapError(storageFailure),
+          ),
 
     /** The unarchived threads made from each of `threads` (`threads.link`): how many a row's chevron counts when no plugin knows more. */
     childrenOf: (input: { readonly threads: ReadonlyArray<string>; readonly unlisted?: ReadonlyArray<string> | undefined }) =>
@@ -1846,6 +1905,44 @@ const makeOwnStore = (options: StoreOptions) => {
             UNION SELECT g.id, MIN(below.upto, json_extract(g.forked_from, '$.seq')), 0
               FROM below JOIN thread_purges g ON json_extract(g.forked_from, '$.threadId') = +below.id WHERE g.forked_from IS NOT NULL AND below.stays = 0)
           SELECT id, upto FROM below WHERE stays = 1 ORDER BY id`.pipe(Effect.flatMap(decodeForkEnds), Effect.mapError(storageFailure)),
+
+    /**
+     * What a page of rows needs of their messages, in one read: for each place named, whether someone other than
+     * `participant` wrote one of the newest `factsPage` messages after it (role `unseen` or `done`), and whether the
+     * thread holds any message at all (role `newest`). Bounded lookups only: each one is an index search that stops at
+     * the limit, never a walk of the thread. Only a thread that holds its own messages is named here; a fork reads its
+     * pages the long way, because its newest ones are rows of another thread.
+     */
+    factsMessages: (input: {
+      readonly participant: string
+      readonly places: ReadonlyArray<{ readonly thread: string; readonly role: 'unseen' | 'done' | 'newest'; readonly after: number }>
+    }) =>
+      input.places.length === 0
+        ? Effect.succeed<ReadonlyArray<{ readonly thread: string; readonly role: string; readonly answered: number }>>([])
+        : sql<{
+            readonly thread: string
+            readonly role: string
+            readonly answered: number
+          }>`
+            WITH places AS (
+              SELECT json_extract(value, '$.thread') AS thread_id,
+                json_extract(value, '$.role') AS role,
+                json_extract(value, '$.after') AS after_seq
+              FROM json_each(${JSON.stringify(input.places)})
+            )
+            SELECT p.thread_id AS thread,
+              p.role AS role,
+              CASE p.role
+                WHEN 'newest' THEN EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = p.thread_id)
+                ELSE EXISTS (
+                  SELECT 1 FROM (
+                    SELECT json_extract(m.author, '$.id') AS author FROM messages m
+                    WHERE m.thread_id = p.thread_id AND m.seq > p.after_seq
+                    ORDER BY m.seq DESC LIMIT ${factsPage}
+                  ) WHERE author <> ${input.participant}
+                )
+              END AS answered
+            FROM places p`.pipe(Effect.mapError(storageFailure)),
 
     /**
      * The newest `limit` messages after `after`, newest first: what a bounded `messages.watch` open reads. `listMessages`'

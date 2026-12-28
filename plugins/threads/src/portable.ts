@@ -124,7 +124,7 @@ import { makePresence } from './presence.ts'
 import { MessageSearch } from './message-search.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { readThreads } from './read-threads.ts'
-import { makeStore, migrations, type ThreadsStore } from './store.ts'
+import { factsPage, makeStore, migrations, type ThreadsStore } from './store.ts'
 import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
@@ -999,30 +999,83 @@ export const makePortableThreadsPlugin = (
               const me = invocation.participant.id
               const now = yield* Clock.currentTimeMillis
               const unlisted = yield* unlistedKinds
-              const children = yield* store.childrenOf({ threads: input.threads, unlisted })
+              const threads = input.threads
+              const children = yield* store.childrenOf({ threads, unlisted })
               const counted = new Set(yield* readable(children.map(({ thread }) => thread)))
-              const facts = yield* Effect.forEach(input.threads, thread =>
+              // Gone for every row at once when a set read fails, as a read that failed for every thread was before: each
+              // thread's own read failed with it, and answered `emptyFacts` for that thread.
+              const gone = { facts: threads.map(thread => emptyFacts(thread)) }
+              const sets = yield* Effect.all({
+                places: store.seenOfMany({ threads, participant: me }),
+                marks: store.marksOfMany({ threads, participant: me }),
+                updatedAt: store.updatedAtOfMany(threads),
+                placements: store.parentPlacementOfMany(threads),
+              }).pipe(Effect.option)
+              if (Option.isNone(sets)) return gone
+              const { places, marks, updatedAt, placements } = sets.value
+              // A fork holds part of its messages in another thread, so its newest ones are not rows of its own: those
+              // threads read their messages one at a time, as every thread did before. A page of rows holds few forks.
+              const shared = yield* store.sharedOfMany(threads).pipe(Effect.option)
+              if (Option.isNone(shared)) return gone
+              const held = threads.filter(thread => !shared.value.has(thread))
+              // A row asks whether someone else wrote one of the newest messages after its reader's place, after its done
+              // mark, and whether the thread holds any message at all: three bounded lookups per row, one read of the page.
+              const answered = yield* store
+                .factsMessages({
+                  participant: me,
+                  places: [
+                    ...held.map(thread => ({ thread, role: 'newest' as const, after: 0 })),
+                    ...held.flatMap(thread => {
+                      const place = places.get(thread)?.seq ?? 0
+
+                      return place > 0 ? [{ thread, role: 'unseen' as const, after: place }] : []
+                    }),
+                    ...held.flatMap(thread => {
+                      const doneSeq = marks.get(thread)?.doneSeq ?? null
+
+                      return doneSeq === null ? [] : [{ thread, role: 'done' as const, after: doneSeq }]
+                    }),
+                  ],
+                })
+                .pipe(Effect.option)
+              if (Option.isNone(answered)) return gone
+              const yes = new Set(answered.value.filter(row => row.answered === 1).map(row => `${row.thread} ${row.role}`))
+              const facts = yield* Effect.forEach(threads, thread =>
                 Effect.gen(function* () {
-                  const seen = yield* store.seenOf({ thread, participant: me })
-                  const marks = yield* store.marksOf({ thread, participant: me })
-                  const unseen = yield* store.latestMessages({ thread, after: seen.seq, limit: 20 })
-                  // Done holds until someone else posts after it was marked.
-                  const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
-                  const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
-                  const updatedAt = yield* store.updatedAtOf(thread)
-                  const placement = yield* store.parentPlacementOf(thread)
+                  const seen = places.get(thread) ?? { seq: 0 }
+                  const mark = marks.get(thread) ?? { pinned: false, doneSeq: null, snoozedUntil: null }
+                  // A fork's own rows say nothing of its newest message: it reads the pages it shares, three reads deep.
+                  const messages = shared.value.has(thread)
+                    ? yield* Effect.gen(function* () {
+                        const unseen = yield* store.latestMessages({ thread, after: seen.seq, limit: factsPage })
+                        const sinceDone = mark.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: mark.doneSeq, limit: factsPage })
+                        const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
+
+                        return {
+                          unseenByOther: unseen.some(message => message.author.id !== me),
+                          sinceDoneByOther: sinceDone.some(message => message.author.id !== me),
+                          empty: newest === undefined,
+                        }
+                      })
+                    : {
+                        unseenByOther: yes.has(`${thread} unseen`),
+                        sinceDoneByOther: yes.has(`${thread} done`),
+                        empty: !yes.has(`${thread} newest`),
+                      }
+                  const placement = placements.get(thread) ?? { parent: null, parentElsewhere: false }
+                  const settledAt = updatedAt.get(thread) ?? null
 
                   return {
                     ...emptyFacts(thread),
                     parent: placement.parent,
                     ...(placement.parentElsewhere ? { parentElsewhere: true as const } : {}),
                     subagents: children.filter(child => child.parent === thread && counted.has(child.thread)).length,
-                    empty: newest === undefined,
-                    unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
-                    pinned: marks.pinned,
-                    done: marks.doneSeq !== null && !sinceDone.some(message => message.author.id !== me),
-                    snoozedUntil: marks.snoozedUntil !== null && marks.snoozedUntil > now ? marks.snoozedUntil : null,
-                    settled: !marks.pinned && updatedAt !== null && updatedAt <= now - settleMillis,
+                    empty: messages.empty,
+                    unread: seen.seq > 0 && messages.unseenByOther,
+                    pinned: mark.pinned,
+                    done: mark.doneSeq !== null && !messages.sinceDoneByOther,
+                    snoozedUntil: mark.snoozedUntil !== null && mark.snoozedUntil > now ? mark.snoozedUntil : null,
+                    settled: !mark.pinned && settledAt !== null && settledAt <= now - settleMillis,
                   }
                 }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
               )
