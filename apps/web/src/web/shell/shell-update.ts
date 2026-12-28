@@ -2149,7 +2149,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       searchPins: [],
       phoneBar: Option.none(),
       phoneLook: false,
-      search: 'palette',
+      search: 'screen',
       quickActionReplace: null,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       palette: paletteInitial,

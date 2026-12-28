@@ -298,12 +298,12 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* seeGone(page, '#context-sheet')
 
             yield* pressKey(page, `${modKey}+k`)
-            yield* seeAttached(page, '#palette')
+            yield* seeAttached(page, isPhone(viewport) ? '#palette-input' : '#palette')
             yield* fill(page, '#palette-input', 'new')
             yield* shoot('09-palette')
             yield* checkPhone('palette')
             yield* press(page, '#palette-input', 'Escape')
-            yield* seeGone(page, '#palette')
+            yield* seeGone(page, isPhone(viewport) ? '#palette-input' : '#palette')
 
             yield* openSidebar
             if (isPhone(viewport)) {

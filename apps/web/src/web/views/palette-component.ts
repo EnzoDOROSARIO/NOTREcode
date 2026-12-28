@@ -1748,14 +1748,17 @@ export const PaletteNoDeps = PaletteDef.make({
     const showKind = !h.props.sheet && model.scope === everything
 
     /** The muted line, split at its separators: the project truncates first, the age and the state word stay readable. */
-    const metaView = (row: BoundPaletteRow, onActive: boolean) => {
+    const metaView = (row: BoundPaletteRow, onActive: boolean, marksKind = false) => {
       // A row a plugin contributes without a line (`PaletteScope.capture`'s create row) reads as its noun, never as the
       // text "undefined" (and never throws the whole body away: a phone sheet drew nothing at all).
       const description = row.description ?? ''
       const line = description === '' ? (row.kind === '' ? '' : row.kind) : h.props.sheet && row.kind !== '' ? `${description} · ${row.kind}` : description
       const [head, ...tail] = line.split(' · ')
+      // A kind-only line is the kind itself: `data-kind` marks it as the row's kind, as the desktop column does.
+      const kindOnly = marksKind && description === '' && row.kind !== ''
       return h.span
         .class(classes(styles.descriptionRow, onActive && styles.mutedOnActive))
+        .attr('data-kind', kindOnly ? row.kind : undefined)
         .children(h.span.class(styles.metaHead).children(head ?? ''), ...tail.map(part => h.span.class(styles.metaTail).children(` · ${part}`)))
     }
 
@@ -1899,7 +1902,7 @@ export const PaletteNoDeps = PaletteDef.make({
                   row.danger === true
                     ? h.span.class(classes(styles.cardLabel, styles.dangerLabel)).children(row.label)
                     : labelView(row.label, styles.cardLabel),
-                  ...(row.description === '' && row.kind === '' ? [] : [metaView(row, row.key === active)]),
+                  ...(row.description === '' && row.kind === '' ? [] : [metaView(row, row.key === active, true)]),
                 ),
             ),
           h.div
@@ -2563,6 +2566,7 @@ export const PaletteNoDeps = PaletteDef.make({
         rows.length > 0
       const mainChildren = tilesShown
         ? [
+            ...(h.props.needsReload ? [needsReloadLine()] : []),
             h.div
               .class(styles.tilesHost)
               .attr('data-palette-tiles', '')
