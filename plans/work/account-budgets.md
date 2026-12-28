@@ -102,6 +102,13 @@ Settings › Budgets today); "then stop" after N windows needs a follow-up rule 
 - [ ] **IN WORK** The Usage page shows the cache hit per model over time, and a notice says when a model falls clearly below its last days (asks k2ww3w19, vase2ntn, jp89kxks) ^6hbkgz69
   - Checked on the stored hours of December 2026, reading only: with a limit of 1.5 points, 500 calls and 3 earlier days it fires on 23 Dec and not on 17 to 21 Dec.
   - Compared only with itself, Opus 5.6 could not have fired on 23 Dec: it had one earlier day with few calls. A model without 3 days of its own is therefore compared with the one it replaced.
+- [ ] **NOT STARTED** The same notice speaks for a second reason: text paid for again because its cache had expired costs at least double the model's usual day and more than a fixed amount (ask wc76ye8q) ^v7c3xk9m
+  - DECIDED (orchestrator, 28 Dec 2026): its own small revision in the same operation, settings group and card, once per rise, naming the cause and the largest threads. Both numbers are settings.
+  - Checked on the transcripts of December 2026, reading only: 20 and 21 Dec were as bad as 24 to 27 Dec, by amount and by share, so a rule that speaks on 24 Dec also speaks on 20 Dec. That is accepted: those were bad days.
+  - The rule was fitted to these days. Before it is on by default it is checked on days after 28 Dec 2026.
+  - The usual day must not creep up with a run of bad days. A test says what happens on the fourth bad day in a row. Proposed: a day the rule called bad does not count as a usual day.
+  - Tests, comments and documents use invented amounts only.
+  - Waits until `q7hv4mzd` is live, because it changes what a usual day costs, and until the Usage data has 3 full days with causes for the model (causes are recorded since 24 Dec 2026). Starts on 30 Dec 2026 at 06:00 at the earliest.
 - [ ] **PARTIAL** AI account cards ported from dshfiles — per-provider cards (`nlzuulxx`) and status-bar popover (`tpwoqnwu`) landed; queue C still lists it ⚠ what is missing is not written down ^n2cmjqx3
 - [ ] **PARTIAL** Usage tables sort by their headers; two Usage panels keep their own controls — sorting `2ce12d5afe`; the two-panel independence is ⚠ unverified ^qxjemdzh
 - [ ] **PARTIAL** Find what makes Opus 5.6 take in 3 to 4 times more new text per call than Opus 5.5 (ask rp9jqwpt): large tool outputs, repeated reads of the same file, or longer answers ^n8fr5mqd
