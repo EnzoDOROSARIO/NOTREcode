@@ -70,4 +70,7 @@ password and typing it for the person, a PAM module (signs no command), a sudo p
 - [x] The helper finds programs named without a folder and lists the services that qualify (A10, A11, A13) ^aachq5r7 — proof: helper Go tests with `-race`, helper container proof (`bare-name` restarted, services listed as an ordinary user), install container proof `PROOF: every step held`
 - [ ] The section in Fleet with set up, test, change and remove, on desktop and phone (A8, A9, A12); waits for the Fleet page redesign to land ^aacfp8t2
 - [ ] The owner's steps on the first machine: name the services, install, one touch, compare the code, one test restart ^aacwnr6s
+- [ ] A unit test for a program started through `env` that reaches the code reading `env`'s arguments; today its stand-in always prints the path of `env` itself; waits for the first setup, starts with the next change to `native/unit.go` ^aacen7w4
+- [ ] A test that holds how the start command's arguments are split when a file name matches a pattern in them: it needs a working directory of another user; waits for the first setup, starts with the next change to `native/unit.go` ^aacsp3k6
+- [ ] The installer's undo goes on when the terminal is already gone, and a second signal does not end it, with a step in the container proof; waits for the first setup, starts with the next change to `install/install.sh` ^aacvn8d5
 - [ ] Later: installing a file with its difference shown, package installs, the macOS helper, agents under their own system user ^aac2atr7
