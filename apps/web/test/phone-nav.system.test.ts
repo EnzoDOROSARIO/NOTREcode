@@ -102,8 +102,8 @@ describe('the phone bottom bar', () => {
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
           assert.strictEqual(draft, '', 'the new-thread page is empty')
-          // New puts the caret in the message box once the page is drawn, and the bar steps aside for the keyboard: it is
-          // back once the keyboard goes (`menu-boxes` holds that it hides).
+          // New puts the caret in the message box once the page is drawn; the bar stays while no keyboard is up. Put the
+          // caret down first, as a tap elsewhere does (`menu-boxes` holds that the keyboard hides it).
           yield* Effect.promise(async () => {
             await page.waitForFunction(() => document.querySelector('#message-draft')?.contains(document.activeElement) === true, undefined, {
               timeout: 10_000,

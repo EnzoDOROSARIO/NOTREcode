@@ -111,7 +111,8 @@ const styles = {
       // form's Send or Add button): a bar coming back on that blur would move the button from under the press. The
       // thread's other controls keep the caret in the draft on a press (`composerHold`), for the same reason.
       // A focused field without a keyboard (`data-keyboard-down`, `theme-boot.js`) takes no room: New focuses its composer and
-      // iOS often raises no keyboard for it, so a bar gone on the focus alone stayed away until a reload.
+      // a phone often raises no keyboard for it (or closes it with the caret left), so a bar gone on the focus alone stayed
+      // away until a reload.
       // A new page keeps a bar that holds New: its composer starts with the caret, so the bar would never be seen there.
       ':root:not([data-keyboard-down]) body:not(:has(#phone-nav[data-new-page])):has(#thread-view :is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"]), form button):focus) &':
         {

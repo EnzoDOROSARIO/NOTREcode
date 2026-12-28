@@ -88,7 +88,7 @@ describe('web: the approval of a command that runs again and again', () => {
             yield* paths.shoot(page, `armed-command/${viewport.name}-01-card-answers.png`)
 
             if (viewport.name === 'phone') {
-              // The bottom bar steps aside while a field has the focus.
+              // Put the caret down first, as a tap elsewhere does.
               yield* Effect.promise(() => page.locator('#message-draft').blur())
               yield* Effect.promise(() => page.locator('#phone-nav-inbox').click())
             } else {
