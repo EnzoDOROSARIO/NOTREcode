@@ -798,6 +798,18 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const editing = event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable="true"]')
               if (event.key === 'End' && through !== undefined && !editing) Queue.offerUnsafe(queue, TimelineMessage.ReturnedToNewest())
             }
+            /**
+             * A folded message the reader pressed open (a click, a touch or Enter or Space on the button): its row, and where the
+             * row's top stood in the pane at the press. The text opens below that top, so the top is what the reader reads, and
+             * the resize that draws the text brings it back, and a scroll forgets it.
+             */
+            let opening: { readonly row: Element; readonly top: number } | undefined
+            const pressedOpen = (event: MouseEvent) => {
+              const control = event.target instanceof Element ? event.target.closest('[data-part="message-lines"][aria-expanded="false"]') : null
+              const row = control?.closest('[data-message-id]') ?? null
+              if (row === null || !column.contains(row)) return
+              opening = { row, top: row.getBoundingClientRect().top - box.getBoundingClientRect().top }
+            }
             /** The rows after the last drawn one may be others than before. */
             const changed = () => {
               if (node.dataset.later === through) return
@@ -843,6 +855,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               }
             }
             const scrolled = () => {
+              // After a scroll the remembered top is no longer the place the reader reads.
+              opening = undefined
               if (scrollMotion.isMoving()) return
               // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser
               // keep the end in view as the answer grows. A positive offset during iOS's rubber-banding is left alone
@@ -885,7 +899,23 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
             windowed.observe(column, { childList: true, subtree: true })
             const resized = new ResizeObserver(() => {
-              if (scrollMotion.isMoving()) return
+              if (scrollMotion.isMoving()) {
+                opening = undefined
+                return
+              }
+              // The opened text is drawn once the row is taller: the size change tells, since no row is added. The row's top is
+              // measured as it is now (what the browser already made up for is in it) and the offset takes the difference.
+              if (opening !== undefined) {
+                const { row, top } = opening
+                if (!column.contains(row)) opening = undefined
+                else if (row.querySelector('[data-part="message-lines"][aria-expanded="true"]') !== null) {
+                  opening = undefined
+                  read()
+                  keep(row.getBoundingClientRect().top - box.getBoundingClientRect().top - top)
+                  settle()
+                  return
+                }
+              }
               follow()
               settle()
             })
@@ -894,6 +924,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             measureGap()
             box.addEventListener('scroll', scrolled, { passive: true })
             box.addEventListener('keydown', pressed)
+            column.addEventListener('click', pressedOpen, { capture: true })
             // A thread opened again on an older window: the messages after it are still to read.
             measureGap()
             if (through !== undefined) unanchored(box, () => resize(0, true))
@@ -922,6 +953,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               resized.disconnect()
               box.removeEventListener('scroll', scrolled)
               box.removeEventListener('keydown', pressed)
+              column.removeEventListener('click', pressedOpen, { capture: true })
             }
             return { box, rested, stop }
           }),
