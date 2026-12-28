@@ -51,7 +51,7 @@ export default defineScenes({
       }),
     },
     {
-      id: 'browser-use-own-network',
+      id: 'browser-use-own-network-phone',
       label: 'The agent asks to open an address of the owner’s own network',
       state: 'populated',
       viewport: 'phone',

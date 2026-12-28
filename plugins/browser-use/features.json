@@ -79,7 +79,7 @@
       ],
       "evidence": {
         "web": {
-          "scenes": ["browser-use-acting", "browser-use-own-network"],
+          "scenes": ["browser-use-acting", "browser-use-own-network-phone"],
           "screenshots": [
             "plugins/browser-use/artifacts/set-up-desktop.webp",
             "plugins/browser-use/artifacts/set-up-phone.webp",
