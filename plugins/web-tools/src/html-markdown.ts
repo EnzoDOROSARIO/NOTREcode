@@ -5,7 +5,8 @@ import { type DefaultTreeAdapterTypes, defaultTreeAdapter as tree, parse } from 
  * Readable content comes from the first `<main>`, else the first `<article>`, else `<body>`; scripts, styles, forms,
  * navigation, asides, footers and hidden nodes are dropped. Headings, paragraphs, lists, block quotes, code, tables,
  * links and images become markdown; `plain` drops the markup and keeps the words. An element this file does not know is
- * a block when it holds any of those structures, else part of the sentence around it.
+ * a block when it holds any of those structures, else part of the sentence around it. A formula (`math`) is never a block:
+ * it stays in its sentence as its TeX, between dollar signs in markdown, or as its words.
  *
  * Parsing is parse5 (MIT, the WHATWG algorithm browsers use), so malformed HTML is repaired the way a browser would.
  */
@@ -33,7 +34,6 @@ const dropped = new Set([
   'object',
   'embed',
   'svg',
-  'math',
   'canvas',
   'head',
   'nav',
@@ -147,6 +147,49 @@ const wrappersIn = (root: Node): ReadonlySet<Node> => {
 
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ')
 
+/** The words of a formula's own children, without its annotations: `3+4` for `<mn>3</mn><mo>+</mo><mn>4</mn>`. */
+const formulaWords = (node: Node, depth = 0): string => {
+  if (depth > maxDepth) return ''
+  if (tree.isTextNode(node)) return collapse(tree.getTextNodeContent(node))
+  if (!tree.isElementNode(node) || tree.getTagName(node) === 'annotation' || tree.getTagName(node) === 'annotation-xml') return ''
+  return childrenOf(node)
+    .map(child => formulaWords(child, depth + 1))
+    .join('')
+}
+
+/** The TeX of the first `annotation` whose encoding is `application/x-tex`, at any depth. */
+const texAnnotation = (node: Node, depth = 0): string | undefined => {
+  if (depth > maxDepth) return undefined
+  for (const child of elementsOf(node)) {
+    if (tree.getTagName(child) === 'annotation' && attribute(child, 'encoding')?.trim().toLowerCase() === 'application/x-tex') {
+      return rawText(child)
+    }
+    const found = texAnnotation(child, depth + 1)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+/**
+ * A TeX source as text: a display-style wrapper and spaces are removed; TeX with nothing to set (`56.7\%`) is its plain
+ * text, other TeX is between dollar signs (or as it is in plain mode).
+ */
+const texText = (source: string, plain: boolean) => {
+  const spaced = collapse(source).trim()
+  const wrapped = /^\{\\(?:displaystyle|textstyle)\s*([\s\S]*)\}$/u.exec(spaced)
+  const original = (wrapped?.[1] ?? spaced.replace(/^\\(?:displaystyle|textstyle)\s*/u, '')).trim()
+  const bare = original.replace(/\\([%$&#_])/gu, '$1')
+  if (!/[\\^_{}]/u.test(bare)) return bare
+  return plain ? original : `$${original}$`
+}
+
+/** The text of a `math` element: its alttext, else its TeX annotation, else the words of its children. */
+const mathText = (element: Element, plain: boolean): string => {
+  const alttext = attribute(element, 'alttext')
+  const tex = [alttext, texAnnotation(element)].map(source => (source === undefined ? '' : texText(source, plain))).find(text => text !== '')
+  return tex ?? formulaWords(element).trim()
+}
+
 /** Spaces collapsed inside each line, lines trimmed: what an inline run becomes once it is a paragraph. */
 const tidy = (text: string) =>
   text
@@ -168,6 +211,7 @@ const inline = (node: Node, context: Context): string => {
   if (context.depth > maxDepth) return ''
   const name = tree.getTagName(node)
   if (dropped.has(name) || isHidden(node)) return ''
+  if (name === 'math') return mathText(node, context.plain)
   const inner = () =>
     childrenOf(node)
       .map(child => inline(child, { ...context, depth: context.depth + 1 }))
@@ -324,7 +368,7 @@ const blockList = (nodes: ReadonlyArray<Node>, context: Context): ReadonlyArray<
     if (!tree.isElementNode(node)) continue
     const name = tree.getTagName(node)
     if (dropped.has(name) || isHidden(node)) continue
-    if (!blocks.has(name) && (marked.has(name) || !context.wrappers.has(node))) {
+    if (name === 'math' || (!blocks.has(name) && (marked.has(name) || !context.wrappers.has(node)))) {
       run += inline(node, context)
       continue
     }

@@ -135,6 +135,52 @@ describe('html → markdown', () => {
     const deep = `${'<div>'.repeat(5_000)}deep${'</div>'.repeat(5_000)}`
     assert.strictEqual(htmlToMarkdown({ html: deep }).content, '')
   })
+
+  describe('formulas keep their text', () => {
+    const percent = (value: string) =>
+      String.raw`<math alttext="${value}\%" display="inline"><semantics><mrow><mn>${value}</mn><mo>%</mo></mrow><annotation encoding="application/x-tex">${value}\%</annotation></semantics></math>`
+
+    it('reads a sentence of an arXiv abstract with its numbers, in markdown and plain', () => {
+      const html = `<p>accuracy falls to ${percent('56.7')} and reaches only ${percent('68.5')} of the cases.</p>`
+      assert.strictEqual(htmlToMarkdown({ html }).content, 'accuracy falls to 56.7% and reaches only 68.5% of the cases.')
+      assert.strictEqual(htmlToMarkdown({ html, plain: true }).content, 'accuracy falls to 56.7% and reaches only 68.5% of the cases.')
+    })
+
+    it('keeps a formula that is the only content of a table cell, and a pipe inside its TeX once', () => {
+      const html = String.raw`<table><tr><th>Model</th><th>Accuracy</th></tr><tr><td><math alttext="\alpha_{1}"><annotation encoding="application/x-tex">\alpha_{1}</annotation></math></td><td>9</td></tr></table><table><tr><th>Input</th></tr><tr><td><math alttext="|x|"><annotation encoding="application/x-tex">|x|</annotation></math></td></tr></table>`
+      assert.strictEqual(
+        htmlToMarkdown({ html }).content,
+        String.raw`| Model | Accuracy |
+| --- | --- |
+| $\alpha_{1}$ | 9 |
+
+| Input |
+| --- |
+| \|x\| |`,
+      )
+    })
+
+    it('puts TeX that needs it between dollar signs in markdown, and without them in plain', () => {
+      const html = String.raw`<p>weight <math alttext="\alpha_{1}"><annotation encoding="application/x-tex">\alpha_{1}</annotation></math> is set</p>`
+      assert.strictEqual(htmlToMarkdown({ html }).content, String.raw`weight $\alpha_{1}$ is set`)
+      assert.strictEqual(htmlToMarkdown({ html, plain: true }).content, String.raw`weight \alpha_{1} is set`)
+    })
+
+    it('reads a formula with only an annotation, and one with neither alttext nor annotation once', () => {
+      const annotated = String.raw`<p>area <math><semantics><annotation encoding="application/x-tex">{\displaystyle x^{2}}</annotation></semantics></math> here</p>`
+      assert.strictEqual(htmlToMarkdown({ html: annotated }).content, String.raw`area $x^{2}$ here`)
+      assert.strictEqual(htmlToMarkdown({ html: annotated, plain: true }).content, String.raw`area x^{2} here`)
+      const bare = '<p>sum <math><mn>3</mn><mo>+</mo><mn>4</mn></math> here</p>'
+      assert.strictEqual(htmlToMarkdown({ html: bare }).content, 'sum 3+4 here')
+    })
+
+    it('gives nothing for a hidden formula', () => {
+      const html = '<p>a <math hidden alttext="9"><annotation encoding="application/x-tex">9</annotation></math>b</p>'
+      assert.strictEqual(htmlToMarkdown({ html }).content, 'a b')
+      const ariaHidden = '<p>a <math aria-hidden="true" alttext="9">9</math>b</p>'
+      assert.strictEqual(htmlToMarkdown({ html: ariaHidden }).content, 'a b')
+    })
+  })
 })
 
 describe('address guard', () => {
