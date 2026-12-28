@@ -439,7 +439,7 @@ const styles = {
     color: 'accent-fg',
     '& > span': { width: '12px', height: '12px' },
   }),
-  placeholder: css.class({ padding: 2, color: 'fg-muted', fontSize: 'sm' }),
+  placeholder: css.class({ margin: 0, padding: 2, color: 'fg-muted', fontSize: 'sm' }),
   empty: css.class({ display: 'flex', flex: '1 1 auto', alignItems: 'center', justifyContent: 'center', color: 'fg-subtle', fontSize: 'sm' }),
   notice: css.class({
     position: 'absolute',
