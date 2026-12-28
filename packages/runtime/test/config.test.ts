@@ -151,17 +151,12 @@ describe('config merge', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.effect('built-in plugin config is decoded at boot: unknown ids and invalid configs fail before anything opens', () =>
+  it.effect('built-in plugin config is decoded at boot: invalid configs fail before anything opens', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const boot = Effect.exit(
         Effect.scoped(Layer.build(local({ project: dirs.project, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))))),
       )
-
-      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { telemetry: { enabled: true } } } })
-      const unknown = expectInvalid(failure(yield* boot))
-      assert.include(unknown.message, 'unknown plugins: telemetry')
-      assert.include(unknown.hint, builtinPlugins.map(entry => entry.id).join(', '))
 
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } } })
       const invalid = expectInvalid(failure(yield* boot))

@@ -10,6 +10,7 @@ import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import standardProfile from '../profiles/standard.json' with { type: 'json' }
 import { ConfigStores } from './config-store.ts'
+import { recordAt } from './json-record.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
@@ -672,9 +673,6 @@ export interface InstallationDocument {
 /** A store over this home's files, for callers that pass none (one-shot commands, tests of the merge). */
 const defaultStore = (home: string) => ConfigStores.file({ home })
 
-const JsonRecord = Schema.Record(Schema.String, Schema.Json)
-const recordAt = (value: Schema.Json | undefined): JsonObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(JsonRecord)(value))
-
 /** One rewrite of the stored loop config: the config it leaves and one log line per change. */
 type LoopFold = (config: JsonObject) => { readonly config: JsonObject; readonly notes: ReadonlyArray<string> }
 
@@ -747,11 +745,12 @@ const migrateLoopConfig = (raw: JsonObject) => {
 }
 
 /**
- * Settings a start drops from a saved document because the setting was retired (exception to "no compatibility code" until
- * the first public release: a saved value stopped every command and nothing could remove it). One entry per setting; `line`
- * is what the start logs when it drops it.
+ * Settings a start drops from a saved document because they were retired (exception to "no compatibility code" until the
+ * first public release: a saved value stopped every command and nothing could remove it). One entry per retired thing; `line`
+ * is what the start logs when it drops it. With `field`, only that setting of the plugin goes; without it, the whole
+ * `plugins.builtin.<plugin>` entry goes, whatever its value. An id that is not in this list is never dropped here.
  */
-const retiredSettings: ReadonlyArray<{ readonly plugin: string; readonly field: string; readonly line: string }> = [
+const retiredSettings: ReadonlyArray<{ readonly plugin: string; readonly field?: string; readonly line: string }> = [
   {
     plugin: 'web',
     field: 'draftNames',
@@ -760,17 +759,26 @@ const retiredSettings: ReadonlyArray<{ readonly plugin: string; readonly field: 
 ]
 
 /**
- * Takes every retired setting out of a document whose settings sit under `container` (`config.json`, a profile's `config`).
- * Every other key stays. `removed` lists the log line of each dropped setting, in the order of `retiredSettings`.
+ * Takes every retired thing out of a document whose settings sit under `container` (`config.json`, a profile's `config`).
+ * Every other key stays, and every other plugin stays. `removed` lists the log line of each dropped thing, in the order of
+ * `retiredSettings`.
  */
 const dropRetired = (container: JsonObject): { readonly document: JsonObject; readonly removed: ReadonlyArray<string> } => {
   return retiredSettings.reduce<{ readonly document: JsonObject; readonly removed: ReadonlyArray<string> }>(
     (acc, setting) => {
       const plugins = recordAt(acc.document['plugins'])
       const builtin = recordAt(plugins?.['builtin'])
-      const plugin = recordAt(builtin?.[setting.plugin])
+      if (plugins === undefined || builtin === undefined) return acc
+      if (setting.field === undefined) {
+        if (!(setting.plugin in builtin)) return acc
+        return {
+          document: { ...acc.document, plugins: { ...plugins, builtin: Record.remove(builtin, setting.plugin) } },
+          removed: [...acc.removed, setting.line],
+        }
+      }
+      const plugin = recordAt(builtin[setting.plugin])
       const config = recordAt(plugin?.['config'])
-      if (plugins === undefined || builtin === undefined || plugin === undefined || config === undefined || !(setting.field in config)) return acc
+      if (plugin === undefined || config === undefined || !(setting.field in config)) return acc
       const kept = Record.remove(config, setting.field)
       const next = { ...acc.document, plugins: { ...plugins, builtin: { ...builtin, [setting.plugin]: { ...plugin, config: kept } } } }
       return { document: next, removed: [...acc.removed, setting.line] }

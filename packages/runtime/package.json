@@ -26,6 +26,7 @@
     "./setting-kinds": "./src/setting-kinds.ts",
     "./trust": "./src/trust.ts",
     "./builtins": "./src/builtins.ts",
+    "./builtin-leftovers": "./src/builtin-leftovers.ts",
     "./test-boot": "./src/test-boot.ts",
     "./testing": "./src/testing.ts",
     "./runtime-operations": "./src/runtime-plugin.ts",
