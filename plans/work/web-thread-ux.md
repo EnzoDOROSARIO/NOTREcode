@@ -995,3 +995,35 @@ reads every frame of the opening and holds that.
 
 - [ ] In the turn after a Stop the page may show no Stop button: real Claude Code 2.1.354 did not show it within 45 s (2026-12-28, desktop; mail b8b9da46). Cause not found. `stop-after-stop` fixed one fault that hides it (another run's end idled the page), but here the log speaks against it: the stopped turn ended before the next began. The page dump came after the turn. At the next allowed check with real Claude: take a picture, the run id and the busy state as soon as the button is missing. ^stpaft2n
 - [x] "1 failed" in a turn's running tool line breaks letter by letter at 390 px and into two lines at 1280 px (asked for in mail b8b9da46). Done on bookmark `counts-one-line`: the counts never shrink or wrap, the command text takes the ellipsis. Page test red `dcb3414fc065dfec` (2 lines for `1 failed` at 1280 px), green `81a7d58ab832cb56`, typecheck `d3ce41c3ad85821e`; pictures at 390 and 1280 in .tmp/counts-one-line/2026-12-28/before/ and after/. ^cnt9wrap
+
+## Draft files through a reload (outside read, 2026-12-27)
+
+- [ ] p2aaw8e7 — A reload drops every draft file when the combined data URLs exceed 10 Mi characters or storage refuses them (`plugins/threads/src/ui/draft-store.ts`). Keep pending files on this device as proposed below; review the warning first, then test a mixed draft over quota. ^drft7q2x
+
+**Proposed scope.** Keep `plugins/drafts/src/ui/draft-sync.ts` unchanged. Yjs sends text edits through
+`drafts.update` and `drafts.watch`. An image name in that text carries no bytes to another device. Today
+`plugins/threads/src/ui/draft-store.ts` writes data URLs into localStorage, dropping all files and their
+references from the stored copy above 10 Mi characters or on quota failure. The in-memory copy dies on reload.
+
+**Smallest change.** Use the browser's IndexedDB in the device draft store. On attachment, store the original
+Blob once under a random file id. In the same transaction record the ordered ids, names, types and image bindings
+for this installation, person and thread (the existing draft key before creation). Store a generation with the
+manifest. Keep text, queue position and send identity on the existing synchronous path, with a matching generation
+instead of data URLs. Commit the files before acknowledging persistence. A reload between writes must reconcile
+the generation against the committed manifest. Preserve existing inline drafts until successfully converted.
+Restore the text immediately. Hydrate only the opened draft, checking the person, key and generation before applying
+the result. Merge by id without replacing new edits. Keep submission pending until the expected files resolve.
+
+**Cost and lifetime.** Two 4 MiB files take about 8 MiB plus metadata on disk instead of 11.18 million base64
+characters. No network upload or blob rewrite per keystroke. Reading costs one local transaction plus conversion
+to the current pending format on open. Count only the small saved record in the closed-tab index once committed.
+Transfer ownership when a new thread gets its id. In a transaction remove unreferenced blobs on detach, explicit
+discard, confirmed send or permanent thread deletion. Keep them through tab close, offline edits and failed sends.
+An empty text edit from another device alone does not establish a successful send. Reject stale writes from other tabs.
+
+**Refusal.** On quota or blocked storage, retain the previous committed files and current in-memory selection.
+Try the existing inline save for small drafts. If both stores refuse, retry on the next change, expose the existing
+volatile state to closed tabs and keep the text recoverable where possible. No local guarantee survives total
+storage refusal or eviction. A missing referenced file must require reattachment or explicit removal before send.
+No warning row. Test reload over quota, mixed files, concurrent edits, interrupted writes, refused storage, stale
+restores, send failure and cleanup before changing the store.
