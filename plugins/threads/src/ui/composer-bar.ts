@@ -84,11 +84,15 @@ const styles = {
     paddingInline: 1.5,
     fontSize: 'sm',
     fontWeight: 'medium',
-    // A phone or a touch screen keeps the round 44 px arrow (the composer row has no room for the word); the label stays for screen readers.
     phone: { width: '44px', paddingInline: 0 },
-    touch: { width: '44px', paddingInline: 0 },
+    touch: { width: '44px', paddingInline: 0, composerCramped: { width: '44px' } },
+    composerCramped: { width: '32px', paddingInline: 0 },
   }),
-  sendWord: css.class({ phone: { display: 'none' }, touch: { display: 'none' } }),
+  sendWord: css.class({
+    phone: { display: 'none' },
+    touch: { display: 'none' },
+    composerCramped: { display: 'none' },
+  }),
   note: css.class({ margin: 0, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
   // A desk reads the word on the button itself.
   notePhone: css.class({ display: 'none', phone: { display: 'block' }, touch: { display: 'block' } }),
