@@ -81,6 +81,7 @@ const box = (page: Page, selector: string) =>
       }),
   )
 const focused = (page: Page) => Effect.promise(() => page.evaluate(() => document.activeElement?.id ?? ''))
+const focusOn = (page: Page, id: string) => Effect.promise(() => page.waitForFunction(target => document.activeElement?.id === target, id, { timeout: 10_000 }))
 
 const longRead = '[data-version="v11"] [data-change="added"]'
 
@@ -185,6 +186,7 @@ describe('an item page shows its history, and puts a version back', () => {
           assert.isTrue(yield* fits(phone))
           yield* press(phone, 'backlog-history-back')
           yield* shows(phone, '#backlog-version-v11')
+          yield* focusOn(phone, 'backlog-version-v11')
           assert.strictEqual(yield* focused(phone), 'backlog-version-v11')
 
           // Inline, by the setting: the version is under its own row, on both sizes.
