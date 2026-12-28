@@ -1136,10 +1136,17 @@ hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600 
 idle; id=$(NOTRECODE_TEST_DETACHED_HEAVY_MB=99999999 remote submit typecheck); other=$(remote submit unit t/one.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "a typecheck waits until the memory it needs is free, and a small run does not wait for it" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
 remote stop "$id" >/dev/null; drained a
-idle; export NOTRECODE_TEST_DETACHED_WORKER_MB=60000; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
+idle; export NOTRECODE_TEST_DETACHED_WORKER_MB=60000; id=$(NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0 remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 echo $(( $(date +%s) - 20 )) >"$T/a/d/runs/$id/start"; other=$(remote submit unit t/two.test.ts)
-now=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" started "$other" 3); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
-check "the memory a run has not taken yet is not given to the next one" '[ "$now" = waiting ] && [ $rc = 0 ]'
+# Wait for the queue to consider this run. A newly submitted run is waiting even if the queue would start it.
+reserved=
+for _ in $(seq 1 200); do
+  if grep -Fq $'\tmemory\t'"$other"$'\t' "$T/a/d/waits.tsv" 2>/dev/null; then reserved=yes; break; fi
+  [ "$(state "$other")" = waiting ] || break
+  sleep 0.05
+done
+now=$(on_a started "$other" 0); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
+check "the memory a run has not taken yet is not given to the next one" '[ "$reserved" = yes ] && [ "$now" = waiting ] && [ $rc = 0 ]'
 rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; echo 1 >"$T/a/d/heavy-limit"; echo '// HOLD' >t/page.system.test.ts; echo '// other' >t/other.system.test.ts
 idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; heavy=$(remote submit system --keep-older t/other.system.test.ts); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "a host with a heavy-limit of 1 starts no second browser test beside the first, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
@@ -1192,12 +1199,12 @@ awk '/^verb=/{print "eval \"real_$(declare -f walk)\"; walk() { echo walk >>\"$W
 WALKED=$T/walked HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-walks.sh" ls >"$T/listed"; named=$(awk '/^ended-/{printf "%s ", $1}' "$T/listed"); walked=$(wc -l <"$T/walked" | tr -d ' ')
 echo "ls went through the kept runs $walked times and named $named"
 check "ls goes through the kept runs once, and names those that wait and the ten that ended last" '[ "$walked" = 1 ] && [ "$named" = "ended-03 ended-04 ended-05 ended-06 ended-07 ended-08 ended-09 ended-10 ended-11 ended-12 " ] && grep -q "^$id waiting " "$T/listed"'
-# The process that serves a queue looks once a second for as long as anything waits. Three looks at a line it cannot serve, for want of a lane.
+# Three looks at a line with no free lane. Wake the next look through the queue's pipe, as in worker-limit.
 walks() {
   { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; : >"$T/walked"
   HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d NOTRECODE_TEST_DETACHED_LANES=0 WALKED=$T/walked bash -c '. "$1"
     eval "real_$(declare -f walk)"; walk() { echo walk >>"$WALKED"; real_walk "$@"; }
-    eval "real_$(declare -f next_run)"; next_run() { echo look >>"$WALKED"; [ "$(grep -c look "$WALKED")" -lt 3 ] || kill -TERM $$; real_next_run; }
+    eval "real_$(declare -f next_run)"; next_run() { echo look >>"$WALKED"; [ "$(grep -c look "$WALKED")" -lt 3 ] || kill -TERM $$; echo >&8; real_next_run; }
     drain' _ "$T/functions.sh"
   walked=$(awk '/look/{looks++; next} looks==1 || looks==2{n++} END{print n+0}' "$T/walked")
 }
