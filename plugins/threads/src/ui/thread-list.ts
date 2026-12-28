@@ -5991,6 +5991,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         waitingOf: waitingCount,
         resumeByThemselves,
         onlyFinished,
+        drawnByItem,
       } = childRows(model)
 
       /** The opened rows that read a subagent page (`openedParents`): until it answers, a count past the loaded rows is a guess. */
@@ -7991,23 +7992,40 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         isExpanded(thread.id) &&
         (visibleOf(thread.id).length > shownOf(thread.id).length ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
+      /** Whether an opened row's count is a guess: its first subagent page is still read, and the count names more than is loaded. */
+      const countUnsure = (threadId: string) =>
+        readsChildren.has(threadId) && model.childPages[threadId] === undefined && childCount(threadId) > childrenOf(threadId).length
       /**
-       * Whether an opened row draws its "N finished" line: not while its first subagent page is still read, when N
-       * is the whole count and drops as the page lands (owner 2026-12-20: "Show 51 finished", then 49 a second later).
+       * Whether an opened row draws its "N finished" line. The line is there from the start, in the same place: while the
+       * count is unsure (`countUnsure`) it reads "Finished" with no number, and the number comes when the page lands (owner
+       * 2026-12-20: "Show 51 finished", then 49 a second later). The loading placeholder keeps it away (`openedTree`).
        */
-      const holdsFinished = (thread: Thread) =>
+      const holdsFinished = (thread: Thread) => isExpanded(thread.id) && narrows(thread.id) && finishedCount(thread.id) > 0 && !onlyFinished(thread.id)
+      /**
+       * Whether an opened row draws the placeholder lines of its first subagent page: only when the person opened it and
+       * nothing is known yet (no subagent loaded, none drawn under it). A row that opened by itself because it runs keeps its
+       * drawn subagents still while its page is read (owner 2026-12-28: the placeholder kept appearing in different places).
+       */
+      const loadsFirstPage = (thread: Thread) =>
+        model.expandedParents.includes(thread.id) &&
+        childrenOf(thread.id).length === 0 &&
+        drawnByItem(thread.id).size === 0 &&
         isExpanded(thread.id) &&
-        narrows(thread.id) &&
-        finishedCount(thread.id) > 0 &&
-        !onlyFinished(thread.id) &&
-        !(readsChildren.has(thread.id) && model.childPages[thread.id] === undefined && childCount(thread.id) > childrenOf(thread.id).length)
+        model.childPages[thread.id] === undefined &&
+        childCount(thread.id) > 0 &&
+        (model.childReads[thread.id] === undefined || model.childReads[thread.id]?.loading === true)
 
       /** Opens or folds the subagents an opened row holds back: the ones waiting on their own, or its finished ones. */
       const heldChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>, held: 'waiting' | 'finished') => {
         const open = (held === 'waiting' ? model.waitingShown : model.finishedShown).includes(thread.id)
         const { inLine, waiting } = waitingCount(thread.id)
         const alone = resumeByThemselves(thread.id) ? [inLine + waiting === 1 ? 'resumes by itself' : 'resume by themselves'] : []
-        const words = held === 'waiting' ? [workWords({ working: 0, inLine, waiting }), ...alone].join(' · ') : `${finishedCount(thread.id)} finished`
+        const words =
+          held === 'waiting'
+            ? [workWords({ working: 0, inLine, waiting }), ...alone].join(' · ')
+            : countUnsure(thread.id)
+              ? 'Finished'
+              : `${finishedCount(thread.id)} finished`
         const toggled = held === 'waiting' ? ThreadListMessage.ToggledWaitingChildren : ThreadListMessage.ToggledFinishedChildren
         return h.li
           .key(`${held}-${rowKey}`)
@@ -8042,7 +8060,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ...treeLines(through),
           )
 
-      /** Placeholder lines under an opened row whose first subagent page is still read: the height of its child rows. */
+      /**
+       * Placeholder lines under an opened row whose first subagent page is still read and that holds nothing yet (`loadsFirstPage`):
+       * the height of its child rows. Only for a row the person opened, since a row that opened by itself keeps what it draws.
+       */
       const loadingChildren = (thread: Thread, depth: number, rowKey: string, through: ReadonlyArray<number>) =>
         [0, 1, 2].slice(0, Math.min(3, Math.max(1, childCount(thread.id)))).map(index =>
           h.li
@@ -8110,12 +8131,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const waiting = children.filter(child => rests(child.id))
         const waits = isExpanded(thread.id) && workWords({ working: 0, ...waitingCount(thread.id) }) !== ''
         const finished = children.filter(child => !stillDrawn(child.id))
-        const holds = holdsFinished(thread)
         const more = hidesChildren(thread)
         const read = model.childReads[thread.id]
         const failed = isExpanded(thread.id) && read !== undefined && read.error !== ''
-        const loading =
-          isExpanded(thread.id) && model.childPages[thread.id] === undefined && !failed && childCount(thread.id) > 0 && (read === undefined || read.loading)
+        const loading = !failed && loadsFirstPage(thread)
+        const holds = holdsFinished(thread) && !loading
         const held = (line: 'waiting' | 'finished' | 'more' | 'loading' | 'failed'): ReadonlyArray<TreeEntry> => [
           { thread, parent, rowKey, depth, through: [], line },
         ]

@@ -5422,8 +5422,8 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'run')).toExist()
       s.expect(Locator.attr('data-thread', 'ask')).toExist()
       s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
-      // Until its subagent page answers, the count would be a guess (owner 2026-12-20: "Show 51 finished", then 49).
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      // Until its subagent page answers, the count would be a guess (owner 2026-12-20: "Show 51 finished", then 49): the line keeps its place and names no number.
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText(/^Finished$/u)
       s.subscription(
         Subscription.keyOf('children:lead', ['lead', 8]),
         ThreadListMessage.ReceivedChildren({
@@ -6069,6 +6069,94 @@ describe('the thread list first paint and subagent toggles', () => {
       s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
       s.expect(Locator.attr('data-thread', 'broke')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('599 finished')
+    }),
+  )
+
+  // Owner 2026-12-28: a lead that opened by itself, because its subagent runs, drew "Loading subagents…" and grey bars under it while
+  // the subagent it already drew stayed. Nothing is loading for a row the person did not open: its finished line reads "Finished"
+  // until the page says how many, and the subagent drawn under it stays where it is.
+  it.effect('scene: a row that opens by itself keeps its drawn subagent still while its first page is read', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+      )
+      s.subscription(Subscription.keyOf('counts', ['', '', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 1 } }) }))
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'lead', state: 'running' } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'sub', state: 'running' } }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 2, working: 2, sections: { active: 1 }, activeSubagents: [{ thread: 'sub', ancestors: ['lead'] }] }),
+        }),
+      )
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Finished')
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 8]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('sub', 2), thread('done-1', 1), thread('done-2', 1), thread('done-3', 1), thread('done-4', 1)],
+          next: null,
+        }),
+      )
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveCount(1)
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('4 finished')
+    }),
+  )
+
+  // A row the person opens, with one subagent already known and its page unread: the placeholder never draws, not even while it reads.
+  it.effect('scene: a row the person opens with a subagent already known draws no placeholder while its page is read', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      s.expect(Locator.text('Loading subagents…')).toBeAbsent()
+    }),
+  )
+
+  // The same row as above stops running and runs again before its page came: still no placeholder under it.
+  it.effect('scene: a row that opens by itself and runs again before its page came draws no placeholder', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5 }, { ...fact('sub', false), parent: 'lead' }] }),
+      )
+      s.subscription(Subscription.keyOf('counts', ['', '', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 1 } }) }))
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'lead', state: 'running' } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'sub', state: 'running' } }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 2, working: 2, sections: { active: 1 }, activeSubagents: [{ thread: 'sub', ancestors: ['lead'] }] }),
+        }),
+      )
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      // The subagent stops before its page came: a stop marks its facts outdated, so the open facts read answers it idle.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'sub', state: null } }))
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 5, state: 'working' }, { ...fact('sub', false), parent: 'lead' }] }),
+      )
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
+      // It runs again, the lead still runs, and its page is still unread: still no placeholder.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'sub', state: 'running' } }))
+      s.expect(Locator.attr('data-thread', 'sub')).toHaveCount(1)
+      s.expect(Locator.attr('data-row-children-loading', 'lead')).toHaveCount(0)
     }),
   )
 
