@@ -2422,7 +2422,7 @@
     "questions.reviewed": ["policies","tracing"],
     "questions.sendReview": ["mcp","policies","relay","self-improve","tracing"],
     "questions.unlink": ["mcp","members","policies","self-improve","tracing"],
-    "questions.watch": ["policies","relay","tracing"],
+    "questions.watch": ["policies","relay","tracing","workstream"],
     "questions.withdraw": ["mcp","policies","self-improve","tracing"],
     "redaction.preview": ["policies","tracing"],
     "references.attach": ["mcp","members","policies","self-improve","tracing"],

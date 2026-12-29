@@ -585,6 +585,7 @@ export const builtinContributors: Contributors = {
   "questions.replacePicture": ["mcp","self-improve"],
   "questions.sendReview": ["mcp","self-improve"],
   "questions.unlink": ["mcp","members","self-improve"],
+  "questions.watch": ["workstream"],
   "questions.withdraw": ["mcp","self-improve"],
   "reviews.accept": ["mcp","members","self-improve"],
   "reviews.changes": ["members"],

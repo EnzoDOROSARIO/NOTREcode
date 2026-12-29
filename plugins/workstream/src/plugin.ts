@@ -69,7 +69,7 @@ import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
 import { workstreamInstructions } from './instructions.ts'
 import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
-import { Question, questionsBoard, WorkLink } from '@notrecode/agent-loop/questions'
+import { Question, questionsBoard, questionsWatch, WorkLink } from '@notrecode/agent-loop/questions'
 import { makeBoardSource, type BoardSourceInput } from './board-source.ts'
 import { type BoardRevision, WorkstreamBoard } from './board.ts'
 import { type HistoryAnswer, firstReadWaitMs, makeBoardHistory, shortProcessWaitMs, worstCommitsState } from './board-history.ts'
@@ -1310,7 +1310,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }).pipe(Effect.provideContext(services))
 
       /**
-       * Every ask's id under `root`, then again when the set changed. It follows the files rather than our own writes: an
+       * Every ask's id under `root`, then again when membership or answer state changes. It follows the files rather than our own writes: an
        * ask is also saved by another process, by a hand edit of a plan and by a landing. Nothing is read between changes.
        */
       const askIds = (root: string) =>
@@ -1337,17 +1337,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             )
             // The first read waits for the watchers, so no ask is saved between the two unseen.
             const watching = Stream.fromEffect(Effect.forEach(folders, ({ ready }) => Deferred.await(ready), { discard: true }))
-            const ids = askFiles
-              .same(root, Effect.map(askSources(root), workFiles))
-              .pipe(Effect.map(files => files.flatMap(file => file.asks.map(ask => ask.id)).toSorted()))
+            const asks = askFiles.same(root, Effect.map(askSources(root), workFiles)).pipe(
+              Effect.map(files => files.flatMap(file => file.asks).toSorted((a, b) => a.id.localeCompare(b.id))),
+              Effect.map(rows => ({ ids: rows.map(row => row.id), states: rows.map(row => row.state + String(row.answer !== null)) })),
+            )
 
             return Stream.merge(edits, watching).pipe(
               settled({ quiet: '100 millis', atMost: '1 second' }),
               // A read that failed says nothing about the ids; the next edit reads again.
-              Stream.mapEffect(() => Effect.option(ids)),
+              Stream.mapEffect(() => Effect.option(asks)),
               Stream.filter(Option.isSome),
-              Stream.map(found => ({ ids: found.value })),
-              Stream.changesWith((a, b) => a.ids.join() === b.ids.join()),
+              Stream.map(found => found.value),
+              Stream.changesWith((a, b) => a.ids.join() === b.ids.join() && a.states.join() === b.states.join()),
+              Stream.map(({ ids }) => ({ ids })),
             )
           }),
         ).pipe(Stream.provideContext(services))
@@ -1806,7 +1808,28 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return WorkSources.joinWork(answers)
         }).pipe(Effect.withSpan('workstream rows'))
 
+      // Follow the same guarded board read as the panel. File events and ask ids stay on the server.
+      const askChanges = (threadId: string | undefined) =>
+        Stream.unwrap(Effect.flatMap(rootOf(undefined), sharedAskIds)).pipe(
+          Stream.mapEffect(() => Kernel.use(kernel => kernel.invoke(questionsBoard, threadId === undefined ? {} : { threadId }))),
+          Stream.map(board =>
+            board.rows
+              .filter(row => row.source === 'ask')
+              .map(row => row.id + '=' + row.status)
+              .join(','),
+          ),
+          Stream.changes,
+          Stream.map(() => ({ questionId: '', threads: [], recipient: '' })),
+          Stream.catch(() => Stream.empty),
+        )
+
       return [
+        whenLoaded(
+          contribute(questionsWatch).around({
+            name: 'asks',
+            wrap: next => input => (input.asks === true ? Stream.merge(next(input), askChanges(input.threadId)) : next(input)),
+          }),
+        ),
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
         contribute(workstreamSources).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(workstreamRows).impl({ name: 'every', strength: 'default', run: everySource }),
@@ -1851,7 +1874,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const status = input.status ?? 'all'
                 const asks = askRowsOf(
                   read.rows.filter(
-                    row => row.state === 'open' && (row.stage === 'queued' || row.stage === 'in-progress') && AskLanguage.asksForAnswer(row.text),
+                    row =>
+                      (row.state === 'open' || (row.state === 'answered' && row.hasAnswer === true)) &&
+                      (row.stage === 'queued' || row.stage === 'in-progress') &&
+                      AskLanguage.asksForAnswer(row.text),
                   ),
                 ).filter(row => status === 'all' || row.status === status)
                 const rows = input.direction === 'me-asked' ? asks : asks.length === 0 ? output.rows : [...output.rows, ...asks]

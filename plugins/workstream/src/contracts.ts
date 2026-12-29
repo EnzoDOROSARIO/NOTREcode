@@ -718,6 +718,8 @@ export const BoardRow = Schema.Struct({
   mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
   /** The line's own state: an ask's `state:`, or an item's `open`, `partial`, `claimed` (ticked, no trailer) or `done`. */
   state: Schema.Literals([...AskState.literals, 'partial', 'claimed', 'done']),
+  /** An answered ask has a recorded reply. The message reference stays in the ledger. */
+  hasAnswer: Schema.optionalKey(Schema.Boolean),
   workstream: Schema.NullOr(NodeRef),
   plan: Schema.NullOr(NodeRef),
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),

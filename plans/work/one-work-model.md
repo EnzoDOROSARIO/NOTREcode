@@ -222,6 +222,9 @@ Decisions: WH43 to WH45 in [work-hierarchy.md](work-hierarchy.md). Seat answers 
 - [x] The design is reconsidered with Opus 5.6 seats and the owner's words of 2026-12-27. ^pr7f6x3k
 - [ ] Bring the request-list counting rule onto main as a new branch from `fix/request-stages-2-c298` (three revisions, head 8b87ba2c87e3; the old branch stays). "It lands on its own" (orchestrator, mail 8840ab0d, which holds the rules to check; owner ask `^djc8xmrp`). It waits because it conflicts with main in nine files; it starts again when f952511a6b04, b156d638bbe2 and 99409a1312f7 are on main. Once it is live: the totals before and after ^rqcntw8k
 
+- [x] Repair the stale Questions page for 8f99xdm8. On main the fleet test answered-asks.system.test.ts failed in bd1b5c97aa06e375 and passed in 2fe4970c48ac91ee at desktop and phone widths. ^qst4rfsh
+- [ ] Show “No date” instead of January 1, 1970 for undated questions in 8f99xdm8. Keep this separate from the refresh repair and resume after its handover when cleared. ^qst4date
+
 ## Every overlap
 
 WS is `plugins/workstream/src`, BL is `plugins/backlog/src`.
