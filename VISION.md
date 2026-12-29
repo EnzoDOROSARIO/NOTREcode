@@ -656,6 +656,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 211. ◐ The pr-cockpit plugin adds a pull request cockpit beside the built-in Pull requests page: every pull request in the repositories of the NOTREcode projects in one list grouped by involvement, with filters, saved views and merge-readiness sorting, one pull request in full with its discussion, changed files, checks, reviewers and next action, each thread's linked pull requests with a row badge, and starting a thread on a pull request's branch. It is off by default, reads GitHub through the person's `gh` login with its own reader, and sends only what a person presses. missing: only GitHub on github.com through `gh` is served; unsubmitted review comments, saved views and the last filters live in one browser.
 
+211. ◐ An iOS Simulator, Android emulator or connected Android phone stands beside a thread: I see and touch its live screen, change appearance and text size, open apps and URLs, set its location and permissions, save a screenshot, flip between flat and 3D views, or float it over the conversation, and an agent I allow can list, open, screenshot, tap and type on it through a bound command. A three-step setup asks before each outside tool downloads, shows its source and size, and keeps agent access off until I switch it on globally or per project. missing: the device hub runs on this computer only (no remote device host), typing covers French and US layouts, the event log is iOS only, and Android live video needs a secure context.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

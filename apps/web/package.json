@@ -47,6 +47,7 @@
     "@notrecode/decide": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/device-cockpit": "workspace:*",
     "@notrecode/diagrams": "workspace:*",
     "@notrecode/disk": "workspace:*",
     "@notrecode/docklayout": "workspace:*",

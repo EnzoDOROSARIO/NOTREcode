@@ -111,6 +111,9 @@
         "agent-browser": {
           "source": "notrecode:standard"
         },
+        "device-cockpit": {
+          "source": "notrecode:standard"
+        },
         "browser-use": {
           "source": "notrecode:standard"
         },

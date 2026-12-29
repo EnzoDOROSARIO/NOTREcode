@@ -53,6 +53,7 @@
     "@notrecode/decide",
     "@notrecode/decisions",
     "@notrecode/delegation",
+    "@notrecode/device-cockpit",
     "@notrecode/diagrams",
     "@notrecode/disk",
     "@notrecode/docklayout",

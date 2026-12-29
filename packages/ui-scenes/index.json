@@ -11883,6 +11883,1123 @@
     ]
   },
   {
+    "plugin": "device-cockpit",
+    "file": "plugins/device-cockpit/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "device-cockpit-empty",
+        "label": "No simulator or emulator was found",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-loading",
+        "label": "Setting up the device hub while its packages install",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "disabled",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installing",
+                    "step": "Downloading packages",
+                    "percent": 65
+                  },
+                  "agent": {
+                    "_tag": "missing"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "missing"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": false
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": false
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": false
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-error",
+        "label": "The device hub did not start",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "failed",
+                  "detail": "The device hub did not start."
+                },
+                "platforms": {
+                  "ios": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-populated",
+        "label": "Running and stopped simulators and Android devices",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "name": "iPhone 17",
+                    "version": "iOS 26.0",
+                    "booted": true,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "platform": "ios",
+                    "name": "iPad Air",
+                    "version": "iOS 26.0",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "platform": "android",
+                    "name": "Pixel 9",
+                    "version": "Android 16",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "platform": "android",
+                    "name": "Pixel 9 Phone",
+                    "version": "Android 16",
+                    "booted": true,
+                    "physical": true
+                  }
+                ],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-setup",
+        "label": "First-use setup before agreeing to download the device hub",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "disabled",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": false,
+                    "reason": "Devices are off.",
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "missing"
+                  },
+                  "agent": {
+                    "_tag": "missing"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "missing"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": false
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": false
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": false
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-live",
+        "label": "An open iPhone 17 with its live test picture",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 5,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "name": "iPhone 17",
+                    "version": "iOS 26.0",
+                    "booted": true,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "platform": "ios",
+                    "name": "iPad Air",
+                    "version": "iOS 26.0",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "platform": "android",
+                    "name": "Pixel 9",
+                    "version": "Android 16",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "platform": "android",
+                    "name": "Pixel 9 Phone",
+                    "version": "Android 16",
+                    "booted": true,
+                    "physical": true
+                  }
+                ],
+                "starting": [],
+                "sessions": [
+                  {
+                    "threadId": "t1",
+                    "deviceId": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "openedAt": 1796490000000,
+                    "openedBy": "person"
+                  }
+                ],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.detail.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "deviceId": "00000000-0000-4000-8000-000000000001",
+                "platform": "ios",
+                "foregroundApp": "com.example.app",
+                "appearance": "dark",
+                "textSize": "default",
+                "reduceMotion": false,
+                "increaseContrast": false,
+                "reduceTransparency": false,
+                "showBorders": false,
+                "voiceOver": false,
+                "networkEnabled": null,
+                "liquidGlass": "clear",
+                "colorFilter": "none",
+                "orientation": "portrait",
+                "location": null,
+                "fold": {
+                  "shape": null,
+                  "stance": null,
+                  "posture": null
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.foreground.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "appId": "com.example.app"
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.live.ticket",
+            "reply": {
+              "ok": true,
+              "output": {
+                "ticket": "live_example",
+                "viewerId": "viewer_example",
+                "expiresAt": 1796490010000,
+                "maxStreamMs": 60000,
+                "media": "jpeg"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-settings",
+        "label": "Settings › Devices with agent access on",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": true,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "name": "iPhone 17",
+                    "version": "iOS 26.0",
+                    "booted": true,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "platform": "ios",
+                    "name": "iPad Air",
+                    "version": "iOS 26.0",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "platform": "android",
+                    "name": "Pixel 9",
+                    "version": "Android 16",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "platform": "android",
+                    "name": "Pixel 9 Phone",
+                    "version": "Android 16",
+                    "booted": true,
+                    "physical": true
+                  }
+                ],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/example",
+                    "name": "example",
+                    "addedAt": 1796403600000,
+                    "lastUsedAt": 1796490000000,
+                    "threads": 1,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-phone",
+        "label": "Running and stopped devices on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "name": "iPhone 17",
+                    "version": "iOS 26.0",
+                    "booted": true,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "platform": "ios",
+                    "name": "iPad Air",
+                    "version": "iOS 26.0",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "platform": "android",
+                    "name": "Pixel 9",
+                    "version": "Android 16",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "platform": "android",
+                    "name": "Pixel 9 Phone",
+                    "version": "Android 16",
+                    "booted": true,
+                    "physical": true
+                  }
+                ],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": false,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "device-cockpit-settings-phone",
+        "label": "Settings › Devices with agent access on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "deviceCockpit.settings.read",
+            "reply": {
+              "ok": true,
+              "output": {
+                "useDevices": true,
+                "agentAccess": true,
+                "projectAgentAccess": {},
+                "autoShowFloating": true,
+                "onboardingCompleted": true
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.tools.plan",
+            "reply": {
+              "ok": true,
+              "output": {
+                "tools": [
+                  {
+                    "name": "hub",
+                    "version": "0.26.1",
+                    "source": "https://registry.npmjs.org/expo-device-hub/-/expo-device-hub-0.26.1.tgz",
+                    "sizeBytes": 39185346,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1",
+                    "installed": true
+                  },
+                  {
+                    "name": "agent",
+                    "version": "0.22.0",
+                    "source": "https://registry.npmjs.org/agent-device/-/agent-device-0.22.0.tgz",
+                    "sizeBytes": 5428822,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/agent-device-0.22.0",
+                    "installed": true
+                  },
+                  {
+                    "name": "androidPhoneHelper",
+                    "version": "4.0",
+                    "source": "https://github.com/Genymobile/scrcpy/releases/download/v4.0/scrcpy-server-v4.0",
+                    "sizeBytes": 732226,
+                    "destination": "/example/notrecode/plugins/device-cockpit/data/tools/expo-device-hub-0.26.1/node_modules/expo-device-hub/vendor/serve-emu/vendor",
+                    "installed": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "deviceCockpit.state.watch",
+            "reply": {
+              "ok": true,
+              "output": {
+                "revision": 4,
+                "service": {
+                  "state": "ready",
+                  "detail": null
+                },
+                "platforms": {
+                  "ios": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  },
+                  "android": {
+                    "available": true,
+                    "reason": null,
+                    "listIncomplete": false
+                  }
+                },
+                "devices": [
+                  {
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "platform": "ios",
+                    "name": "iPhone 17",
+                    "version": "iOS 26.0",
+                    "booted": true,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000002",
+                    "platform": "ios",
+                    "name": "iPad Air",
+                    "version": "iOS 26.0",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "platform": "android",
+                    "name": "Pixel 9",
+                    "version": "Android 16",
+                    "booted": false,
+                    "physical": false
+                  },
+                  {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "platform": "android",
+                    "name": "Pixel 9 Phone",
+                    "version": "Android 16",
+                    "booted": true,
+                    "physical": true
+                  }
+                ],
+                "starting": [],
+                "sessions": [],
+                "tools": {
+                  "hub": {
+                    "_tag": "installed"
+                  },
+                  "agent": {
+                    "_tag": "installed"
+                  },
+                  "androidPhoneHelper": {
+                    "_tag": "installed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "operation": "projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/example",
+                    "name": "example",
+                    "addedAt": 1796403600000,
+                    "lastUsedAt": 1796490000000,
+                    "threads": 1,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "compositions",
     "file": "plugins/compositions/ui/scenes.ts",
     "scenes": [

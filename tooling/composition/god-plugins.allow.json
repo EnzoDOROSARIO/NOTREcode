@@ -617,6 +617,12 @@
       "verdict": "keep",
       "concerns": ["pull request forge reads and writes", "thread pull-request links and badges", "pull request panels"],
       "reason": "One pull-request cockpit over one forge registry and one thread-link store: the operations are the panel contracts for that same model, and most of the source is the Effect UI views and their scene tests. Splitting the list, detail and thread panels out would copy the pull-request model and the forge reads each one draws."
+    },
+    {
+      "plugin": "plugins/device-cockpit",
+      "verdict": "keep",
+      "concerns": ["simulator and emulator control", "device panel, setup and agent access"],
+      "reason": "The iOS and Android platforms, the device hub and tool setup all serve one device service and one live-session lifecycle; the panel, setup, settings and agent tools are views and exposures over that same service, so none of them has a separate lifecycle to cut."
     }
   ]
 }
