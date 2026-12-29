@@ -136,8 +136,8 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
     Effect.gen(function* () {
       const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
       const host = url.hostname.toLowerCase().replace(/\.$/u, '')
-      if (Option.isSome(listener) && port === listener.value.port &&
-        (host === listener.value.host.toLowerCase() || (yield* placeOf(url.href)) === 'local')) return true
+      if (Option.isSome(listener) && port === listener.value.port && (host === listener.value.host.toLowerCase() || (yield* placeOf(url.href)) === 'local'))
+        return true
       const kernel = yield* Kernel
       if (Option.isNone(yield* Effect.option(kernel.operation('web.servers')))) return false
       const list = yield* kernel.invokeEncoded('web.servers', {}).pipe(
@@ -399,7 +399,11 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       if (dispatch) {
         const { participant } = yield* CurrentInvocation
         yield* Effect.logInfo('Browser use on a NOTREcode page', {
-          threadId, action, caller: participant.kind, site: siteOf(before.url), at: yield* Clock.currentTimeMillis,
+          threadId,
+          action,
+          caller: participant.kind,
+          site: siteOf(before.url),
+          at: yield* Clock.currentTimeMillis,
         })
       }
 
@@ -561,7 +565,11 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       if (!isWeb(url)) yield* reachable(threadId, 'closed:', '')
       const target = new URL(url)
       if (options.ownPage !== 'everything' && (target.hash.startsWith('#login=') || target.pathname.endsWith('/oauth/callback')))
-        return yield* refused('closed-address', 'This sign-in link can change a session on load (browser-use.ownPage).', 'Ask the person to open it themselves.')
+        return yield* refused(
+          'closed-address',
+          'This sign-in link can change a session on load (browser-use.ownPage).',
+          'Ask the person to open it themselves.',
+        )
       if (options.ownPage === 'closed' && (yield* knownServer(target)))
         return yield* refused('closed-address', 'NOTREcode pages are closed in browser-use.ownPage.', 'Ask the person to open the page themselves.')
       if (held === undefined) return yield* start(threadId, url, yield* title)

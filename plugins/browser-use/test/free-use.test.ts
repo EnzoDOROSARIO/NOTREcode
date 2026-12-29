@@ -143,7 +143,8 @@ describe('what an agent never reaches in the owner’s Chrome', () => {
         kernel.invoke(BrowserUse.press, { ...t1, key: 'Enter' }),
         kernel.invoke(BrowserUse.fill, { ...t1, ref: 'e3', value: 'yes' }),
         kernel.invoke(BrowserUse.choose, { ...t1, ref: 'e5', value: 'M' }),
-      ]) assert.strictEqual(yield* refusal(act.pipe(byAgent)), 'closed-address')
+      ])
+        assert.strictEqual(yield* refusal(act.pipe(byAgent)), 'closed-address')
       yield* kernel.invoke(BrowserUse.stop, t1).pipe(byAgent)
       for (const tool of ['click', 'press', 'fill', 'select']) assert.notInclude(yield* did, tool)
     }))

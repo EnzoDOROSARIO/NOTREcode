@@ -162,7 +162,10 @@ export const chrome = Effect.fn('test chrome')(function* (
 ) {
   const { command, now, ran } = options.browse ?? (yield* standIn(options.page))
   const { sites = [], onlyListedSites = false, askFirst = false } = options
-  const kernel = yield* makeKernel([personOnlyPlugin, browserUsePlugin({ sites, onlyListedSites, askFirst, command, ...(options.ownPage ? { ownPage: options.ownPage } : {}) })])
+  const kernel = yield* makeKernel([
+    personOnlyPlugin,
+    browserUsePlugin({ sites, onlyListedSites, askFirst, command, ...(options.ownPage ? { ownPage: options.ownPage } : {}) }),
+  ])
 
   return { ...(yield* sidesOf(kernel)), now, ran }
 })

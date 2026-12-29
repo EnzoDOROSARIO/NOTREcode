@@ -130,7 +130,12 @@ const skillNamesOf = (thread: string) =>
   Effect.map(messagesOf(thread), messages =>
     partsOf(messages).flatMap(part =>
       part._tag === 'Extension' && part.kind === sessionMarkerKind
-        ? [Option.getOrElse(Option.map(Schema.decodeUnknownOption(SessionSkillMarker)(part.data), marker => marker.skillNamesOnly === true), () => false)]
+        ? [
+            Option.getOrElse(
+              Option.map(Schema.decodeUnknownOption(SessionSkillMarker)(part.data), marker => marker.skillNamesOnly === true),
+              () => false,
+            ),
+          ]
         : [],
     ),
   )

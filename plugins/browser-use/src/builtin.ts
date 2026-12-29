@@ -20,7 +20,8 @@ const BrowserUseConfig = Schema.Struct({
   ownPage: Schema.optionalKey(Schema.Literals(['closed', 'look only', 'everything'])).annotate({
     title: 'NOTREcode pages',
     default: 'look only',
-    description: 'Browser use only. WebMCP keeps its own rules. Closed blocks access. Look only (default) allows reading and scrolling. Everything lets agents approve, deny, answer and send as you when you ask.',
+    description:
+      'Browser use only. WebMCP keeps its own rules. Closed blocks access. Look only (default) allows reading and scrolling. Everything lets agents approve, deny, answer and send as you when you ask.',
   }),
   command: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The OpenCode Browse command, when it is not `browse` on the PATH.',

@@ -71,7 +71,12 @@ export const browserUsePlugin = (
       const onlyListed = options.onlyListedSites ?? false
       const askFirst = options.askFirst ?? false
       const sessions = yield* makeSessions({
-        browse, stops: yield* makeStops, sites: options.sites ?? [], onlyListed, askFirst, ownPage: options.ownPage ?? 'look only',
+        browse,
+        stops: yield* makeStops,
+        sites: options.sites ?? [],
+        onlyListed,
+        askFirst,
+        ownPage: options.ownPage ?? 'look only',
       })
       const own = { name: 'browse', strength: 'default' } as const
       const done = <E, R>(threadId: string, act: Effect.Effect<unknown, E, R>) => Effect.as(Effect.andThen(ownThread(threadId), act), { threadId })

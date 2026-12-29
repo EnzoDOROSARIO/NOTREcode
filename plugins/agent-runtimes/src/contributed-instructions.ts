@@ -80,10 +80,7 @@ const plan = (input: {
   const system = input.stored?.system ?? null
   const changed = input.documents.filter(document => before[document.path] !== document.hash)
   const withdrawn = Object.keys(before).filter(path => current[path] === undefined)
-  const message = reminderOf([
-    ...changed.map(documentText),
-    ...withdrawn.map(path => `The instructions from ${path} no longer apply. Disregard them.`),
-  ])
+  const message = reminderOf([...changed.map(documentText), ...withdrawn.map(path => `The instructions from ${path} no longer apply. Disregard them.`)])
   if (message === null) return { system, message, state: input.stored, changed: false }
   const said = [...new Set([...(input.stored?.said ?? []), ...changed.map(document => document.path), ...withdrawn])]
   return { system, message, state: { system, told: current, said }, changed: true }

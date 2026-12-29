@@ -87,8 +87,7 @@ describe('the output cap a session keeps', () => {
     sessionId: string | null
     sessionCap?: number | undefined
     opened?: number | undefined
-  }) =>
-    SessionKept.capFor({ kept: input.kept, session: input.session, sessionId: input.sessionId, sessionCap: input.sessionCap, opened: input.opened })
+  }) => SessionKept.capFor({ kept: input.kept, session: input.session, sessionId: input.sessionId, sessionCap: input.sessionCap, opened: input.opened })
 
   it('a wake keeps the cap its session was opened with, and so does a replay', () => {
     // A wake names no session: the session is the marker's, and the turn's input has no cap for it.
