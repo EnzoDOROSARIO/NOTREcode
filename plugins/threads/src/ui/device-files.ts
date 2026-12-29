@@ -35,7 +35,8 @@ const make = (rows: Rows, limit = maxBytes) => ({
     Effect.gen(function* () {
       const row = decode(yield* rows.get(key))
       if (!current()) return []
-      if (Option.isNone(row)) return yield* Effect.fail(new DraftFilesGone({ message: 'Could not restore the draft files on this device.', hint: 'Reattach them before sending.' }))
+      if (Option.isNone(row))
+        return yield* Effect.fail(new DraftFilesGone({ message: 'Could not restore the draft files on this device.', hint: 'Reattach them before sending.' }))
 
       return row.value.map(({ bytes, ...file }) => ({ ...file, dataUrl: file.dataUrl + Base64.encode(bytes) }))
     }),
@@ -43,13 +44,22 @@ const make = (rows: Rows, limit = maxBytes) => ({
 })
 
 const memory = (rows: Map<string, FileRow>, limit = maxBytes, full = false) =>
-  make({
-    get: key => Effect.sync(() => rows.get(key)),
-    put: (key, value) => full ? Effect.fail(refused) : Effect.sync(() => { rows.set(key, structuredClone(value)) }),
-    clean: keep => Effect.sync(() => {
-      for (const key of rows.keys()) if (!keep(key)) rows.delete(key)
-    }),
-  }, limit)
+  make(
+    {
+      get: key => Effect.sync(() => rows.get(key)),
+      put: (key, value) =>
+        full
+          ? Effect.fail(refused)
+          : Effect.sync(() => {
+              rows.set(key, structuredClone(value))
+            }),
+      clean: keep =>
+        Effect.sync(() => {
+          for (const key of rows.keys()) if (!keep(key)) rows.delete(key)
+        }),
+    },
+    limit,
+  )
 
 /** Open only for overflow files. A transaction owns its connection until commit, including on tab close. */
 const transaction = (mode: IDBTransactionMode, run: (store: IDBObjectStore) => void) =>
@@ -78,25 +88,29 @@ const transaction = (mode: IDBTransactionMode, run: (store: IDBObjectStore) => v
   })
 
 const browser = make({
-  get: key => Effect.gen(function* () {
-    let value: unknown
-    yield* transaction('readonly', store => {
-      const request = store.get(key)
-      request.onsuccess = () => { value = request.result }
-    })
+  get: key =>
+    Effect.gen(function* () {
+      let value: unknown
+      yield* transaction('readonly', store => {
+        const request = store.get(key)
+        request.onsuccess = () => {
+          value = request.result
+        }
+      })
 
-    return value
-  }),
+      return value
+    }),
   put: (key, row) => transaction('readwrite', store => store.put(row, key)),
-  clean: keep => transaction('readwrite', store => {
-    const request = store.openKeyCursor()
-    request.onsuccess = () => {
-      const cursor = request.result
-      if (!cursor) return
-      if (typeof cursor.key === 'string' && !keep(cursor.key)) store.delete(cursor.key)
-      cursor.continue()
-    }
-  }),
+  clean: keep =>
+    transaction('readwrite', store => {
+      const request = store.openKeyCursor()
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        if (typeof cursor.key === 'string' && !keep(cursor.key)) store.delete(cursor.key)
+        cursor.continue()
+      }
+    }),
 })
 
 export const DeviceFiles = { browser, memory }

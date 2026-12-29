@@ -6281,11 +6281,13 @@ const subscriptions = <M>(
           ),
         ]
       : []),
-    ...(model.replay ? [] : [
-      Subscription.make(`${prefix}deviceDraft`, [model.threadId || (model.draftKey ?? ''), model.opened], ([key]) =>
-        Drafts.follow(key).pipe(Stream.map(result => wrap(ThreadViewMessage.DeviceDraft({ key, ...result })))),
-      ),
-    ]),
+    ...(model.replay
+      ? []
+      : [
+          Subscription.make(`${prefix}deviceDraft`, [model.threadId || (model.draftKey ?? ''), model.opened], ([key]) =>
+            Drafts.follow(key).pipe(Stream.map(result => wrap(ThreadViewMessage.DeviceDraft({ key, ...result })))),
+          ),
+        ]),
     ...(first?.state === 'sending' && uploadOf(model, first) === null
       ? [
           Subscription.make(`${prefix}late`, first.id, key =>

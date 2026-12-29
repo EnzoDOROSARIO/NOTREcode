@@ -72,12 +72,16 @@ class DeviceStorageClosed extends Schema.TaggedError<DeviceStorageClosed>()('Dev
 }) {}
 const device = Effect.tryPromise({
   try: () => import('./device-files.ts'),
-  catch: cause => new DeviceStorageClosed({
-    message: 'Device storage could not open.',
-    hint: 'You can still send now or reload and reattach the files.',
-    cause: String(cause),
-  }),
-}).pipe(Effect.mapError(error => `${error.message} ${error.hint}`), Effect.map(module => module.DeviceFiles.browser))
+  catch: cause =>
+    new DeviceStorageClosed({
+      message: 'Device storage could not open.',
+      hint: 'You can still send now or reload and reattach the files.',
+      cause: String(cause),
+    }),
+}).pipe(
+  Effect.mapError(error => `${error.message} ${error.hint}`),
+  Effect.map(module => module.DeviceFiles.browser),
+)
 const owner = () => Option.getOrElse(viewer.participant, () => '')
 const restoring = new Map<string, string>()
 const generations = new Map<string, { id: string; pending: Saved['pending'] }>()
@@ -107,7 +111,13 @@ const current = (id: string) => {
     return true
   }
 }
-const clean = () => Effect.runFork(device.pipe(Effect.flatMap(store => store.clean(current)), Effect.ignore))
+const clean = () =>
+  Effect.runFork(
+    device.pipe(
+      Effect.flatMap(store => store.clean(current)),
+      Effect.ignore,
+    ),
+  )
 
 /** Drops the entry's reference to the device record `id`, keeping its words; an entry with no words goes. */
 const forget = (key: string, id: string) => {
@@ -133,10 +143,12 @@ const follow = (threadId: string) =>
       const group = listeners.get(threadId) ?? new Set()
       listeners.set(threadId, group)
       group.add(notify)
-      yield* Effect.addFinalizer(() => Effect.sync(() => {
-        group.delete(notify)
-        if (!group.size) listeners.delete(threadId)
-      }))
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          group.delete(notify)
+          if (!group.size) listeners.delete(threadId)
+        }),
+      )
       const warning = notices.get(threadId)
       if (warning) notify(warning)
       const key = keyOf(threadId)
@@ -144,20 +156,33 @@ const follow = (threadId: string) =>
       if (id && !volatile.has(threadId) && id.startsWith(`${key}#${encodeURIComponent(owner())}:`)) {
         restoring.set(threadId, id)
         const valid = () => reference(key) === id
-        yield* device.pipe(Effect.flatMap(store => store.read(id, valid)), Effect.catchTag('DraftFilesGone', gone => Effect.sync(() => {
-          if (!valid()) return []
-          // Found nothing: the notice shows once and the entry stops naming the record, so a reload does not repeat it.
-          notify(`${gone.message} ${gone.hint}`)
-          forget(key, id)
-          return []
-        })), Effect.match({
-          onFailure: message => { if (valid()) notify(message) },
-          onSuccess: pending => {
-            if (!pending.length || !valid()) return
-            generations.set(threadId, { id, pending })
-            Queue.offerUnsafe(queue, { id, pending, notice: '' })
-          },
-        }), Effect.ensuring(Effect.sync(() => { if (restoring.get(threadId) === id) restoring.delete(threadId) })))
+        yield* device.pipe(
+          Effect.flatMap(store => store.read(id, valid)),
+          Effect.catchTag('DraftFilesGone', gone =>
+            Effect.sync(() => {
+              if (!valid()) return []
+              // Found nothing: the notice shows once and the entry stops naming the record, so a reload does not repeat it.
+              notify(`${gone.message} ${gone.hint}`)
+              forget(key, id)
+              return []
+            }),
+          ),
+          Effect.match({
+            onFailure: message => {
+              if (valid()) notify(message)
+            },
+            onSuccess: pending => {
+              if (!pending.length || !valid()) return
+              generations.set(threadId, { id, pending })
+              Queue.offerUnsafe(queue, { id, pending, notice: '' })
+            },
+          }),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (restoring.get(threadId) === id) restoring.delete(threadId)
+            }),
+          ),
+        )
       }
       return yield* Effect.never
     }),
@@ -214,21 +239,23 @@ const writeDraft = (threadId: string, saved: Saved) => {
     storage.setItem(key, encode({ ...saved, pending: [], files: id }))
     generations.set(threadId, { id, pending: saved.pending })
     volatile.set(threadId, saved)
-    Effect.runFork(device.pipe(
-      Effect.flatMap(store => store.save(id, saved.pending)),
-      Effect.match({
-        onSuccess: () => {
-          if (generations.get(threadId)?.id === id) volatile.delete(threadId)
-          clean()
-        },
-        onFailure: message => {
-          if (generations.get(threadId)?.id === id) {
-            warn(threadId, message)
+    Effect.runFork(
+      device.pipe(
+        Effect.flatMap(store => store.save(id, saved.pending)),
+        Effect.match({
+          onSuccess: () => {
+            if (generations.get(threadId)?.id === id) volatile.delete(threadId)
             clean()
-          }
-        },
-      }),
-    ))
+          },
+          onFailure: message => {
+            if (generations.get(threadId)?.id === id) {
+              warn(threadId, message)
+              clean()
+            }
+          },
+        }),
+      ),
+    )
   } catch {
     volatile.set(threadId, saved)
     if (saved.pending.length) warn(threadId, 'Device storage is full or unavailable. You can still send now or free space and reattach the files.')
@@ -311,4 +338,12 @@ const storedBytes = (threadId: string) => {
 }
 
 /** This browser's kept drafts: read one when a page opens, save each edit, and keep it as each draw shows it. */
-export const Drafts = { follow, rebind, current: (threadId: string, id: string) => reference(keyOf(threadId)) === id, storedBytes, read: readDraft, save: saveDraft, keep: keepDraft }
+export const Drafts = {
+  follow,
+  rebind,
+  current: (threadId: string, id: string) => reference(keyOf(threadId)) === id,
+  storedBytes,
+  read: readDraft,
+  save: saveDraft,
+  keep: keepDraft,
+}

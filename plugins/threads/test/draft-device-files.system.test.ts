@@ -45,8 +45,15 @@ const seeTiles = (page: Page, expected: number, step: string) =>
         { timeout: 15_000 },
       )
     } catch (cause) {
-      const kept = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('notrecode.draft.')).map(([key, value]) => `${key}: ${value.slice(0, 300)}`))
-      throw new Error(`${step}: ${await tiles.count()} files instead of ${expected} at ${page.url()}; kept: ${kept.join(' | ')}; page: ${(await page.locator('body').innerText()).slice(0, 600)}`, { cause })
+      const kept = await page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('notrecode.draft.'))
+          .map(([key, value]) => `${key}: ${value.slice(0, 300)}`),
+      )
+      throw new Error(
+        `${step}: ${await tiles.count()} files instead of ${expected} at ${page.url()}; kept: ${kept.join(' | ')}; page: ${(await page.locator('body').innerText()).slice(0, 600)}`,
+        { cause },
+      )
     }
   })
 
@@ -74,7 +81,8 @@ const seeRecords = (page: Page, expected: number, step: string) =>
           }
         })
       }
-      const named = (key: string) => Object.entries(localStorage).some(([entry, value]) => entry.startsWith('notrecode.draft.') && value.includes(JSON.stringify(key)))
+      const named = (key: string) =>
+        Object.entries(localStorage).some(([entry, value]) => entry.startsWith('notrecode.draft.') && value.includes(JSON.stringify(key)))
       const until = performance.now() + 15_000
       let keys = await keysNow()
       while ((keys.length !== expected || !keys.every(named)) && performance.now() < until) {
@@ -149,9 +157,13 @@ describe('web: large draft files wait in device storage', () => {
             yield* seeTiles(second, 2, 'in a second tab')
             yield* fill(second, '#message-draft', 'read both, please')
             yield* Effect.promise(() =>
-              second.waitForFunction(() => Object.entries(localStorage).some(([key, value]) => key.startsWith('notrecode.draft.') && value.includes('read both, please')), null, {
-                timeout: 10_000,
-              }),
+              second.waitForFunction(
+                () => Object.entries(localStorage).some(([key, value]) => key.startsWith('notrecode.draft.') && value.includes('read both, please')),
+                null,
+                {
+                  timeout: 10_000,
+                },
+              ),
             )
             yield* seeRecords(second, 1, 'in a second tab')
             yield* Effect.promise(() => first.close())
