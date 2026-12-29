@@ -6,15 +6,15 @@ switching Workstreams off leaves the shared list, take and hand in working.
 
 ## Operations
 
-| Operation               | Who             | What                                                                                      |
-| ----------------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| `sharedWork.connect`    | person only     | Verify and save a connection to a workspace of a service (HTTPS origin, or localhost).    |
-| `sharedWork.list`       | person or agent | List the shared tasks, their holders and pull requests.                                   |
-| `sharedWork.disconnect` | person only     | Forget the connection.                                                                    |
-| `sharedWork.preview`    | person or agent | The exact public title and text of the open tasks named by id, read from the board.       |
-| `sharedWork.share`      | person only     | Publish the reviewed tasks. Review again if anything changed.                             |
-| `sharedWork.take`       | person or agent | Take one task for a claim. Reuse the same operation id when retrying.                     |
-| `sharedWork.handIn`     | person or agent | Hand in a pull request number for your current claim.                                     |
+| Operation               | Who             | What                                                                                   |
+| ----------------------- | --------------- | -------------------------------------------------------------------------------------- |
+| `sharedWork.connect`    | person only     | Verify and save a connection to a workspace of a service (HTTPS origin, or localhost). |
+| `sharedWork.list`       | person or agent | List the shared tasks, their holders and pull requests.                                |
+| `sharedWork.disconnect` | person only     | Forget the connection.                                                                 |
+| `sharedWork.preview`    | person or agent | The exact public title and text of the open tasks named by id, read from the board.    |
+| `sharedWork.share`      | person only     | Publish the reviewed tasks. Review again if anything changed.                          |
+| `sharedWork.take`       | person or agent | Take one task for a claim. Reuse the same operation id when retrying.                  |
+| `sharedWork.handIn`     | person or agent | Hand in a pull request number for your current claim.                                  |
 
 ## Where the public text comes from
 
