@@ -369,26 +369,54 @@ describe('the Notifications panel', () => {
     }),
   )
 
-  it.effect('a tool call that declares no answers is approved or rejected in its row, and a refusal gives the buttons back', () =>
+  it.effect('a partial request opens the thread before the person decides', () =>
     Effect.gen(function* () {
       const call: InboxItem = { ...plain, runId: 'run-1', title: 'demo_write', body: 'It writes a file.', waitingOn: 'demo_write', notification: null }
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [call] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.attr('data-decide', 'approve')).toBeAbsent()
+      s.expect(Locator.attr('data-decide', 'reject')).toBeAbsent()
+      s.click(Locator.attr('data-inbox-row-focus', '')).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
+      )
+    }),
+  )
+
+  it.effect('a tool call that declares no answers is approved or rejected in its row, and a refusal gives the buttons back', () =>
+    Effect.gen(function* () {
+      const call: InboxItem = {
+        ...plain,
+        runId: 'run-1',
+        title: 'demo_write',
+        body: 'It writes a file.',
+        waitingOn: 'demo_write',
+        notification: null,
+        decision: { approval: 'wait-1', request: 'digest-1', details: 'demo_write' },
+      }
       const row = Locator.attr('data-inbox-item', 'row-1')
       const approve = Locator.inside(row, Locator.attr('data-decide', 'approve'))
       const s = yield* openPanel
       s.subscription(readKey(), InboxMessage.Loaded({ items: [call] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.click(Locator.inside(row, Locator.attr('data-decide', 'reject')))
-      s.expectHas(DecideCall.make({ runId: 'run-1', tool: 'demo_write', body: 'It writes a file.', approve: false }))
+      s.expectHas(DecideCall.make({ runId: 'run-1', approval: 'wait-1', request: 'digest-1', approve: false }))
       s.resolve(DecideCall, InboxMessage.Refused({ message: 'This request changed. Open the thread to see what waits now.' }))
       s.subscription(readKey('for-you', 1), InboxMessage.Loaded({ items: [call] }))
       s.expect(HtmlLocator.role('alert')).toHaveText(/This request changed/u)
       s.click(approve)
-      s.expectHas(DecideCall.make({ runId: 'run-1', tool: 'demo_write', body: 'It writes a file.', approve: true }))
+      s.expectHas(DecideCall.make({ runId: 'run-1', approval: 'wait-1', request: 'digest-1', approve: true }))
       s.resolve(DecideCall, InboxMessage.Decided({ notice: '' }))
       s.subscription(readKey('for-you', 2), InboxMessage.Loaded({ items: [] }))
       s.expect(Locator.inside(row, Locator.attr('data-part', 'settled'))).toHaveText('✓ Approved')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'state'))).toHaveText('Answered')
       s.expect(approve).toBeAbsent()
+      const next = { ...call, decision: { approval: 'wait-2', request: 'digest-2', details: 'demo_write' } }
+      s.subscription(readKey('for-you', 2), InboxMessage.Loaded({ items: [next] }))
+      s.click(approve)
+      s.expectHas(DecideCall.make({ runId: 'run-1', approval: 'wait-2', request: 'digest-2', approve: true }))
+      s.resolve(DecideCall, InboxMessage.Decided({ notice: '' }))
+      s.subscription(readKey('for-you', 3), InboxMessage.Loaded({ items: [] }))
     }),
   )
 

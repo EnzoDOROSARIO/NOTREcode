@@ -16,7 +16,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity } from '@notrecode/web-plugin/identity'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { runsApprove, runsGet, runsReject } from '@notrecode/runs/contracts'
+import { runsApprove, runsReject } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { inboxAct, InboxActions, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -56,7 +56,7 @@ export const InboxMessage = UiSchema.TaggedEnum({
   /** One choice of a question one choice answers (`choices`), answered in place. */
   ChoseAnswer: { item: Schema.String, index: Schema.Int },
   /** Approve or Reject pressed on a row whose tool declares no answers of its own. */
-  DecidedCall: { item: Schema.String, approve: Schema.Boolean },
+  DecidedCall: { item: Schema.String, approval: Schema.String, request: Schema.String, approve: Schema.Boolean },
   /** The row's title: opens the thread it waits in (`page.thread.open`, the command Open runs; a visual review opens over that thread, `page.agentloop.review.open`). */
   OpenedThread: { item: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   OpenedRun: { runId: Schema.String },
@@ -167,31 +167,21 @@ export class RunAnswer extends Command.Service<RunAnswer>()('notification-inbox/
   )
 }
 
-/**
- * Approve or Reject for a waiting tool call, bound to the call the row describes: the run is read first, and a run that
- * moved on to another call since is refused, so a press never answers something the person did not read.
- */
+/** The run checks the key and digest the person saw, even when the next call has the same words. */
 export class DecideCall extends Command.Service<DecideCall>()('notification-inbox/DecideCall', {
-  args: { runId: Schema.String, tool: Schema.String, body: Schema.String, approve: Schema.Boolean },
+  args: { runId: Schema.String, approval: Schema.String, request: Schema.String, approve: Schema.Boolean },
   success: InboxMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => input =>
-        Effect.gen(function* () {
-          const pending = (yield* client.invoke(runsGet, { runId: input.runId })).pendingApproval
-          if (pending === null || pending === undefined || pending.request?.tool !== input.tool || !input.body.startsWith(pending.reason))
-            return InboxMessage.Refused({ message: 'This request changed. Open the thread to see what waits now.' })
-          const bound = {
-            runId: input.runId,
-            approval: pending.key,
-            request: pending.request.digest,
-          }
-          yield* input.approve ? client.invoke(runsApprove, bound) : client.invoke(runsReject, bound)
-
-          return InboxMessage.Decided({ notice: '' })
-        }).pipe(Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: describeError(error) })))),
+      client => ({ approve, ...bound }) =>
+        (approve ? client.invoke(runsApprove, bound) : client.invoke(runsReject, bound)).pipe(
+          Effect.match({
+            onSuccess: () => InboxMessage.Decided({ notice: '' }),
+            onFailure: error => InboxMessage.Refused({ message: describeError(error) }),
+          }),
+        ),
     ),
   )
 }
@@ -216,6 +206,19 @@ export class Write extends Command.Service<Write>()('notification-inbox/Write', 
 
 /** A body past two lines is clamped until Show more: a failure's error is evidence, not the row. */
 const isLong = (body: string) => body.length > 160 || body.includes('\n')
+
+const canDecide = (item: InboxItem) =>
+  item.decision !== undefined &&
+  item.participant.kind === 'human' &&
+  item.kind === 'needsApproval' &&
+  item.resolvedAt === null &&
+  item.waitingOn !== undefined &&
+  item.reason === undefined &&
+  item.notification === null &&
+  !isLong(item.body) &&
+  !isLong(item.decision.details) &&
+  (item.answers?.length ?? 0) === 0
+
 
 const styles = {
   /** The bell's row at full width: hover tint, quiet corners, the hover actions at its end (Linear's inbox list). */
@@ -323,6 +326,7 @@ const styles = {
    * contain` keeps `End` and `Home` inside it. A block that overflows is a scroll region the browser hands a tab stop to,
    * so the well is a `group` labelled by its row's title: a reader hears which notification they are in.
    */
+  complete: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }),
   evidence: css.class({
     margin: 0,
     color: 'fg-muted',
@@ -506,7 +510,7 @@ const Definition = Html.component({
     refusal: Schema.String,
     error: Schema.String,
     /** The asks answered or skipped here: each keeps its row, its status in place of its chips, until the page closes. */
-    settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String })),
+    settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String, approval: Schema.optionalKey(Schema.String) })),
     /** Rows whose long body is drawn whole. */
     expanded: Schema.Array(Schema.String),
     /** Folded rows whose runs are listed. */
@@ -571,9 +575,16 @@ export const NotificationInboxNoDeps = Definition.make({
       // Opened with nothing for the person but a request that waits: the panel shows that request, not "all caught up".
       if (!$.model.placed && $.model.view === 'for-you' && items.length === 0 && (counts?.needsAction ?? 0) > 0)
         return $.evolve({ view: 'needs-action', placed: true, counts: counts ?? $.model.counts, error: '' })
+      // A run can ask again on the same row. Its last answer belongs to the old wait alone.
+      const settled = $.model.settled.filter(answer => {
+        if (answer.approval === undefined) return true
+        const current = items.find(row => row.id === answer.item)
+        return current === undefined || current.decision?.approval === answer.approval
+      })
       return $.evolve({
+        settled,
         placed: true,
-        items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }),
+        items: keepSettled({ previous: $.model.items, next: items, settled }),
         answered: answered ?? [],
         titles: { ...$.model.titles, ...titles },
         counts: counts ?? $.model.counts,
@@ -604,11 +615,12 @@ export const NotificationInboxNoDeps = Definition.make({
         RunAnswer.make({ operation: answer.command, input: answer.input, notice: `${answer.label}: done.` }),
       )
     },
-    DecidedCall: ($, { item, approve }) => {
+    DecidedCall: ($, { item, approval, request, approve }) => {
       const row = $.model.items.find(candidate => candidate.id === item)
-      if ($.model.busy || row === undefined || row.runId === null || row.waitingOn === undefined) return $.evolve({})
-      return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, status: approve ? 'Approved' : 'Rejected' }] }).run(
-        DecideCall.make({ runId: row.runId, tool: row.waitingOn, body: row.body, approve }),
+      if ($.model.busy || row?.decision?.approval !== approval || row.decision.request !== request || row.runId === null || !canDecide(row))
+        return $.evolve({})
+      return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, approval, status: approve ? 'Approved' : 'Rejected' }] }).run(
+        DecideCall.make({ runId: row.runId, approval, request, approve }),
       )
     },
     OpenedThread: ($, { item, intent }) => {
@@ -780,7 +792,7 @@ export const NotificationInboxNoDeps = Definition.make({
       const answers = status === undefined ? (item.answers ?? []) : []
       // A tool that declares no answers of its own is approved or rejected here, as its card in the thread does.
       const plainCall = item.kind === 'needsApproval' && item.waitingOn !== undefined && item.runId !== null && item.resolvedAt === null
-      const decides = plainCall && status === undefined && answers.length === 0 && actions.length === 0 && item.reason === undefined
+      const decision = plainCall && status === undefined && actions.length === 0 && members.length === 1 && canDecide(item) ? item.decision : undefined
       const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
       // An answered request (M68) is history: no dot and no Mark read, whatever its read state.
       const closed = item.resolvedAt !== null
@@ -916,8 +928,8 @@ export const NotificationInboxNoDeps = Definition.make({
                       .attr('data-clamped', String(long && !open))
                       .attr('role', 'group')
                       .attr('aria-labelledby', partId(item, 'title'))
-                      .class(styles.evidence, long && !open && twoLines)
-                      .children(body),
+                      .class(decision === undefined ? styles.evidence : styles.complete, long && !open && twoLines)
+                      .children(decision === undefined ? body : `${decision.details}\n${body}`),
                     long &&
                       h.button
                         .attr('type', 'button')
@@ -935,13 +947,16 @@ export const NotificationInboxNoDeps = Definition.make({
                     .class(styles.settled)
                     .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
                 : [],
-              decides
+              decision !== undefined
                 ? h.div
                     .attr('data-part', 'decide')
                     .class(styles.actions)
                     .children(
                       ([true, false] as const).map(approve =>
-                        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.DecidedCall({ item: item.id, approve }) })
+                        Button(h, {
+                          props: { type: 'button', disabled: model.busy },
+                          onPress: InboxMessage.DecidedCall({ item: item.id, approval: decision.approval, request: decision.request, approve }),
+                        })
                           .key(approve ? 'approve' : 'reject')
                           .attr('data-decide', approve ? 'approve' : 'reject')
                           .class(approve ? buttonClasses.primarySm : buttonClasses.secondarySm, styles.touch)

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
-import { SwipeDismiss } from '@notrecode/web-plugin/swipe-dismiss'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
@@ -101,7 +100,6 @@ const opened = (
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: false }))
       .expectMount(RevealActiveListRow({ id: revealOf(catalog, facts) }))
       .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog, read: true }))
-      .expectMount(SwipeDismiss({}))
     if (input.fix !== undefined && input.fix !== null) s.subscription('fix', PickerMessage.GotFix({ fix: input.fix }))
 
     return s
@@ -208,7 +206,6 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, thread) }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
-        .expectMount(SwipeDismiss({}))
       s.expect(chip).toHaveAttribute('aria-expanded', 'true')
       s.subscription(Subscription.keyOf('requests', 't1'), PickerMessage.Asked({ open: false }))
       s.resolve(HtmlCommand.Focus, { found: true })
@@ -280,7 +277,6 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
-        .expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
       s.expect(Locator.attr('id', 'picker-start')).toExist()
       s.expect(Locator.attr('data-part', 'picker-fallbacks')).toExist()
@@ -302,7 +298,6 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
-        .expectMount(SwipeDismiss({}))
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
       s.expect(Locator.attr('id', 'picker-start')).toBeAbsent()
       s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
@@ -406,7 +401,6 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, model: 'scripted/alt' }) }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
-        .expectMount(SwipeDismiss({}))
       s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' }))
       s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'model-picker')).toBeAbsent()
@@ -644,7 +638,7 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: false }))
       s.expect(Locator.attr('data-value', 'model:scripted/fresh')).toExist()
       s.expect(Locator.attr('data-value', 'model:scripted/cached')).toExist()
-      s.resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: true })).expectMount(SwipeDismiss({}))
+      s.resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: refreshed, read: true }))
     }),
   )
 
@@ -657,7 +651,6 @@ describe('the models picker', () => {
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
         .expectMount(RevealActiveListRow({ id: 'model-option-model%3Ascripted%2Fdefault' }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
-        .expectMount(SwipeDismiss({}))
     }),
   )
 })

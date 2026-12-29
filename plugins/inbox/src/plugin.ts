@@ -27,6 +27,7 @@ import {
   type RouteRequest,
 } from '@notrecode/runtime-contracts/notifications'
 import {
+  approvalDigest,
   runsApprove,
   runsAsked,
   runsCancel,
@@ -1089,6 +1090,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const asking = items.filter(item => askedThrough(item) !== undefined)
           if (asking.length === 0 && !items.some(item => item.waitingOn !== undefined && item.runId !== null)) return items
           const views = yield* approvalViews
+          // A run summary omits arguments. Only a proven empty argument list can be shown in full here.
+          const runIds = items.flatMap(item =>
+            item.participant.kind === 'human' &&
+            item.kind === 'needsApproval' &&
+            item.waitingOn !== undefined &&
+            item.runId !== null &&
+            item.resolvedAt === null &&
+            !views.some(view => view.tool === item.waitingOn)
+              ? [item.runId]
+              : [],
+          )
+          const calls =
+            runIds.length === 0
+              ? []
+              : yield* invoke(runsList, { runIds, states: ['waitingApproval'], limit: runIds.length }).pipe(Effect.orElseSucceed(() => []))
+          const pending = new Map(calls.map(run => [run.runId, run.pendingApproval] as const))
           const waitKey = (thread: string, tool: string) => JSON.stringify([thread, tool])
           const lookups = new Map(
             asking.flatMap(item => {
@@ -1130,7 +1147,27 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const runId = asked === undefined ? item.runId : wait?.runId
             if (runId === null || runId === undefined || tool === undefined) return item
             const answers = ApprovalViews.buttons({ views, tool, runId, threadId: item.thread ?? '' })
-            if (answers === undefined) return item
+            if (answers === undefined) {
+              const call = pending.get(runId)
+              const request = call?.request
+              if (
+                asked !== undefined ||
+                call === undefined ||
+                call === null ||
+                call.live === true ||
+                call.reason === '' ||
+                call.reason !== item.body ||
+                request === undefined ||
+                request.tool !== tool ||
+                request.change !== undefined ||
+                request.until !== undefined ||
+                (request.alike?.length ?? 0) > 0 ||
+                request.digest !== approvalDigest({ tool, input: {}, cwd: request.cwd })
+              )
+                return item
+              const details = [tool, request.agent, request.cwd, request.account].filter(Boolean).join(' · ')
+              return { ...item, decision: { approval: call.key, request: request.digest, details } }
+            }
             const answered = {
               ...item,
               answers: answers.map((answer): InboxAnswer => {

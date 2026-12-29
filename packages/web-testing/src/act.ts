@@ -270,9 +270,11 @@ export const unfoldSettings = async (page: Page) => {
 /** The groups opened until `row` is drawn: the list grows as each plugin's section arrives, in a group of its own at times. */
 export const unfoldSettingsTo = async (page: Page, row: ReturnType<Page['locator']>) => {
   const end = performance.now() + 30_000
-  while (!(await row.isVisible()) && performance.now() < end) {
-    await unfoldSettings(page)
-    await new Promise(resolve => setTimeout(resolve, 100))
+  const folded = page.locator('[data-settings-group-toggle][aria-expanded="false"]:visible').first()
+  while (!(await row.isVisible())) {
+    const timeout = Math.max(1, end - performance.now())
+    await row.filter({ visible: true }).or(folded).first().waitFor({ state: 'visible', timeout })
+    if (!(await row.isVisible())) await folded.click({ timeout })
   }
 }
 
