@@ -10,7 +10,7 @@ when someone switches it off, on by default; switching it off leaves the board a
 
 1. **Offer a task to people outside**: pick open tasks, review their public text, then share them; the service lists them with their holders.
 2. **Take a task and hand in its pull request**: a contributor takes a listed task, which the service grants as a claim, and hands in the pull request number when it is ready.
-3. **Keep the review honest**: an agent may preview and list, never connect, share or invite; a changed task has to be reviewed again before it is shared.
+3. **Review changes**: an agent can preview and list tasks. Only a person can connect and share. A changed task needs another review.
 
 ## Key settings
 

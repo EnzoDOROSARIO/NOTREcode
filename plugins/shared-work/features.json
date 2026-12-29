@@ -38,10 +38,10 @@
     },
     {
       "id": "shared-person-only",
-      "title": "Only a person connects, joins, invites, shares or disconnects",
-      "summary": "sharedWork.connect, sharedWork.disconnect, sharedWork.join, sharedWork.invite and sharedWork.share are marked person-only: an agent calling them is refused with a message that only a person may do it. Take and hand in stay open to agents. The CLI always signs as the person, so the refusal is proven on the agent surface by its unit test, not by a recording.",
+      "title": "Only a person connects, shares or disconnects",
+      "summary": "Only a person can connect, disconnect or share reviewed text. Agents can list, preview, take and hand in tasks.",
       "surfaces": ["agent"],
-      "operations": ["sharedWork.connect", "sharedWork.disconnect", "sharedWork.join", "sharedWork.invite", "sharedWork.share"],
+      "operations": ["sharedWork.connect", "sharedWork.disconnect", "sharedWork.share"],
       "settings": [],
       "proof": [
         {

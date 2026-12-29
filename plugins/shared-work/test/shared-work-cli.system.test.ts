@@ -9,14 +9,14 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 const unknownTask = 'ab12cd34'
 
 /**
- * `notre shared-work` on the CLI channel, on a scratch home: the nine commands, the refusals a person sees before any
+ * `notre shared-work` on the CLI channel, on a scratch home: the seven commands, the refusals a person sees before any
  * connection exists, the origin refusal, and the two switches. Each output is recorded under `plugins/shared-work/artifacts/`
  * with `NOTRECODE_SCREENSHOTS=1`, and asserted otherwise. No token is ever read: no connection is saved, and the one
  * connect attempt is refused on its address before the installation token is looked up.
  */
 describe('notre shared-work', () => {
   it.live(
-    'lists its nine commands, refuses a missing connection, a non-HTTPS origin and an unknown task, and follows the two switches',
+    'lists its seven commands, refuses a missing connection, a non-HTTPS origin and an unknown task, and follows the two switches',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -40,7 +40,8 @@ describe('notre shared-work', () => {
         })
 
         const help = yield* shown('shared-work-help', ['shared-work', '--help'], 'success')
-        for (const verb of ['connect', 'disconnect', 'hand-in', 'invite', 'join', 'list', 'preview', 'share', 'take']) assert.include(help, verb)
+        for (const verb of ['connect', 'disconnect', 'hand-in', 'list', 'preview', 'share', 'take']) assert.include(help, verb)
+        assert.notMatch(help, /\b(invite|join)\b/iu)
 
         const unconnected = yield* shown('shared-work-list-unconnected', ['shared-work', 'list'], 'refused')
         assert.include(unconnected, 'Cannot read shared work.')

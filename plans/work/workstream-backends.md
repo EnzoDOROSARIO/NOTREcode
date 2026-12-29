@@ -197,7 +197,8 @@ agents and web commands. Keep approval with the person. Use scratch installation
 - [x] Invite and join (fleet 502d029fd6cd1a68 and 387100fb644ef2be, ask `ehmyszb2`). ^crw27a4x
 - [x] Take and hand in (fleet 3f471151b25533c6, ask `ehmyszb2`). ^crw27a5x
 - [x] Prepare shared rows for the Work sheet on the server (fleet 225af30713b1e49d, ask `ehmyszb2`). ^crw27a7x
-- [ ] Build the Work sheet and protected field after the owner decides on one Work entry (ask `ehmyszb2`). ^crw27a6x
+- [ ] Build the Work sheet and protected field after the owner decides on one Work entry. Expose Invite and Join only with the field provider (ask `ehmyszb2`). ^crw27a6x
+- [ ] After the landing lead confirms the work service is on main, rebase shared work once, refresh the public lists and help, check the touched files on the fleet and run one fresh preflight before handover (ask `ehmyszb2`). ^shwrkb29
 - [ ] Shared work plugin (`plugins/shared-work`): the plugin and its nine `sharedWork.*` operations are built and a person can switch it off alone. What remains is its item in the `workstream.item` slot, which calls `sharedWork.*` while `plugins/workstream` names none of its ids; it waits for the line that holds that slot. Proof: with shared-work off the sheet opens and works, with no empty row and no dead button. ^shwpkgn2
 - [ ] Test `sharedWork.preview` with tasks picked while no program answers. It waits there for a fresh board read on purpose, so nobody approves outdated text; `packages/runtime/test/reads-without-programs.test.ts` covers only the empty selection. The test states what a person sees during the wait, and that an outdated text is never offered for approval. Waits for the handover of the shared-work line. ^shprvwt1
 

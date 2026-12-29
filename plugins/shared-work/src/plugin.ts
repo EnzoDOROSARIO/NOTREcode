@@ -41,8 +41,8 @@ const exposures = exposeTools({
         ],
       },
     })),
-    { _tag: 'Tool', operation: sharedInvite.id, render: { _tag: 'Text', lines: ['Invitation ready for {name}.'] } },
-    { _tag: 'Tool', operation: sharedJoin.id, render: { _tag: 'Text', lines: ['Joined {workspace} as {name}.'] } },
+    { _tag: 'Internal', operation: sharedInvite.id, reason: 'Requires the protected invitation field on the Work sheet.' },
+    { _tag: 'Internal', operation: sharedJoin.id, reason: 'Requires the protected invitation field on the Work sheet.' },
     { _tag: 'Tool', operation: sharedConnect.id, render: { _tag: 'Text', lines: ['Connected to {workspace} · {count} tasks'] } },
     { _tag: 'Tool', operation: sharedDisconnect.id, render: { _tag: 'Text', lines: ['Disconnected from shared work.'] } },
     {

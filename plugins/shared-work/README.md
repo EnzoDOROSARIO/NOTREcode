@@ -13,8 +13,6 @@ switching Workstreams off leaves the shared list, take and hand in working.
 | `sharedWork.disconnect` | person only     | Forget the connection.                                                                    |
 | `sharedWork.preview`    | person or agent | The exact public title and text of the open tasks named by id, read from the board.       |
 | `sharedWork.share`      | person only     | Publish the reviewed tasks. Review again if anything changed.                             |
-| `sharedWork.invite`     | person only     | Prepare one protected contributor invitation.                                             |
-| `sharedWork.join`       | person only     | Use an invitation from the protected field; the installation token is stored as a secret. |
 | `sharedWork.take`       | person or agent | Take one task for a claim. Reuse the same operation id when retrying.                     |
 | `sharedWork.handIn`     | person or agent | Hand in a pull request number for your current claim.                                     |
 
@@ -37,13 +35,12 @@ hint is `notre plugins enable workstream`, then review the tasks again. The othe
 ## Tests
 
 - `test/shared-preview.test.ts`: the explicit public fields, and each refusal.
-- `test/shared-person.test.ts`: an agent cannot connect, disconnect, share or invite.
+- `test/shared-person.test.ts` checks the seven public tools and the actions reserved for a person.
 - `test/shared-address.test.ts`: the origin is checked before the token is read.
 - `test/switched-off.test.ts`: workstream alone, both on, and shared-work alone with a typed refusal that names Workstreams.
 - `apps/work-service/test/worker.system.test.ts`: the take, hand-in and share paths against the Worker fixture.
 
 ## Settings and secrets
 
-The installation token is saved through `secretsSet` as `shared-work`'s secret and referenced as `secret:ALIAS`; it is
-never printed. Only the address, the workspace and the alias are saved, in `shared-work.json` in the installation's data
-directory. An invitation is shown once in a protected field and never saved.
+Connect uses an existing secret reference such as `secret:ALIAS`. Only the address, workspace and alias are saved
+in `shared-work.json` in the installation's data directory.
