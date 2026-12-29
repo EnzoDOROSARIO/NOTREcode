@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { closeStatus, fill, openSession, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Where Your messages stands (owner, 2026-12-27: "im wondering if the 'your messages' could be moved on the left side of
@@ -141,7 +141,7 @@ const paneWide = (page: Page, width: number | null) =>
 describe('web: where Your messages stands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect.each(viewports)(
-      '$name: in the box’s row, in the margin left of it, and above it, with the row taking no height',
+      '$name: Your messages placement, phone jumps to last sent and earlier messages, Agent, Status and Share in More',
       viewport =>
         Effect.gen(function* () {
           const { open, pageErrors, paths } = yield* openSession(script, { artifacts: `${import.meta.dirname}/../artifacts` })
@@ -359,6 +359,68 @@ describe('web: where Your messages stands', () => {
             yield* paneWide(page, null)
           }
           assert.deepStrictEqual(wrong, [], 'every control of the row stays inside the box')
+
+          const click = (selector: string) => Effect.promise(() => page.locator(selector).first().click())
+          const escape = Effect.promise(() => page.keyboard.press('Escape'))
+          yield* click('#composer-more')
+          yield* seeVisible(page, '[data-more-entry] >> nth=0')
+          yield* paths.shoot(page, `your-messages/${viewport.name}-07-more.png`)
+          yield* escape
+          yield* click('#thread-menu')
+          yield* seeVisible(page, '[data-tab-menu-item] >> nth=0')
+          yield* paths.shoot(page, `your-messages/${viewport.name}-08-thread.png`)
+          if (phone) {
+            yield* Effect.promise(() =>
+              page.locator('[data-tab-menu-item]').filter({ hasText: 'Replay this thread' }).first().evaluate(item => item.scrollIntoView({ block: 'start' })),
+            )
+            yield* paths.shoot(page, 'your-messages/phone-12-thread-scrolled.png')
+          }
+          yield* escape
+          yield* fill(page, '#message-draft', '/')
+          yield* seeVisible(page, '#mentions[aria-busy="false"] [data-active="true"]')
+          yield* paths.shoot(page, `your-messages/${viewport.name}-09-suggestions.png`)
+          yield* escape
+          yield* fill(page, '#message-draft', '')
+
+          if (phone) {
+            const more = (entry: string) =>
+              Effect.gen(function* () {
+                yield* click('#composer-more')
+                yield* click(`[data-more-entry="page:${entry}"]`)
+              })
+            yield* more('status')
+            yield* seeVisible(page, '[data-part="thread-status"][data-open]')
+            yield* closeStatus(page)
+            const jump = (words: string) =>
+              Effect.gen(function* () {
+                yield* more('messages')
+                const options = page.locator(`${list} [data-message-row="message"]`)
+                yield* seeVisible(page, `${list} [data-message-row="message"] >> nth=0`)
+                assert.include(yield* Effect.promise(() => options.first().innerText()), 'And the phone', 'last sent is first')
+                if (words === 'And the phone') yield* paths.shoot(page, 'your-messages/phone-10-list.png')
+                yield* Effect.promise(() => options.filter({ hasText: words }).first().click())
+                yield* seeGone(page, list)
+                yield* Effect.promise(() =>
+                  page.waitForFunction(text => {
+                    const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+                    const turn = [...document.querySelectorAll('#messages [data-turn]')].find(item => item.textContent.includes(text))?.getBoundingClientRect()
+                    return pane !== undefined && turn !== undefined && turn.top >= pane.top - 1 && turn.top < pane.bottom
+                  }, words),
+                )
+              })
+            yield* jump('Plan the change')
+            yield* jump('And the phone')
+            yield* more('agent')
+            yield* click('[data-agent-option="reviewer"]')
+            const reviewer = '[data-thread-agent="reviewer"] [data-thread-tools]'
+            yield* seeVisible(page, `${reviewer} [data-agent-glyph]`)
+            assert.include((yield* attr(reviewer, 'aria-label')) ?? '', 'Reviewer')
+            yield* paths.shoot(page, 'your-messages/phone-11-reviewer.png')
+            yield* click('#thread-menu')
+            yield* click('[data-tab-menu-item="plugin:plugin-manager/share-thread"]')
+            yield* seeVisible(page, '[data-share-entry="sheet"], [data-share="sheet"]')
+            yield* escape
+          }
 
           // A thread the person never wrote in draws no button: nobody wrote anything to list.
           // SAFETY: `invokeOperation` answers the operation's own result, which is the created thread as the schema below

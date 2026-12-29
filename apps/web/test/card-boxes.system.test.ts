@@ -159,7 +159,7 @@ const approvalIsUnderOneThumb = (page: Page) =>
     yield* seeVisible(page, '#approval #approve')
     // `innerText`: only what is drawn. A phone's way down is an arrow, and its spoken name says where it goes.
     const drawn = yield* Effect.promise(() => page.locator('[id$="to-bottom"]').innerText())
-    assert.strictEqual(drawn.trim(), '', 'the round arrow holds no word')
+    assert.match(drawn.trim(), /^(?:[1-9]\d*\+?)?$/u, 'the round arrow shows only a count when messages are below')
     const said = yield* Effect.promise(() => page.locator('[id$="to-bottom"]').getAttribute('aria-label'))
     assert.match(said ?? '', /^Newest\b.*back to the newest message$/u, 'it says where it goes, and the request is not said twice')
     yield* clickOn(page, '[id$="to-bottom"]')

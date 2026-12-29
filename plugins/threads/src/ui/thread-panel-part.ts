@@ -2180,8 +2180,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly panel: string
   /**
    * The bar edits a thread's title on a phone, where the strip's tab (a wide page's field) is not drawn: this page's bar
-   * shows the title the thread has, and pressing it turns it into the field. It also decides which marks an unset
-   * `web.threadMarks` draws.
+   * shows the title the thread has, and pressing it turns it into the field. A phone uses Your messages for every
+   * value of `web.threadMarks`.
    */
   readonly phone: boolean
   /** What the bar names: the thread's listed title (`threads.watch`), so a rename reaches it; `''` on a new thread. */
@@ -3246,7 +3246,7 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
  * alone it is the marks on a wide page. Phones always use the list. A side chat (`label`) is a few turns in
  * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
  *
- * `place` is where that button stands (`web.threadMarksPlace`), whether or not `web.threadMarks` draws it: it is also what
+ * `place` positions the button (`web.threadMarksPlace`). On phones it folds into More unless placed above the box. It also sets what
  * the row above the message box does, which keeps its height only above the box (owner, 2026-12-27: the button "taking a
  * whole row kinda annoys me").
  */

@@ -90,7 +90,7 @@ const WebConfig = Schema.Struct({
   threadMarksPlace: Schema.optionalKey(
     Schema.Literals(['in-the-row', 'left-of-the-box', 'above-the-box']).annotate({
       description:
-        "Where the Your messages button stands once `web.threadMarks` asks for it: in the message box's row after its last item (the icon and how many messages it lists), in the free margin left of the box level with it, or in the row above the box. Where that margin is too narrow (a small pane, a side chat, a phone) the button goes in the box's own row. Every open page follows a change.",
+        "Where Your messages appears when shown: in the message box's row after its last item (the icon and how many messages it lists), in the free margin left of the box level with it, or in the row above the box. Where that margin is too narrow (a small pane, a side chat) the button goes in the box's own row. On phones it goes in More unless placed above the box.",
       default: 'in-the-row',
     }),
   ),

@@ -25,7 +25,7 @@ import { lineCards, lineViews } from './line-views.ts'
  * the word stands under it: the number the thread's line says in full.
  *
  * A phone has one way down and no more: the way to the newest message is a small round arrow at the thumb's side, with a dot
- * once something is new, and its spoken name keeps the count. Beside it a second circle opens the person's messages. The way to
+ * once something is new. The arrow shows and announces the count below. Beside it a second circle opens the person's messages. The way to
  * their own last message is not drawn there: it is that list's first row, and Search's "Go to your last message".
  *
  * The two newest buttons show while the reader is back in the messages, and a keyboard that has just Tabbed onto one of them
@@ -128,7 +128,7 @@ const surface = {
   $raw: { boxShadow: '0 -2px 0 0 var(--notre-color-bg), -2px 0 0 0 var(--notre-color-bg), 2px 0 0 0 var(--notre-color-bg)' },
 } as const
 
-/** A phone's way down and its messages: a small circle with an icon alone. */
+/** A phone's way down and its messages share a circle with a larger touch target. */
 const roundButton = {
   justifySelf: 'end',
   alignSelf: 'center',
@@ -252,8 +252,9 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 0.5,
+    phoneLayout: { flexDirection: 'column', gap: 0 },
   }),
-  mobileCount: css.class({ display: 'none', paneNarrow: { display: 'inline' }, phoneLayout: { display: 'none' } }),
+  mobileCount: css.class({ display: 'none', paneNarrow: { display: 'inline' }, phoneLayout: { display: 'inline', lineHeight: 'snug' } }),
   desktopCount: css.class({ paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } }),
   /** Holds "Newest" and a count of three digits alike, so the button before it stays where it is as the count changes. */
   newest: css.class({

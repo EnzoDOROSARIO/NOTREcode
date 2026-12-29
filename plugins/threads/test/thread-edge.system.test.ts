@@ -205,7 +205,13 @@ describe("web: the composer's edge", () => {
           yield* call('agent.run', { threadId: thread, wait: true })
           const back = page.locator(`${edge} button[aria-label$="back to the newest message"]`)
           yield* Effect.promise(() => back.and(page.locator('[aria-label*="2 new since"]')).waitFor({ timeout: 20_000 }))
-          assert.match((yield* Effect.promise(() => back.getAttribute('aria-label'))) ?? '', /^Newest, [1-9]\d* messages? below, 2 new since/u)
+          const spoken = (yield* Effect.promise(() => back.getAttribute('aria-label'))) ?? ''
+          assert.match(spoken, /^Newest, [1-9]\d* messages? below, 2 new since/u)
+          if (phone) {
+            const count = (yield* Effect.promise(() => back.innerText())).trim()
+            assert.match(count, /^[1-9]\d*$/u, 'the phone arrow shows how many messages are below')
+            assert.include(spoken, `Newest, ${count} message`)
+          }
           const [drawn, card] = yield* Effect.promise(() =>
             Promise.all([page.locator(edge).boundingBox(), page.locator('[data-part="composer-card"]').boundingBox()]),
           )
