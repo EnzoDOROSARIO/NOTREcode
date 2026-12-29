@@ -278,9 +278,7 @@ const styles = {
   }),
   /** The card's copy at the spacing it had as the card's own children: the body is not a second box, only its scroller. */
   approvalCopy: css.class({ display: 'grid', gap: 1, minWidth: 0 }),
-  // A cut card says so with a fade in its own tone, never a frame: it lies over the words the card cannot show, and it
-  // leaves at the end, where nothing is cut anymore (a browser that cannot ask a box whether it can still scroll draws
-  // none at all, so no fade is ever painted over a card that shows everything).
+  // The cue follows the body and disappears at the last line.
   approvalCut: css.class({
     position: 'sticky',
     bottom: '0px',
@@ -289,12 +287,14 @@ const styles = {
     pointerEvents: 'none',
     visibility: 'hidden',
     '&::before': {
-      content: '""',
+      content: '"Scroll for more ↓"',
       position: 'absolute',
       insetInline: 0,
       bottom: '0px',
-      height: '20px',
-      $raw: { backgroundImage: 'linear-gradient(to top, var(--notre-color-bg-raised), transparent)' },
+      textAlign: 'center',
+      color: 'fg-muted',
+      fontSize: 'xs',
+      backgroundColor: 'bg-raised',
     },
     '@supports (container-type: scroll-state)': { visibility: 'visible' },
     '@container not scroll-state(scrollable: bottom)': { visibility: 'hidden' },
@@ -351,10 +351,12 @@ const styles = {
   // the wider side, since that is what a yes decides. On a phone a row reads as one line, now → after, under its label.
   change: css.class({
     display: 'grid',
-    gridTemplateColumns: 'fit-content(9rem) minmax(0, 2fr) minmax(0, 3fr)',
     columnGap: 2,
     rowGap: 0.75,
     fontSize: 'sm',
+  }),
+  changeBoth: css.class({
+    gridTemplateColumns: 'fit-content(9rem) minmax(0, 2fr) minmax(0, 3fr)',
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   // A new or removed preset has nothing on one side: one column less, and the head says so once.
@@ -923,7 +925,7 @@ export const RunControl = RunControlDef.make({
     const hiddenLines = reading.lines.slice(8)
     // What a yes would change, for whoever may give it: anyone else reads the call as every other viewer does.
     const change = facts.mayDecide && declared === null ? pending.request?.change : undefined
-    const changeOf = ({ rows, notes }: NonNullable<typeof change>) => {
+    const changeOf = ({ rows, notes, preserveRowOrder }: NonNullable<typeof change>) => {
       const shared = (side: 'now' | 'after') => (rows.length > 1 && rows.every(row => row[side] === rows[0]?.[side]) ? rows[0]?.[side] : undefined)
       const sides = [
         { side: 'now' as const, head: 'Now', look: styles.changeNow, all: shared('now') },
@@ -946,7 +948,7 @@ export const RunControl = RunControlDef.make({
           .attr('id', id('approval-change'))
           .attr('role', 'table')
           .attr('aria-label', 'What a yes changes')
-          .class(classes(styles.change, columns.length < 2 ? styles.changeOneSide : false))
+          .class(classes(styles.change, columns.length < 2 ? styles.changeOneSide : styles.changeBoth))
           .children(
             h.div
               .attr('role', 'row')
@@ -955,7 +957,7 @@ export const RunControl = RunControlDef.make({
                 h.span.attr('role', 'columnheader').children(h.span.class(srOnly).children('What')),
                 ...columns.map(each => h.span.attr('role', 'columnheader').class(styles.changeHead).children(each.head)),
               ),
-            ...shortFirst({ rows, max: 72 }).map(row =>
+            ...(preserveRowOrder ? rows : shortFirst({ rows, max: 72 })).map(row =>
               h.div
                 .attr('role', 'row')
                 .class(styles.changeRow)
@@ -1106,7 +1108,9 @@ export const RunControl = RunControlDef.make({
     const things =
       change === undefined
         ? null
-        : `${change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`}: ${shortFirst({ rows: change.rows, max: 72 })
+        : change.preserveRowOrder
+          ? change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`
+          : `${change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`}: ${shortFirst({ rows: change.rows, max: 72 })
             .map(row => row.label.toLowerCase())
             .join(', ')}`
     const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])

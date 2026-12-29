@@ -15,6 +15,8 @@ export const ProposedChange = Schema.Struct({
   target: Schema.String,
   /** Differs as soon as the state the ask was made against, or what it asks for, differs. Never shown. */
   stamp: Schema.String,
+  /** Keep related rows together when their order carries meaning. */
+  preserveRowOrder: Schema.optionalKey(Schema.Boolean),
   rows: Schema.Array(Schema.Struct({ label: Schema.String, now: Schema.String, after: Schema.String })),
   /** What else the person should know before they answer: whom it touches, what is spent. Not part of what a yes covers. */
   notes: Schema.Array(Schema.String),
