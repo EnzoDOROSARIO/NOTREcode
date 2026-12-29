@@ -1133,7 +1133,8 @@ const styles = {
     // The cards' width is their own container: the column rule and the drop line ask it, never the window.
     containerType: 'inline-size',
     width: 'min(340px, calc(100vw - 16px))',
-    maxHeight: 'min(640px, 75vh)',
+    // Wrapped chips raise the anchor. Keep the toolbar in view and let only the card grid scroll.
+    maxHeight: 'min(640px, 75vh, var(--available-height, 640px))',
     display: 'flex',
     flexDirection: 'column',
     borderWidth: '1px',
@@ -2426,7 +2427,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                           : {
                               width: `min(${model.prefs.size.width}px, calc(100vw - 16px))`,
                               height: `min(${model.prefs.size.height}px, calc(100vh - 56px))`,
-                              maxHeight: 'none',
+                              maxHeight: 'var(--available-height, none)',
                             },
                       )
                       .children(
