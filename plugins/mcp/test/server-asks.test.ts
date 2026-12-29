@@ -156,6 +156,21 @@ describe('an MCP server added or enabled by an agent asks first', () => {
     ).pipe(Effect.provide(services())),
   )
 
+  it.live('a replacement distinguishes equal counts from identical selections', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        yield* seed(kernel, { ...docs, tools: ['read'], subscribe: ['private/one'] })
+        const server = { ...docs, tools: ['write'], subscribe: ['private/two'] }
+        const card = asked(yield* refusalOf(kernel, agentOf(local), { server, replace: true }))
+        const shown = JSON.stringify(card.change?.rows)
+        assert.include(shown, 'Different subscriptions')
+        assert.include(shown, 'Different tools')
+        assert.notInclude(shown, 'private/')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it.live('editing a server requires the actual values for hidden fields', () =>
     Effect.scoped(
       Effect.gen(function* () {

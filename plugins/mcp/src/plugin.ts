@@ -154,6 +154,14 @@ const migrations = [
       yield* sql`ALTER TABLE mcp_servers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0`
     }),
   },
+  {
+    id: '006-server-revision',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE mcp_servers ADD COLUMN revision TEXT NOT NULL DEFAULT ''`
+      yield* sql`UPDATE mcp_servers SET revision = hex(randomblob(16))`
+    }),
+  },
 ]
 
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
@@ -225,10 +233,19 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
       Effect.map(rows => rows.length > 0),
       Effect.mapError(SqlFailure.of),
     ),
-  put: (config: ServerConfig) =>
+  reports: sql<{ readonly config: string; readonly revision: string }>`SELECT config, revision FROM mcp_servers ORDER BY name`.pipe(
+    Effect.flatMap(rows => Effect.forEach(rows, row => Effect.map(decodeConfig(row.config), server => ({ server, revision: row.revision })))),
+    Effect.mapError(SqlFailure.of),
+  ),
+  put: (config: ServerConfig, expected?: string, replace = true) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()})
-          ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(SqlFailure.of)),
+      (expected === undefined
+        ? sql`INSERT INTO mcp_servers (name, config, updated_at, revision) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()}, hex(randomblob(16)))
+              ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at, revision = excluded.revision
+              WHERE ${replace ? 1 : 0} = 1 RETURNING name`
+        : sql`UPDATE mcp_servers SET config = ${text}, updated_at = ${WallClock.currentTimeMillis()}, revision = hex(randomblob(16))
+              WHERE name = ${config.name} AND revision = ${expected} AND ${replace ? 1 : 0} = 1 RETURNING name`
+      ).pipe(Effect.map(rows => rows.length > 0), Effect.mapError(SqlFailure.of)),
     ),
   /** The saved tool list of each server, kept only where it was saved under the server's current config. */
   savedTools: (configs: ReadonlyArray<ServerConfig>) =>
@@ -475,27 +492,28 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           name: 'store',
           run: input =>
             Effect.gen(function* () {
-              const stored = yield* store.all
-              const selected = input.name === undefined ? stored : stored.filter(server => server.name === input.name)
+              const stored = yield* store.reports
+              const selected = input.name === undefined ? stored : stored.filter(row => row.server.name === input.name)
               if (input.name !== undefined && selected.length === 0)
                 return yield* new McpServerNotFound({
                   name: McpServerAsks.displayName(input.name),
                   message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
 
-              return selected.map(redactConfig)
+              return selected.map(({ server, revision }) => ({ ...redactConfig(server), ...(input.includeRevision ? { revision } : {}) }))
             }),
         }),
         contribute(mcpServersAdd).impl({
           name: 'pool',
           run: input =>
             Effect.gen(function* () {
-              if (input.replace !== true && (yield* store.has(input.server.name)))
+              if (!(yield* store.put(input.server, input.expectedRevision, input.replace === true)))
                 return yield* new McpServerConflict({
                   name: input.server.name,
-                  message: `an MCP server named ${input.server.name} exists; pass replace: true to change it, or pick another name`,
+                  message: input.expectedRevision === undefined
+                    ? `an MCP server named ${input.server.name} exists; pass replace: true to change it, or pick another name`
+                    : 'The stored server changed. Preview the import and review the selection again.',
                 })
-              yield* store.put(input.server)
               yield* refreshKernel
               const status = statusOf(input.server.name)
               if (status === undefined)

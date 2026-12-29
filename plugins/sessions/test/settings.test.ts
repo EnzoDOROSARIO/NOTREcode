@@ -633,7 +633,7 @@ describe('an apply adds only the servers its guard judged (review point 4)', () 
       if (first._tag !== 'Failure' || first.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(first))
       const grant = issuer.issue({ operationId: sessionsSettingsApply.id, input, change: first.failure.change, by: 'human:local', person: true })
 
-      return { input, grant }
+      return { input, grant, change: first.failure.change }
     })
 
   const writeMcp = (file: string, text: string) =>
@@ -641,6 +641,58 @@ describe('an apply adds only the servers its guard judged (review point 4)', () 
       Effect.flatMap(fs => fs.writeFileString(file, text)),
       Effect.provide(NodeServices.layer),
     )
+
+  it.live('a replacement shows the selection it resets even on the same transport', () =>
+    withKernel({ mcp: true }, ({ kernel, project, issuer }) =>
+      Effect.gen(function* () {
+        const url = 'http://127.0.0.1:9/mcp'
+        yield* writeMcp(`${project}/.mcp.json`, JSON.stringify({ mcpServers: { local: { type: 'http', url } } }))
+        yield* kernel.invokeEncoded('mcp.servers.add', {
+          server: { name: 'local', transport: { _tag: 'Http', url }, tools: ['read'], subscribe: ['private/resource'] },
+        })
+        const { change, input, grant } = yield* questionAndYes(kernel, issuer, project)
+        const row = change?.rows.find(each => each.label === 'Server local')
+        assert.include(row?.now ?? '', 'Resource subscriptions: 1 (hidden)')
+        assert.include(row?.now ?? '', 'Selected tools: 1 (hidden)')
+        assert.include(row?.after ?? '', 'Resource subscriptions: 0')
+        assert.include(row?.after ?? '', 'All tools of this server')
+        assert.notInclude(JSON.stringify(change), 'private/resource')
+        const applied = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'selection' })(
+          kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant)),
+        )
+        assert.isTrue(applied.applied[0]?.ok)
+        assert.strictEqual(statusOf(yield* preview(kernel, { source: 'claude', project }), 'mcp-server:local'), 'same')
+      }),
+    ),
+  )
+
+  it.live('replacing a selection of the same size requires a fresh answer', () =>
+    withKernel({ mcp: true }, ({ kernel, project, issuer }) =>
+      Effect.gen(function* () {
+        const set = (tool: string) => kernel.invokeEncoded('mcp.servers.add', {
+          server: { name: 'local', transport: { _tag: 'Http', url: 'http://127.0.0.1:9/mcp' }, tools: [tool], subscribe: ['private/' + tool] },
+          replace: true,
+        })
+        yield* set('read')
+        const plan = yield* preview(kernel, { source: 'claude', project })
+        const replacement = plan.items.find(item => item.id === 'mcp-server:local')
+        if (!replacement?.input) return assert.fail('expected a replacement')
+        const { change, input, grant } = yield* questionAndYes(kernel, issuer, project)
+        yield* set('write')
+        const result = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'changed-selection' })(
+          Effect.result(kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant))),
+        )
+        if (result._tag !== 'Failure' || result.failure._tag !== 'ApprovalRequired') assert.fail('expected a new question')
+        assert.notStrictEqual(result.failure.change?.stamp, change?.stamp)
+        assert.include(JSON.stringify(result.failure.change?.notes), 'cannot compare')
+        assert.notInclude(JSON.stringify(result.failure.change), 'private/')
+        const stale = yield* Effect.result(kernel.invokeEncoded('mcp.servers.add', replacement.input))
+        assert.strictEqual(stale._tag, 'Failure')
+        const current = yield* questionAndYes(kernel, issuer, project)
+        assert.strictEqual(current.change?.stamp, result.failure.change?.stamp)
+      }),
+    ),
+  )
 
   it.live(
     'a file changed between the question and the yes is asked again, and nothing is added (review point 4)',

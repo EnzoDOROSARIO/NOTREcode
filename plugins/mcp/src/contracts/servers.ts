@@ -196,7 +196,11 @@ export const mcpServersAdd = defineOperation({
   exposure: ['admin'],
   description:
     'Register an MCP server (stdio command or HTTP URL) and expose its tools as `mcp.<name>.<tool>` operations. Header and environment values may be `secret:ALIAS`. Runs only when the user asked; `mcp.servers.remove` reverses it.',
-  input: Schema.Struct({ server: ServerConfig, replace: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    server: ServerConfig,
+    replace: Schema.optionalKey(Schema.Boolean),
+    expectedRevision: Schema.optionalKey(Schema.NonEmptyString),
+  }),
   output: ServerStatus,
   error: ServersError,
 })
@@ -249,6 +253,7 @@ export const mcpServersEnable = defineOperation({
 })
 
 export const ServerConfigReport = Schema.Struct({
+  revision: Schema.optionalKey(Schema.String),
   /** The stored configuration with every credential-looking literal (by name or shape) replaced by a `secret:<KEY>` reference. */
   server: ServerConfig,
   /** `<header or env name>` values that were literals and are shown as references instead. */
@@ -262,7 +267,7 @@ export const mcpServersConfig = defineOperation({
   exposure: ['admin'],
   description:
     'The stored configuration of MCP servers (all, or `name`): transport, command or URL, arguments, tool filter. A header or environment value that looks like a credential (its name, or a token shape) is only ever shown as a `secret:ALIAS` reference: a literal one becomes `secret:<KEY>` and is listed in `redacted`, so the result is safe to export or share.',
-  input: Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ name: Schema.optionalKey(Schema.String), includeRevision: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(ServerConfigReport),
   error: ServersError,
 })

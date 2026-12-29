@@ -39,7 +39,7 @@ const addsFingerprint = (items: ReadonlyArray<ImportItem>) => JSON.stringify(ite
 
 const decodeServers = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ server: Schema.Struct({ name: Schema.String, transport: Schema.Json }), redacted: Schema.optionalKey(Schema.Array(Schema.String)) }),
+    Schema.Struct({ server: McpServerLike, revision: Schema.NonEmptyString, redacted: Schema.Array(Schema.String) }),
   ),
 )
 
@@ -159,10 +159,10 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
         const present = (id: string) => Effect.map(Effect.option(kernel.operation(id)), Option.isSome)
 
         const servers = (yield* present('mcp.servers.config'))
-          ? yield* kernel.invokeEncoded('mcp.servers.config', {}).pipe(
+          ? yield* kernel.invokeEncoded('mcp.servers.config', { includeRevision: true }).pipe(
               Effect.flatMap(decodeServers),
-              Effect.map(rows => new Map(rows.map(row => [row.server.name, row.server.transport]))),
-              Effect.orElseSucceed((): ReadonlyMap<string, Schema.Json> | null => null),
+              Effect.map(rows => new Map(rows.map(row => [row.server.name, { ...hideRedacted(row.server, row.redacted), revision: row.revision }]))),
+              Effect.orElseSucceed(() => null),
             )
           : null
 
@@ -220,7 +220,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
           const items = planItems({ source: input.source, settings: read.settings, current })
           yield* Effect.annotateCurrentSpan({ source: input.source, items: items.length, secrets: new Set(items.flatMap(item => item.secrets)).size })
 
-          return { source: input.source, files: settingsFiles, items }
+          return { source: input.source, files: settingsFiles, items, servers: current.servers }
         }).pipe(Effect.withSpan('sessions settings preview'))
 
       /** The items an apply runs: `new` by default, or the named ones unless their status says there is nothing to do. */
@@ -284,16 +284,6 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
       // one question names each of them, and the yes covers exactly those. The inner calls then run as this service.
       const guardApply = (input: typeof sessionsSettingsApply.input.Type) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const readStored: ReadStored = name =>
-            Effect.gen(function* () {
-              const rows = yield* kernel.invokeEncoded('mcp.servers.config', {}).pipe(Effect.flatMap(decodeServers))
-              const row = rows.find(entry => entry.server.name === name)
-              if (row === undefined) return Option.none<McpServerLike>()
-              const server = yield* Schema.decodeUnknownEffect(McpServerLike)(row.server)
-
-              return Option.some(hideRedacted(server, row.redacted ?? []))
-            })
           const planned = yield* preview(input.project === undefined ? { source: input.source } : { source: input.source, project: input.project }).pipe(
             Effect.option,
           )
@@ -313,6 +303,7 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
               `an MCP server in the settings plan for ${input.source} cannot be read, so it cannot be shown. Next: run \`notre sessions settings preview --source ${input.source}\` to see why, then apply again.`,
             )
           const servers = decoded.flatMap(server => (Option.isSome(server) ? [server.value] : []))
+          const readStored: ReadStored = name => Effect.succeed(Option.fromUndefinedOr(planned.value.servers?.get(name)))
           const verdict = yield* McpServerAsks.judgeServerAdds(readStored, sessionsSettingsApply.id, turnOperations)(servers)
           if (verdict._tag !== 'Deny') judgedAdds.set(input, addsFingerprint(adds))
 
@@ -320,7 +311,11 @@ export const settingsImportPlugin = (options: SettingsImportOptions = {}) =>
         })
 
       return [
-        contribute(sessionsSettingsPreview).impl({ name: 'files', strength: 'default', run: preview }),
+        contribute(sessionsSettingsPreview).impl({
+          name: 'files',
+          strength: 'default',
+          run: input => Effect.map(preview(input), ({ source, files, items }) => ({ source, files, items })),
+        }),
         contribute(sessionsSettingsApply).impl({ name: 'files', strength: 'default', run: apply }),
         contribute(sessionsSettingsApply).admit({ name: 'server-asks', guard: guardApply }),
       ]

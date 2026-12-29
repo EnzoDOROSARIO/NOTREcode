@@ -536,7 +536,17 @@ const askedChange = (options: {
   const names = options.servers.map(each => visible(each.server.name)).join(', ')
   for (const { server, stored, switching } of options.servers) {
     if (switching) rows.push({ label: `Switched ${visible(server.name)}`, now: 'off', after: 'on' })
-    rows.push({ label: `Server ${visible(server.name)}`, now: Option.isSome(stored) ? render(stored.value) : 'none', after: render(server) })
+    const after = [render(server)]
+    if (Option.isSome(stored) && !switching) {
+      for (const field of ['subscribe', 'tools'] as const) {
+        const before = stored.value[field]
+        const next = server[field]
+        if (!before?.length || before.length !== next?.length || before.includes(HIDDEN)) continue
+        if (before.some((value, index) => value !== next[index]))
+          after.push(field === 'subscribe' ? 'Different subscriptions (hidden)' : 'Different tools (hidden)')
+      }
+    }
+    rows.push({ label: `Server ${visible(server.name)}`, now: Option.isSome(stored) ? render(stored.value) : 'none', after: after.join(' · ') })
   }
   const secretRows = (pick: (each: (typeof options.servers)[number]) => McpServerLike | undefined) =>
     options.servers.flatMap(each => {
@@ -556,7 +566,13 @@ const askedChange = (options: {
     target: `${options.operation}:${names}`,
     stamp: stampOf(JSON.stringify({ operation: options.operation, servers: options.servers.map(each => [each.server, Option.getOrNull(each.stored)]) })),
     rows,
-    notes: ['A yes covers exactly the servers shown. Each server runs with the environment and headers above.'],
+    notes: [
+      'A yes covers exactly the servers shown. Each server runs with the environment and headers above.',
+      ...(options.servers.some(({ stored }) => Option.isSome(stored) &&
+        (stored.value.subscribe?.includes(HIDDEN) || stored.value.tools?.includes(HIDDEN)))
+        ? ['The card cannot compare hidden subscriptions or tool names. Equal counts can describe different selections.']
+        : []),
+    ],
   }
 }
 

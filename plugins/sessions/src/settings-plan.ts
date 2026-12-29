@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import type { McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
 import type { HarnessSource, ImportItem, ImportStatus } from './settings-contracts.ts'
 import type { HarnessMcpServer, HarnessSettings, HarnessTransport } from './settings-readers.ts'
 
@@ -16,7 +17,7 @@ export interface CurrentRule {
 
 export interface CurrentSettings {
   /** Stored MCP configurations by name; null when the mcp plugin is not loaded. */
-  readonly servers: ReadonlyMap<string, Schema.Json> | null
+  readonly servers: ReadonlyMap<string, McpServerLike & { readonly revision: string }> | null
   /** Saved deny rules by name; null when the policies plugin is not loaded. */
   readonly rules: ReadonlyMap<string, CurrentRule> | null
   /** The effective `approvals.mode`; null when the config plugin is not loaded. */
@@ -414,9 +415,11 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
     }
   const planned = transportInput(name, server.transport)
   const existing = input.current.servers === null ? undefined : input.current.servers.get(name)
-  const existingView = existing === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(TransportView)(existing))
+  const existingView = existing === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(TransportView)(existing.transport))
   const plannedView = Option.getOrUndefined(Schema.decodeUnknownOption(TransportView)(planned.input))
-  const unchanged = existingView !== undefined && plannedView !== undefined && transportFingerprint(existingView) === transportFingerprint(plannedView)
+  // The source supplies no selection. Even an empty tool list differs from all tools.
+  const unchanged = existing?.tools === undefined && !existing?.subscribe?.length &&
+    existingView !== undefined && plannedView !== undefined && transportFingerprint(existingView) === transportFingerprint(plannedView)
   const status = statusOfServer(input.current, existing, unchanged)
   const counts =
     server.transport.kind === 'stdio' ? `${server.transport.args.length} args, ${planned.secrets.length} env var(s)` : `${planned.secrets.length} header(s)`
@@ -431,13 +434,15 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
     status,
     summary: server.transport.kind === 'stdio' ? `stdio: ${server.transport.command} (${counts})` : `http: ${server.transport.url} (${counts})`,
     operation: status === 'unavailable' ? null : 'mcp.servers.add',
-    input: status === 'unavailable' ? null : status === 'differs' ? { ...addInput, replace: true } : addInput,
+    input: status === 'unavailable' ? null : status === 'differs' && existing !== undefined
+      ? { ...addInput, replace: true, expectedRevision: existing.revision }
+      : addInput,
     secrets: status === 'unavailable' ? [] : planned.secrets,
     reason,
   }
 }
 
-const statusOfServer = (current: CurrentSettings, existing: Schema.Json | undefined, unchanged: boolean): ImportStatus => {
+const statusOfServer = (current: CurrentSettings, existing: McpServerLike | undefined, unchanged: boolean): ImportStatus => {
   if (current.servers === null) return 'unavailable'
   if (existing === undefined) return 'new'
   return unchanged ? 'same' : 'differs'
@@ -446,7 +451,7 @@ const statusOfServer = (current: CurrentSettings, existing: Schema.Json | undefi
 const reasonOfServer = (status: ImportStatus, bearer: string | null): string | null => {
   if (status === 'unavailable') return 'the mcp plugin is not loaded, so servers cannot be imported'
   if (status === 'same') return bearer ?? 'an MCP server with the same transport is already configured'
-  if (status === 'differs') return bearer ?? 'an MCP server with this name has a different transport; importing replaces it'
+  if (status === 'differs') return bearer ?? 'importing replaces this server configuration and uses all its tools without resource subscriptions'
   return bearer
 }
 
