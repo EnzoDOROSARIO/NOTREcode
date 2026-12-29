@@ -1032,7 +1032,12 @@ describe('a visual review another thread asked, sent from the thread it was rela
         .subscription(
           reading,
           QuestionCardMessage.Read({
-            questions: [sent({ review: { pictures: ['after-9', 'before-9'], changes: [header] }, answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })],
+            questions: [
+              sent({
+                review: { pictures: ['after-9', 'before-9'], changes: [header] },
+                answer: { selected: ['Good'], custom: null, by: 'person:alice', at: 1_796_490_060_000 },
+              }),
+            ],
             thread: 't-1',
           }),
         )
