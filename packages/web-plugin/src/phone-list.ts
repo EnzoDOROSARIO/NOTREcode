@@ -4,27 +4,24 @@ import { pageSettings } from './page-settings.ts'
 import { ScrollPlace } from './scroll-place.ts'
 
 /** Change the order of whole groups and their rows together, including the order walked by the keyboard. */
-export const phoneRows = <A>(rows: ReadonlyArray<A>, bottom: boolean) => bottom ? rows.toReversed() : rows
+export const phoneRows = <A>(rows: ReadonlyArray<A>, bottom: boolean) => (bottom ? rows.toReversed() : rows)
 
 export const phoneListOrder = Stream.suspend(() => {
   const media = globalThis.matchMedia?.('(max-width: 767px)')
   if (!media) return Stream.make(false)
   const widths = Stream.concat(Stream.make(media.matches), Stream.fromEventListener<Event>(media, 'change').pipe(Stream.map(() => media.matches)))
-  return Stream.zipLatest(widths, pageSettings.of().follow(['web.newestAtBottom'])).pipe(
-    Stream.map(([phone, [setting]]) => phone && setting !== false),
-  )
+  return Stream.zipLatest(widths, pageSettings.of().follow(['web.newestAtBottom'])).pipe(Stream.map(([phone, [setting]]) => phone && setting !== false))
 })
 
 /**
  * Follow the newest edge until a person scrolls away. Like the timeline, measure the same row on both sides
  * of a change and move only by the distance the browser left over. A keyed row may get a new DOM node.
  * A box that scrolls from its end (`column-reverse`, whose rows may also be placed by `order`) counts its offset
- * from the bottom, and its rows need not stand in the order they are drawn.
+ * from the bottom, and its rows need not stand in the order they are drawn. Mount it only on a box whose newest rows
+ * sit at the bottom: a list in reading order keeps its place by itself, and leaving the order takes the box to its top.
  */
-export const KeepListPlace = Mount.make(
-  'KeepListPlace',
-  { args: { bottom: Schema.Boolean, attribute: Schema.String, scope: Schema.String } },
-  (box: HTMLElement, initial, changes) => Effect.gen(function* () {
+export const KeepListPlace = Mount.make('KeepListPlace', { args: { attribute: Schema.String, scope: Schema.String } }, (box: HTMLElement, initial, changes) =>
+  Effect.gen(function* () {
     let order = initial
     // A bounded result window can drop its first row on refresh. Keep the other visible rows too.
     const anchors = new Map<string, number>()
@@ -39,7 +36,7 @@ export const KeepListPlace = Mount.make(
     const remember = () => {
       anchors.clear()
       height = box.scrollHeight
-      if (!order.bottom || atNewest()) return
+      if (atNewest()) return
       const bounds = box.getBoundingClientRect()
       for (const row of rows()) {
         const rect = row.getBoundingClientRect()
@@ -49,7 +46,7 @@ export const KeepListPlace = Mount.make(
       }
     }
     const restore = () => {
-      if (!order.bottom || !box.clientHeight) return
+      if (!box.clientHeight) return
       if (anchors.size === 0) ScrollPlace.to(box, fromEnd() ? 0 : box.scrollHeight)
       else {
         for (const row of rows()) {
@@ -90,16 +87,23 @@ export const KeepListPlace = Mount.make(
       box.addEventListener('scroll', onScroll)
       restore()
     }
-    yield* Effect.addFinalizer(() => Effect.sync(stop))
-    if (order.bottom) start()
-    yield* Stream.runForEach(changes, next => Effect.sync(() => {
-      if (next.bottom === order.bottom && next.scope === order.scope) return
-      stop()
-      anchors.clear()
-      if (order.bottom && !next.bottom) ScrollPlace.to(box, 0)
-      order = next
-      if (order.bottom) start()
-    }))
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        stop()
+        ScrollPlace.to(box, 0)
+      }),
+    )
+    start()
+    yield* Stream.runForEach(changes, next =>
+      Effect.sync(() => {
+        if (next.scope === order.scope && next.attribute === order.attribute) return
+        stop()
+        anchors.clear()
+        order = next
+        start()
+      }),
+    )
+
     return Component.noop
   }),
 )

@@ -513,8 +513,10 @@ export const PullRequestsNoDeps = Def.make({
       return item === undefined ? $ : $.emit(IslandEvents.RunCommand({ command: 'thread.new', input: { draft: draftFor(item) } }))
     },
   },
-  view: (h, model) =>
-    h.div
+  view: (h, model) => {
+    // Rows with their newest at the bottom keep the row being read in place; rows in reading order need no help.
+    const content = h.div.class(styles.content).attr('data-bottom', model.bottom ? '' : undefined)
+    return h.div
       .class(panelClasses.pageLane, styles.page)
       .attr('data-pull-requests', model.answer?.repository ?? '')
       .attr('aria-busy', String(model.loading))
@@ -544,13 +546,11 @@ export const PullRequestsNoDeps = Def.make({
               .on('click', PullRequestsMessage.ClickedRefresh())
               .children(h.span.class(iconMasks.refresh).attr('aria-hidden', 'true')),
           ),
-        h.div
-          .class(styles.content)
-          .attr('data-bottom', model.bottom ? '' : undefined)
-          .onMount(KeepListPlace({ bottom: model.bottom, attribute: 'data-pull-request', scope: model.list }))
+        (model.bottom ? content.onMount(KeepListPlace({ attribute: 'data-pull-request', scope: model.list })) : content)
           .attr('data-rows', hasRows(model) ? '' : undefined)
           .children(contentView(h, model)),
-      ),
+      )
+  },
   subscriptions: () => [
     Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => PullRequestsMessage.ListOrder({ bottom })))),
     Subscription.make(

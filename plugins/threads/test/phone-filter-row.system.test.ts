@@ -59,7 +59,11 @@ describe('web: a phone filters its threads in one tap', () => {
           const view = { ...phone('light'), height: 540 }
           const page = yield* session.open(view)
           const create = (title: string) => session.invoke('threads.create', { title, message: 'Tidy up.' })
-          yield* Effect.forEach(Array.from({ length: 51 }, (_, index) => index), index => create(`Chore ${index}`), { concurrency: 5 })
+          yield* Effect.forEach(
+            Array.from({ length: 51 }, (_, index) => index),
+            index => create(`Chore ${index}`),
+            { concurrency: 5 },
+          )
           yield* Effect.promise(() => page.reload())
           yield* openThreads(page, view)
           const selector = '[data-section="earlier"] [data-thread]'
@@ -83,7 +87,12 @@ describe('web: a phone filters its threads in one tap', () => {
             )
           const check = (line: { id: string | null; y: number }, reason: string) =>
             Effect.gen(function* () {
-              const y = yield* Effect.promise(() => page.locator(`[data-thread="${line.id}"]`).first().evaluate(node => node.getBoundingClientRect().top))
+              const y = yield* Effect.promise(() =>
+                page
+                  .locator(`[data-thread="${line.id}"]`)
+                  .first()
+                  .evaluate(node => node.getBoundingClientRect().top),
+              )
               assert.closeTo(y, line.y, 1, reason)
             })
           const initial = yield* read(true)

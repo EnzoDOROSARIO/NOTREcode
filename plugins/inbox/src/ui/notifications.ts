@@ -587,7 +587,7 @@ export const NotificationInboxNoDeps = Definition.make({
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => InboxMessage.ListOrder({ bottom })))),
+    model.drawn && Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => InboxMessage.ListOrder({ bottom })))),
     model.drawn && Subscription.make('notification-inbox', [model.view, model.asked], ([view]) => rowsRead(view)),
     // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
     InboxRows.writersOf(model.items).length !== 0 && ProfilePictures.watch(InboxRows.writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
@@ -920,6 +920,8 @@ export const NotificationInboxNoDeps = Definition.make({
               ),
             )
     const anyUnread = countOf(model.counts, model.view) > 0 || model.items.some(item => item.status === 'unread')
+    // Rows with their newest at the bottom keep the row being read in place; rows in reading order need no help.
+    const content = h.div.class(styles.content).attr('data-bottom', model.bottom ? '' : undefined)
     return h.section
       .attr('id', 'notification-inbox')
       .attr('data-panel-page', '')
@@ -947,10 +949,7 @@ export const NotificationInboxNoDeps = Definition.make({
           .children(
             InboxRows.tabList(h, { active: model.view, counts: model.counts, marker: 'data-inbox-view', onPick: view => InboxMessage.Viewed({ view }) }),
           ),
-        h.div
-          .class(styles.content)
-          .attr('data-bottom', model.bottom ? '' : undefined)
-          .onMount(KeepListPlace({ bottom: model.bottom, attribute: 'data-inbox-item', scope: model.view }))
+        (model.bottom ? content.onMount(KeepListPlace({ attribute: 'data-inbox-item', scope: model.view })) : content)
           .attr('data-rows', waitingForRows() !== undefined || model.items.length > 0 || model.answered.length > 0 ? '' : undefined)
           .children(
             model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),

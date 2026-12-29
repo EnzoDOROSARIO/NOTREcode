@@ -63,6 +63,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/phone-look': 'the switch of the floating phone look: what it draws loads on its own while the look is on',
     '@notrecode/web-plugin/composer': "the page's composer, lent to plugins",
     '@notrecode/web-plugin/page-sources': 'page services',
+    '@notrecode/web-plugin/phone-list': 'phone row order and the kept reading place',
     '@notrecode/web-plugin/reach-edge': 'scroll prefetch',
     '@notrecode/web-plugin/theme-decoration': 'theme pictures',
     '@notrecode/web-plugin/theme-scene': 'theme pictures',

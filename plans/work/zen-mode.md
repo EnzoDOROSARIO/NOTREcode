@@ -82,7 +82,7 @@ The council (Opus and Flash; no Astra account here) read ZM8 to ZM12 and ZM14 to
 | --- | --- | --- |
 | Appearance | `DECIDED` (lead, PR 153 group 3) | Newest at the bottom (`web.newestAtBottom`) defaults to on for Threads, Inbox and Pull requests on phones. Off restores newest first. Desktop keeps its original order. |
 | Reading place | `DECIDED` | Draw rows in the order people see and navigate them. Share the timeline’s scroll writer. Remember visible rows across a refresh or a page of older results. The first probe measured a 20 px jump as 30 threads became 51. |
-| Verification | `OPEN` | Resume here after the steady rows change lands. Check both orders, keyboard focus, incoming and older rows, matching desktop captures and phone pairs. A real iPhone remains unchecked. |
+| Verification | `DONE` except a real iPhone | Both orders at 390x844 and 1280x800 before and after, approved by the owner (review 8e5f82cd, 2026-12-29). The system tests for incoming rows, older rows and the chips beside a floating New pass. A real iPhone remains unchecked. |
 
 ## Visual council
 

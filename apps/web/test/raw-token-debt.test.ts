@@ -379,7 +379,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
   // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
-  // The filter row runs to both edges of the phone and its thumb targets reach up to the search: negative margins.
+  // The filter row runs to both edges of the phone: a negative margin.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
     recipe: 'styles.filterRow.phone',
@@ -387,11 +387,44 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '-16px',
     count: 1,
   },
+  // A phone's bar and rows run to its edges and give their padding back, by the list's own side room (16 px unless set).
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
-    recipe: 'styles.filterRow.phone',
-    property: 'marginTop',
-    value: '-6px',
+    recipe: 'styles.bar.phone',
+    property: 'marginInline',
+    value: 'calc(-1 * var(--list-pad, 16px))',
+    count: 1,
+  },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.bar.phone', property: 'paddingInline', value: 'var(--list-pad, 16px)', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.rows.phone',
+    property: 'marginInline',
+    value: 'calc(-1 * var(--list-pad, 16px))',
+    count: 1,
+  },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rows.phone', property: 'paddingInline', value: 'var(--list-pad, 16px)', count: 1 },
+  // Newest at the bottom: each block takes its place from its index, so the newest stands lowest; `order` has no token.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.risen.phone.[data-bottom] &.& > li',
+    property: 'order',
+    value: 'calc(-1 * var(--at, 0))',
+    count: 1,
+  },
+  // A floating New (56 px and its 8 px gap) stands over the bar's end: the search and the chips end before it.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.searchBox.body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &.phone',
+    property: 'marginInlineEnd',
+    value: '64px',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.filterRow.body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &.phone',
+    property: 'marginInlineEnd',
+    value: '64px',
     count: 1,
   },
   {

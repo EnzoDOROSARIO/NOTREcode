@@ -8225,7 +8225,8 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const withChildren = (thread: Thread, at: number) =>
         openedTree(thread).flatMap(entry => {
           if (entry.line === 'more') return [moreChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through)]
-          if (entry.line === 'waiting' || entry.line === 'finished') return [heldChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through, entry.line)]
+          if (entry.line === 'waiting' || entry.line === 'finished')
+            return [heldChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through, entry.line)]
           if (entry.line === 'loading') return loadingChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through)
           if (entry.line === 'failed')
             return [failedChildren(entry.thread, at, entry.depth, entry.rowKey, entry.through, model.childReads[entry.thread.id]?.error ?? '')]
@@ -9132,6 +9133,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const card = rowCard()
       const searchShown = !quietHead || model.searchOpen || model.query.trim() !== ''
       const filterRow = filterRowView()
+      // Rows with their newest at the bottom keep the row being read in place; rows in reading order need no help. The key
+      // keeps the same box, its scroll and its kept place, when the quiet head drops the lines above it.
+      const rowsBox = h.div
+        .key('list-rows')
+        .attr('data-list-rows', '')
+        .attr('data-bottom', model.bottom ? '' : undefined)
+        .class(model.compact ? styles.whole : styles.rows)
       const list = h.div
         .attr('id', domId('thread-list'))
         .class(
@@ -9219,27 +9227,25 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ...selectionBar(),
               filterRow,
             ),
-          h.div
-            .attr('data-list-rows', '')
-            .attr('data-bottom', model.bottom ? '' : undefined)
-            .class(model.compact ? styles.whole : styles.rows)
-            .onMount(KeepListPlace({ bottom: model.bottom && !model.compact && !boardDrawn, attribute: 'data-thread', scope: `${model.filter}|${model.project}|${model.by}` }))
-            .children(
-              summaryView(),
-              ...(boardDrawn ? [boardView()] : [listView()]),
-              ...(searchActive && !model.searching && model.notSearched.length > 0
-                ? [
-                    h.p
-                      .attr('id', domId('threads-not-searched'))
-                      .class(styles.empty)
-                      .children(`Not searched: ${model.notSearched.join(', ')}`),
-                  ]
-                : []),
-              ...(searchActive && model.searchNote !== ''
-                ? [h.p.attr('id', domId('threads-search-note')).class(styles.empty).attr('role', 'status').children(model.searchNote)]
-                : []),
-              ...listSlot('threads.list-foot'),
-            ),
+          (model.bottom && !model.compact && !boardDrawn
+            ? rowsBox.onMount(KeepListPlace({ attribute: 'data-thread', scope: `${model.filter}|${model.project}|${model.by}` }))
+            : rowsBox
+          ).children(
+            summaryView(),
+            ...(boardDrawn ? [boardView()] : [listView()]),
+            ...(searchActive && !model.searching && model.notSearched.length > 0
+              ? [
+                  h.p
+                    .attr('id', domId('threads-not-searched'))
+                    .class(styles.empty)
+                    .children(`Not searched: ${model.notSearched.join(', ')}`),
+                ]
+              : []),
+            ...(searchActive && model.searchNote !== ''
+              ? [h.p.attr('id', domId('threads-search-note')).class(styles.empty).attr('role', 'status').children(model.searchNote)]
+              : []),
+            ...listSlot('threads.list-foot'),
+          ),
           rowMenu(),
           ...(card === null ? [] : [card]),
         )
