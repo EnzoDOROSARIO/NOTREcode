@@ -477,10 +477,7 @@ it.effect('Runs keeps the result visible and copies the full reference alone; Ch
             ['Unit', '1234567890abcdef', 'Failed'],
             ['Build', '000123', 'Passed'],
           ]),
-          c('Changes', [
-            ['src/a.ts', 12, 3, 'modified'],
-            ['src/b.ts'],
-          ]),
+          c('Changes', [['src/a.ts', 12, 3, 'modified'], ['src/b.ts']]),
         ]),
       ),
       {},
@@ -505,14 +502,7 @@ it.effect('empty reports say what is empty and long reports disclose every remai
   Effect.gen(function* () {
     const rows = Array.from({ length: 7 }, (_, index) => ['Unit', String(index)])
     const s = yield* HtmlScene.make(previewOf(c('Card', 'Report', [c('Runs', []), c('Changes', []), c('Runs', rows)])), {})
-    s.expect(exact('No runs'))
-      .toExist()
-      .expect(exact('No changes'))
-      .toExist()
-      .expect(exact('3 more runs'))
-      .toExist()
-      .expect(Locator.tag('li'))
-      .toHaveCount(7)
+    s.expect(exact('No runs')).toExist().expect(exact('No changes')).toExist().expect(exact('3 more runs')).toExist().expect(Locator.tag('li')).toHaveCount(7)
   }),
 )
 
@@ -521,7 +511,10 @@ it.effect('a single report uses the card title and keeps even the fifth failure 
     const failures = Array.from({ length: 5 }, (_, i) => ['Check', String(i), 'Failed'])
     const rows = [['Build', 'abc', 'Passed'], ...failures, ['Test', 'def', 'Passed']]
     const s = yield* HtmlScene.make(previewOf(c('Card', 'Report', [c('Runs', rows)])), {})
-    s.expect(exact('Runs')).toBeAbsent().expect(Locator.tag('details')).toHaveText(/2 more runsBuildPassedabcTestPasseddef/u)
+    s.expect(exact('Runs'))
+      .toBeAbsent()
+      .expect(Locator.tag('details'))
+      .toHaveText(/2 more runsBuildPassedabcTestPasseddef/u)
   }),
 )
 
@@ -556,10 +549,7 @@ describe('TestRun and Changes', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(
         previewOf(
-          c('Card', 'Runs', [
-            c('TestRun', [0, 1], '1s', [['src/a.test.ts:18', 'a', 'boom']]),
-            c('TestRun', [0, 1], '1s', [['src/b.test.ts:20', 'b', 'bang']]),
-          ]),
+          c('Card', 'Runs', [c('TestRun', [0, 1], '1s', [['src/a.test.ts:18', 'a', 'boom']]), c('TestRun', [0, 1], '1s', [['src/b.test.ts:20', 'b', 'bang']])]),
         ),
         {},
       )
@@ -584,10 +574,7 @@ describe('TestRun and Changes', () => {
 
   it.effect('Changes shows the total line, four rows and folds the rest; pressing a row opens it as a change; a row without counts shows none', () =>
     Effect.gen(function* () {
-      const changes: ReadonlyArray<Value> = [
-        ['src/f1.ts', 12, 3, 'added'],
-        ...Array.from({ length: 6 }, (_, index): Value => [`src/f${String(index + 2)}.ts`]),
-      ]
+      const changes: ReadonlyArray<Value> = [['src/f1.ts', 12, 3, 'added'], ...Array.from({ length: 6 }, (_, index): Value => [`src/f${String(index + 2)}.ts`])]
       const s = yield* HtmlScene.make(previewOf(c('Changes', changes)), {})
       s.expect(Locator.attr('data-file-change-total')).toHaveText(/^7 files changed/u)
       s.expect(Locator.inside(Locator.attr('data-file-change-total'), Locator.text('+12', { exact: true }))).toExist()
@@ -624,10 +611,7 @@ describe('TestRun and Changes', () => {
 
   it.effect('TestRun marks a listed file with failures as failed and counts its failures without exceeding its tests', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(
-        previewOf(c('TestRun', [3, 1], '1s', [['src/a.test.ts:4', 'suite > fails', 'boom']], [['src/a.test.ts', 4]])),
-        {},
-      )
+      const s = yield* HtmlScene.make(previewOf(c('TestRun', [3, 1], '1s', [['src/a.test.ts:4', 'suite > fails', 'boom']], [['src/a.test.ts', 4]])), {})
       const row = Locator.attr('data-test-file', 'src/a.test.ts')
       s.expect(row).toExist()
       s.expect(Locator.inside(row, Locator.text('1/4 failed', { exact: true }))).toExist()

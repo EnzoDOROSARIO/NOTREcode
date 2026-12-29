@@ -50,10 +50,7 @@ const styles = {
 const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const
 const statusLabel = { added: 'added', modified: 'modified', deleted: 'deleted', renamed: 'renamed' } as const
 
-const visibleCounts = (
-  additions: number | undefined,
-  deletions: number | undefined,
-) => {
+const visibleCounts = (additions: number | undefined, deletions: number | undefined) => {
   const hideAdditions = additions === 0 && deletions !== undefined && deletions > 0
   const hideDeletions = deletions === 0 && additions !== undefined && additions > 0
   return { additions: hideAdditions ? undefined : additions, deletions: hideDeletions ? undefined : deletions }

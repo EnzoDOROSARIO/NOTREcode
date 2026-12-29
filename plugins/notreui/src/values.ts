@@ -101,12 +101,14 @@ const table =
     return (tableData(rest)?.head.length ?? 0) > 0 ? [] : shapeless(name, rest[0], `${name}(["Column", …], [[cell, …], …])`)
   }
 
-const references = (name: string) => (args: Args): ReadonlyArray<string> => {
-  const data = args[0]
-  return args.length === 1 && isList(data) && data.every(row => Shapes.reference(row) !== null)
-    ? []
-    : [`${name}: use ${name}([["Label", "Reference", "Detail"]]). Quote identifiers to keep every digit.`]
-}
+const references =
+  (name: string) =>
+  (args: Args): ReadonlyArray<string> => {
+    const data = args[0]
+    return args.length === 1 && isList(data) && data.every(row => Shapes.reference(row) !== null)
+      ? []
+      : [`${name}: use ${name}([["Label", "Reference", "Detail"]]). Quote identifiers to keep every digit.`]
+  }
 
 const testRunShape = 'TestRun([passed, failed, skipped?], "6.3s"?, [failures]?, [files]?)'
 

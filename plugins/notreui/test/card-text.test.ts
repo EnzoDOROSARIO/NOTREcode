@@ -64,10 +64,7 @@ describe('a card read as text', () => {
   })
 
   it('Changes gives its total line and a bullet per file with its path and counts', () => {
-    assert.strictEqual(
-      cardText('root = Changes([["src/a.ts", 12, 3], ["src/b.ts", 5]])'),
-      '2 files changed, +17 −3\n\n- src/a.ts — +12 −3\n- src/b.ts — +5',
-    )
+    assert.strictEqual(cardText('root = Changes([["src/a.ts", 12, 3], ["src/b.ts", 5]])'), '2 files changed, +17 −3\n\n- src/a.ts — +12 −3\n- src/b.ts — +5')
     assert.strictEqual(cardText('root = Changes([])'), 'No changes')
   })
 })

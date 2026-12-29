@@ -29,17 +29,15 @@ describe('the catalog the skill teaches', () => {
 
   it('refuses the old Changes shape, negative or fractional counts, and more failures than the failed count', () => {
     const problemsOf = (expr: string) => ProgramCheck.check(`root = Card("T", [${expr}])`).problems
-    const changesLine =
-      'Changes: use Changes([["src/file.ts", 12, 3, "added"]]). Path, added lines, removed lines, status. Revisions go in a List.'
+    const changesLine = 'Changes: use Changes([["src/file.ts", 12, 3, "added"]]). Path, added lines, removed lines, status. Revisions go in a List.'
     assert.deepStrictEqual(problemsOf('Changes([["Fix", "src/a.ts", "edited"]])'), [changesLine])
     assert.deepStrictEqual(problemsOf('Changes([["src/a.ts", -1]])'), [changesLine])
     assert.deepStrictEqual(problemsOf('Changes([["src/a.ts", 1.5]])'), [changesLine])
     assert.include(problemsOf('TestRun([-1, 0])').join('\n'), 'TestRun: use TestRun(')
     assert.include(problemsOf('TestRun([0, 0, 1.5])').join('\n'), 'TestRun: use TestRun(')
-    assert.deepStrictEqual(
-      problemsOf('TestRun([0, 1], "1s", [["src/a.test.ts:1", "a", "b"], ["src/c.test.ts:2", "c", "d"]])'),
-      ['TestRun: 2 failures are listed but the count says 1 failed.'],
-    )
+    assert.deepStrictEqual(problemsOf('TestRun([0, 1], "1s", [["src/a.test.ts:1", "a", "b"], ["src/c.test.ts:2", "c", "d"]])'), [
+      'TestRun: 2 failures are listed but the count says 1 failed.',
+    ])
     assert.deepStrictEqual(problemsOf('TestRun([0, 1])'), [])
     assert.deepStrictEqual(problemsOf('TestRun([0, 0], "1s", [], [["src/a.test.ts", 12]])'), [])
     assert.include(problemsOf('TestRun([1, 0], "1s", [["src/a.test.ts", 12]])').join('\n'), 'TestRun: use TestRun(')

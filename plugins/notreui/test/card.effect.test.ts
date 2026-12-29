@@ -121,11 +121,7 @@ const mount = (kernel: KernelShape, params: { readonly threadId: string; readonl
     return element
   })
 
-const mountCaptured = (
-  kernel: KernelShape,
-  params: { readonly threadId: string; readonly text: string },
-  onEvent: (event: IslandEvents) => void,
-) =>
+const mountCaptured = (kernel: KernelShape, params: { readonly threadId: string; readonly text: string }, onEvent: (event: IslandEvents) => void) =>
   Effect.gen(function* () {
     const element = yield* Effect.acquireRelease(
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),

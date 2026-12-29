@@ -21,9 +21,9 @@ export const foldLineKit: KitEntry = {
       states: ['default', 'open'],
       code: "h.details.children(foldLine(h, '3 more files'), h.ul.children(...rest))",
       render: (h, _act) =>
-        h.div.class(kitLayout.column).children(
-          h.details.children(foldLine(h, '3 more files'), h.ul.children(h.li.children('src/f5.ts'), h.li.children('src/f6.ts'))),
-        ),
+        h.div
+          .class(kitLayout.column)
+          .children(h.details.children(foldLine(h, '3 more files'), h.ul.children(h.li.children('src/f5.ts'), h.li.children('src/f6.ts')))),
     },
   ],
 }

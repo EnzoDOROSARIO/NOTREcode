@@ -822,11 +822,7 @@ describe('checks operations', () => {
               receipt.id,
               'the wrapped first result names its receipt',
             )
-            assert.strictEqual(
-              (yield* kernel.invoke(checksGet, { threadId: thread.id, callId: 'call-2' })).id,
-              receipt.id,
-              'a bare result names it too',
-            )
+            assert.strictEqual((yield* kernel.invoke(checksGet, { threadId: thread.id, callId: 'call-2' })).id, receipt.id, 'a bare result names it too')
           }),
         threadsPlugin,
       ),

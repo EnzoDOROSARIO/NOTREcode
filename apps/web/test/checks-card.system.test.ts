@@ -249,12 +249,11 @@ describe('web: the checks card', () => {
             const rowText = yield* Effect.promise(() => page.locator('[data-check="test"] [data-check-head]').first().innerText())
             assert.include(headText, '(exit 1)', `the summary head keeps the exit code (${viewport.name})`)
             assert.notInclude(rowText, '(exit 1)', `the test row does not repeat the exit code (${viewport.name})`)
-            const outputFold = page.locator('[data-check="test"] details').filter({ has: page.locator('[data-checks-output="test"]') }).first()
-            assert.strictEqual(
-              yield* Effect.promise(() => outputFold.locator('summary').count()),
-              1,
-              `the output folds under one line (${viewport.name})`,
-            )
+            const outputFold = page
+              .locator('[data-check="test"] details')
+              .filter({ has: page.locator('[data-checks-output="test"]') })
+              .first()
+            assert.strictEqual(yield* Effect.promise(() => outputFold.locator('summary').count()), 1, `the output folds under one line (${viewport.name})`)
             assert.strictEqual(
               yield* Effect.promise(() => outputFold.locator('summary [aria-hidden="true"]').count()),
               1,
@@ -327,7 +326,12 @@ describe('web: the checks card', () => {
               }
             }
             // The output is folded in a closed `details`: its text is there, but not laid out, so `textContent` reads it.
-            const output = yield* Effect.promise(() => page.locator('[data-checks-output="test"]').textContent().then(text => text ?? ''))
+            const output = yield* Effect.promise(() =>
+              page
+                .locator('[data-checks-output="test"]')
+                .textContent()
+                .then(text => text ?? ''),
+            )
             assert.include(output, 'FAIL  src/cart/pricing.test.ts', 'the report is inside the check that failed')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-checks-output="lint"]').count()), 0, 'a folded check draws no output at all')
             // One command a person can copy, on this run's own thread.

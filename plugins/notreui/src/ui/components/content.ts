@@ -682,10 +682,7 @@ const withLineDiff = (failure: TestRunFailure): TestRunFailure => {
   const expected = failure.diff.filter(line => line.kind === 'expected')
   const actual = failure.diff.filter(line => line.kind === 'actual')
   if (expected.length === 0 || actual.length === 0) return failure
-  const lines = diffLines(
-    expected.map(line => line.text).join('\n'),
-    actual.map(line => line.text).join('\n'),
-  )
+  const lines = diffLines(expected.map(line => line.text).join('\n'), actual.map(line => line.text).join('\n'))
   return { ...failure, diff: lines.map(line => ({ kind: diffKindOf(line.kind), text: line.text })) }
 }
 
@@ -729,7 +726,10 @@ const Changes = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M>
     const cells = fileChangeCells(h, { change, folder: true })
     return h.li.children(
       opening === null
-        ? h.div.attr('data-file-change', change.path).class(styles.changeRow).children(...cells)
+        ? h.div
+            .attr('data-file-change', change.path)
+            .class(styles.changeRow)
+            .children(...cells)
         : h.button
             .attr('type', 'button')
             .attr('data-file-change', change.path)
@@ -742,54 +742,66 @@ const Changes = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M>
   const visible = changes.slice(0, 4)
   const rest = changes.slice(4)
   // The list and its fold share one box with no gap, so the fold sits under the last row as the rows sit under each other.
-  return h.div
-    .class(classes(styles.report, styles.changes))
-    .children(
-      fileChangeTotal(h, changes),
-      h.div.children(
-        h.ul.attr('data-file-changes', '').class(styles.changeList).children(...visible.map(rowOf)),
-        rest.length > 0 &&
-          h.details.children(
-            foldLine(h, `${String(rest.length)} more file${rest.length === 1 ? '' : 's'}`),
-            h.ul.attr('data-file-changes', '').class(styles.changeList).children(...rest.map(rowOf)),
-          ),
-      ),
-    )
-}
-
-const references = (title: string) => <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
-  const { h } = ctx
-  const items = list(args[0]).flatMap(value => {
-    const row = Shapes.reference(value)
-    if (row === null) return []
-    const { label, reference, detail } = row
-    const tone = toneOf(detail)
-    const heading = h.span.class(styles.referenceLine).children(
-      h.span.class(styles.referenceLabel).attr('data-tip', label).children(label),
-      tone === null ? detail !== '' && h.span.class(styles.referenceText).attr('data-tip', detail).children(detail) : badge(h, detail, tone),
-    )
-    const source = h.span.class(styles.referenceLine).children(
-      h.span.class(styles.referenceText).attr('data-tip', reference).children(reference),
-      copyButton(ctx, reference, `Copy ${label} reference`, true),
-    )
-    return [{ failed: tone === 'danger', node: h.li.class(styles.referenceRow).children(heading, source) }]
-  })
-  if (items.length === 0) return isList(args[0]) && args[0].length === 0 ? h.span.class(styles.itemSubtitle).children(`No ${title.toLowerCase()}`) : null
-  const failures = items.filter(row => row.failed)
-  const ordered = [...failures, ...items.filter(row => !row.failed)].map(row => row.node)
-  const visible = Math.max(4, failures.length)
-  const remaining = items.length - visible
-  const noun = remaining === 1 ? title.slice(0, -1) : title
-  return h.div.class(styles.report).children(
-    !ctx.soleCardBody && h.div.class(styles.listTitle).children(title),
-    h.ul.attr('data-references', '').children(...ordered.slice(0, visible)),
-    remaining > 0 &&
-      h.details.children(
-        foldLine(h, `${String(remaining)} more ${noun.toLowerCase()}`),
-        h.ul.attr('data-references', '').children(...ordered.slice(visible)),
-      ),
+  return h.div.class(classes(styles.report, styles.changes)).children(
+    fileChangeTotal(h, changes),
+    h.div.children(
+      h.ul
+        .attr('data-file-changes', '')
+        .class(styles.changeList)
+        .children(...visible.map(rowOf)),
+      rest.length > 0 &&
+        h.details.children(
+          foldLine(h, `${String(rest.length)} more file${rest.length === 1 ? '' : 's'}`),
+          h.ul
+            .attr('data-file-changes', '')
+            .class(styles.changeList)
+            .children(...rest.map(rowOf)),
+        ),
+    ),
   )
 }
+
+const references =
+  (title: string) =>
+  <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => {
+    const { h } = ctx
+    const items = list(args[0]).flatMap(value => {
+      const row = Shapes.reference(value)
+      if (row === null) return []
+      const { label, reference, detail } = row
+      const tone = toneOf(detail)
+      const heading = h.span
+        .class(styles.referenceLine)
+        .children(
+          h.span.class(styles.referenceLabel).attr('data-tip', label).children(label),
+          tone === null ? detail !== '' && h.span.class(styles.referenceText).attr('data-tip', detail).children(detail) : badge(h, detail, tone),
+        )
+      const source = h.span
+        .class(styles.referenceLine)
+        .children(
+          h.span.class(styles.referenceText).attr('data-tip', reference).children(reference),
+          copyButton(ctx, reference, `Copy ${label} reference`, true),
+        )
+      return [{ failed: tone === 'danger', node: h.li.class(styles.referenceRow).children(heading, source) }]
+    })
+    if (items.length === 0) return isList(args[0]) && args[0].length === 0 ? h.span.class(styles.itemSubtitle).children(`No ${title.toLowerCase()}`) : null
+    const failures = items.filter(row => row.failed)
+    const ordered = [...failures, ...items.filter(row => !row.failed)].map(row => row.node)
+    const visible = Math.max(4, failures.length)
+    const remaining = items.length - visible
+    const noun = remaining === 1 ? title.slice(0, -1) : title
+    return h.div
+      .class(styles.report)
+      .children(
+        !ctx.soleCardBody && h.div.class(styles.listTitle).children(title),
+        h.ul.attr('data-references', '').children(...ordered.slice(0, visible)),
+        remaining > 0 &&
+          h.details.children(
+            foldLine(h, `${String(remaining)} more ${noun.toLowerCase()}`),
+            h.ul.attr('data-references', '').children(...ordered.slice(visible)),
+          ),
+      )
+  }
 
 const Item = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>): Drawn<M> => itemRow(ctx, args, 'item', true)
 

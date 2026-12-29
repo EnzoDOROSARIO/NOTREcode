@@ -150,9 +150,7 @@ const testRunText = (args: Args): Blocks => {
   parts.push(`${String(data.tests.passed)} passed`)
   if (data.tests.skipped > 0) parts.push(`${String(data.tests.skipped)} skipped`)
   const summary = `${parts.join(', ')}${data.duration === null ? '' : ` in ${data.duration}`}`
-  const failures = data.failures.map(failure =>
-    present([failure.location ?? failure.file, failure.name, failure.message]).join(' — '),
-  )
+  const failures = data.failures.map(failure => present([failure.location ?? failure.file, failure.name, failure.message]).join(' — '))
   return present([summary, ...bullets(failures)])
 }
 

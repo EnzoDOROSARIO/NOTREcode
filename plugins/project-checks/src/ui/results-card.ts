@@ -350,10 +350,7 @@ const checkView = ChecksCardDef.fragment((h, model: typeof ChecksCardModel.Type,
         .children(asking ? 'Asking…' : asked ? 'Sent' : 'Ask to fix'),
     ]
   }
-  const outputNode =
-    output === ''
-      ? []
-      : h.pre.attr('data-checks-output', result.checkId).class(styles.pre, styles.fixed).children(output)
+  const outputNode = output === '' ? [] : h.pre.attr('data-checks-output', result.checkId).class(styles.pre, styles.fixed).children(output)
   return h.li
     .attr('data-check', result.checkId)
     .attr('data-status', result.status)
@@ -469,8 +466,7 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
           // Only what failed is red: the mark is the colour, and the summary line stays in the normal ink.
           receipt === null
             ? []
-            : h
-                .span
+            : h.span
                 .attr('aria-label', receipt.status)
                 .attr('role', 'img')
                 .class(styles.mark)
@@ -482,19 +478,24 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
               summaryText(model),
               receipt === null
                 ? []
-                : ['\u00a0', h.span.attr('data-checks-duration', '').class(classes(styles.duration, styles.durationTime)).children(`· ${seconds(receipt.durationMs)}`)],
+                : [
+                    '\u00a0',
+                    h.span
+                      .attr('data-checks-duration', '')
+                      .class(classes(styles.duration, styles.durationTime))
+                      .children(`· ${seconds(receipt.durationMs)}`),
+                  ],
             ),
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ChecksCardMessage.RerunAsked() })
             .attr('data-checks-action', 'rerun')
             .attr('aria-label', model.busy ? 'Running…' : 'Run again')
             .class(classes(buttonClasses.secondarySm, styles.rerun))
             .children(
+              h.span.attr('data-checks-rerun-icon', '').attr('aria-hidden', 'true').class(styles.rerunIcon).children(h.span.class(iconMasks.refresh)),
               h.span
-                .attr('data-checks-rerun-icon', '')
-                .attr('aria-hidden', 'true')
-                .class(styles.rerunIcon)
-                .children(h.span.class(iconMasks.refresh)),
-              h.span.attr('data-checks-rerun-label', '').class(styles.rerunLabel).children(model.busy ? 'Running…' : 'Run again'),
+                .attr('data-checks-rerun-label', '')
+                .class(styles.rerunLabel)
+                .children(model.busy ? 'Running…' : 'Run again'),
             ),
         ),
         model.error === '' ? [] : h.p.attr('data-checks-error', '').attr('role', 'alert').class(inlineError).children(model.error),

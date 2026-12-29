@@ -51,9 +51,11 @@ export interface RenderContext<M> {
    * Opens a workspace file a card names (a test failure's location, a changed file): the opener's title and the message
    * that runs it. Absent where nothing opens (a saved card): the file stays plain text.
    */
-  readonly openFile?: (
-    facts: { readonly path: string; readonly line?: number; readonly change?: boolean },
-  ) => { readonly title: string; readonly message: M } | null
+  readonly openFile?: (facts: {
+    readonly path: string
+    readonly line?: number
+    readonly change?: boolean
+  }) => { readonly title: string; readonly message: M } | null
   /** Labels this card already replied with, newest last: a `Button` marks its own press, `Suggestions` the chip. */
   readonly answered: ReadonlyArray<string>
 }

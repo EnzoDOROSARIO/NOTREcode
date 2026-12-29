@@ -531,7 +531,10 @@ export const testRun = <Msg>(
                   : h.div.attr('data-failure-location', '').class(styles.failureLocation).children(renderLocation(failure.location)),
                 actionNodes.length === 0 && copy === undefined
                   ? []
-                  : h.div.attr('data-failure-actions', '').class(styles.actions).children(...actionNodes, copyButton),
+                  : h.div
+                      .attr('data-failure-actions', '')
+                      .class(styles.actions)
+                      .children(...actionNodes, copyButton),
               ),
         frames.length === 0
           ? []
@@ -623,24 +626,21 @@ export const testRun = <Msg>(
       : h.div.class(styles.fileRowPlain).children(...rowChildren)
     const missingCases = allCases.length > 0 && file.tests !== null && file.tests > allCases.length ? file.tests - allCases.length : 0
     const notListedCases =
-      missingCases > 0
-        ? h.div.class(styles.moreNotListed).children(`${String(missingCases)} more test${missingCases === 1 ? '' : 's'} not listed`)
-        : []
+      missingCases > 0 ? h.div.class(styles.moreNotListed).children(`${String(missingCases)} more test${missingCases === 1 ? '' : 's'} not listed`) : []
     const body = fileOpen
-      ? h.div
-          .class(styles.fileBody)
-          .children(
-            ...unattached.map(entry => h.div.class(styles.failureBlock).children(failureHeading(entry.failure), failureView(entry.failure, entry.index))),
-            ...groups.map(group =>
-              h.div
-                .class(styles.suite)
-                .children(
-                  group.suite === '' ? [] : h.div.class(styles.suiteHeading).children(group.suite),
-                  h.ul.attr('data-test-list', '').class(styles.cases).children(...group.cases.map(entry => renderCase(entry.test, entry.failureIndex))),
-                ),
+      ? h.div.class(styles.fileBody).children(
+          ...unattached.map(entry => h.div.class(styles.failureBlock).children(failureHeading(entry.failure), failureView(entry.failure, entry.index))),
+          ...groups.map(group =>
+            h.div.class(styles.suite).children(
+              group.suite === '' ? [] : h.div.class(styles.suiteHeading).children(group.suite),
+              h.ul
+                .attr('data-test-list', '')
+                .class(styles.cases)
+                .children(...group.cases.map(entry => renderCase(entry.test, entry.failureIndex))),
             ),
-            notListedCases,
-          )
+          ),
+          notListedCases,
+        )
       : []
     return h.li.attr('data-test-file', file.file).class(styles.file).children(row, body)
   }
@@ -695,7 +695,12 @@ export const testRun = <Msg>(
   const tabs = candidates.filter((tab, index) => index === 0 || tab.value === filter || (tab.count ?? 0) > 0)
 
   const fileList: View.Children<Msg, never> = [
-    shownRows.length === 0 ? false : h.ul.attr('data-test-list', '').class(styles.files).children(...shownRows.map(renderFile)),
+    shownRows.length === 0
+      ? false
+      : h.ul
+          .attr('data-test-list', '')
+          .class(styles.files)
+          .children(...shownRows.map(renderFile)),
     hiddenPassing > 0
       ? h.button
           .attr('type', 'button')
