@@ -158,6 +158,6 @@ describe('what changes the code that runs here, or runs on another machine', () 
       yield* tried('device.close', {})
       yield* tried('device.close', { shutdown: false })
       assert.deepStrictEqual(ran, ['device.close', 'device.close'])
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
