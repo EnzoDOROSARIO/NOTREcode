@@ -509,8 +509,6 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "sharedWork.connect",
   "sharedWork.disconnect",
   "sharedWork.handIn",
-  "sharedWork.invite",
-  "sharedWork.join",
   "sharedWork.list",
   "sharedWork.preview",
   "sharedWork.share",
@@ -1703,8 +1701,6 @@ export interface ExposedOperations {
   readonly "sharedWork.connect": { readonly kind: "mutation"; readonly input: { readonly address: string; readonly workspace: string; readonly alias: string }; readonly output: { readonly workspace: string; readonly count: number } }
   readonly "sharedWork.disconnect": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly connected: false } }
   readonly "sharedWork.handIn": { readonly kind: "mutation"; readonly input: { readonly item: string; readonly epoch: string; readonly number: number; readonly pullRequest: number }; readonly output: Granted | Refused }
-  readonly "sharedWork.invite": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: { readonly name: string; readonly endsAt: number } }
-  readonly "sharedWork.join": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly workspace: string; readonly name: string } }
   readonly "sharedWork.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly _tag: "List"; readonly tag: string; readonly version: number; readonly epoch: string; readonly now: number; readonly items: ReadonlyArray<{ readonly id: string; readonly title: string; readonly text: string; readonly done: boolean; readonly claim: Claim | null; readonly pullRequest: number | null; readonly canTake: boolean; readonly avatarInitial: string | null }>; readonly workspace: string } }
   readonly "sharedWork.preview": { readonly kind: "query"; readonly input: { readonly ids: ReadonlyArray<string> }; readonly output: SharedWorkPreviewOutput }
   readonly "sharedWork.share": { readonly kind: "mutation"; readonly input: SharedWorkPreviewOutput; readonly output: { readonly version: number } }
