@@ -1,3 +1,4 @@
+import { KeepListPlace, phoneListOrder, phoneRows } from '@notrecode/web-plugin/phone-list'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -75,6 +76,7 @@ const problemOf = (error: unknown): Problem => {
 }
 
 export const PullRequestsMessage = UiSchema.TaggedEnum({
+  ListOrder: { bottom: Schema.Boolean },
   /** What the panel opened with; `scoped` is absent while the page's project scope is off. */
   Opened: {
     list: List,
@@ -166,6 +168,7 @@ export class CopyCommand extends Command.Service<CopyCommand>()('pull-requests/C
 }
 
 const Model = Schema.Struct({
+  bottom: Schema.Boolean,
   opened: Schema.Boolean,
   list: List,
   ownThread: Schema.String,
@@ -220,17 +223,17 @@ const styles = {
     display: 'contents',
     phone: {
       display: 'flex',
-      flexDirection: 'column-reverse',
+      flexDirection: 'column',
       flex: '1 1 0',
       minHeight: 0,
       overflowY: 'auto',
       overscrollBehaviorY: 'contain',
+      '&[data-bottom] > :first-child': { marginTop: 'auto' },
       '& > *': { flex: 'none' },
       '&:not([data-rows]) > *': { marginBlock: 'auto' },
     },
   }),
-  upward: css.class({ phone: { flexDirection: 'column-reverse' } }),
-  list: css.class({ phone: { display: 'flex', flexDirection: 'column-reverse', borderBlockWidth: 0 } }),
+  list: css.class({ phone: { display: 'flex', flexDirection: 'column', borderBlockWidth: 0 } }),
   /** From the end up, each row's hairline is the one over it: the first row, the lowest, needs its own. */
   row: css.class({
     touchAction: 'manipulation',
@@ -439,7 +442,7 @@ const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) =
     })
   }
   const shown = shownIn(model.list, answer.pullRequests)
-  return h.div.class(panelClasses.section, styles.upward).children(
+  return h.div.class(panelClasses.section).children(
     problem !== null &&
       PanelParts.failedRead(h, {
         title: 'Couldn’t refresh. This is the last list read.',
@@ -456,7 +459,7 @@ const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) =
       : h.ul
           .class(panelClasses.list, styles.list)
           .attr('aria-label', 'Pull requests')
-          .children(...shown.map(item => rowView(h, item, model.now))),
+          .children(...phoneRows(shown, model.bottom).map(item => rowView(h, item, model.now))),
     model.list === 'review' && shown.length > 0 && h.p.class(panelClasses.note).children('Pull requests nobody has reviewed yet are here too.'),
     answer.truncated &&
       h.p.class(panelClasses.note).children(`${model.list === 'review' ? 'Out of the' : 'The'} ${answer.pullRequests.length} newest. The rest are on GitHub.`),
@@ -466,6 +469,7 @@ const contentView = (h: Html.H<typeof PullRequestsMessage.Type>, model: Model) =
 export const PullRequestsNoDeps = Def.make({
   init: $ =>
     $.set({
+      bottom: false,
       opened: false,
       list: 'open',
       ownThread: '',
@@ -479,6 +483,7 @@ export const PullRequestsNoDeps = Def.make({
       now: 0,
     }).run(pullRequestsUrl.load(values => PullRequestsMessage.PickedByUrl(values))),
   update: {
+    ListOrder: ($, { bottom }) => $.evolve({ bottom }),
     // The address bar answers first: what else the panel opens on is read with it.
     PickedByUrl: ($, { list }) => ($.model.opened ? moving($, { list }) : $.evolve({ list }).run(ReadOpening.make({ list }))),
     Opened: ($, opened) =>
@@ -541,10 +546,13 @@ export const PullRequestsNoDeps = Def.make({
           ),
         h.div
           .class(styles.content)
+          .attr('data-bottom', model.bottom ? '' : undefined)
+          .onMount(KeepListPlace({ bottom: model.bottom, attribute: 'data-pull-request', scope: model.list }))
           .attr('data-rows', hasRows(model) ? '' : undefined)
           .children(contentView(h, model)),
       ),
   subscriptions: () => [
+    Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => PullRequestsMessage.ListOrder({ bottom })))),
     Subscription.make(
       'pullRequestsFocusedThread',
       Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes))).pipe(

@@ -85,7 +85,7 @@ describe('web: the notification center', () => {
           const held = Effect.fnUntraced(function* (height: number, afloat: boolean) {
             const at = yield* reach(height)
             const seen = `${height}, afloat ${afloat}: ${JSON.stringify(at)}`
-            const [newest, next] = at.rows
+            const [next, newest] = at.rows
             if (newest === undefined || next === undefined) throw new Error(seen)
             assert.include(newest.text, 'Check the login page', seen)
             assert.isTrue(at.day.bottom <= next.top + 1 && next.bottom <= newest.top + 1, seen)
@@ -97,6 +97,16 @@ describe('web: the notification center', () => {
           yield* held(480, true)
           yield* held(844, true)
           yield* paths.shoot(small, 'chrome/inbox-02-phone-rows.png')
+          const targets = small.locator('#notification-inbox [data-inbox-row-focus]')
+          yield* Effect.promise(() => targets.first().press('ArrowDown'))
+          assert.isTrue(yield* Effect.promise(() => targets.nth(1).evaluate(node => document.activeElement === node)))
+          yield* invoke('config.set', { key: 'web.newestAtBottom', value: false })
+          yield* seeText(small, '#notification-inbox [data-inbox-item]:first-child', 'Check the login page')
+          const [first, second] = (yield* reach(844)).rows
+          assert.isTrue(first !== undefined && second !== undefined && first.bottom <= second.top + 1)
+          yield* paths.shoot(small, 'chrome/inbox-phone-newest-top.png')
+          yield* invoke('config.unset', { key: 'web.newestAtBottom' })
+          yield* seeText(small, '#notification-inbox [data-inbox-item]:last-child', 'Check the login page')
           yield* invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'inbox', 'search'] } })
           yield* seeVisible(small, '#phone-nav[data-phone-bar-set]')
           yield* held(480, true)

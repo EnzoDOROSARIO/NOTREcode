@@ -178,6 +178,12 @@ const WebConfig = Schema.Struct({
         "The places the phone's bottom bar holds, west to east: `new` (the quick actions), `search`, `more`, `inbox` (the notifications), or any panel kind id. Unset, it is today's bar: Threads, Inbox, New, Search and More. Fewer than two places left falls back to today's bar. `badges` names the kind whose count a place shows, or declares the count itself with the operation to read, the field of its answer and an optional tone (`{ operation, field, tone }`, with optional `input`, `watch` and `tone` one of accent, danger, success or attention), `icons` the icon each place draws instead of its own (`plus`, `grid`… from the page's icon set), `current` the extra panel kinds that keep a place marked current, and `hides` whether it hides under the keyboard only or folds to a handle on scrolling a thread too. Every open page follows a change.",
     }),
   ),
+  newestAtBottom: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: 'On phones, show the newest rows at the bottom of Threads, Inbox and Pull requests. Turn off to show them at the top.',
+      default: true,
+    }),
+  ),
   floatingPhoneLook: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'A phone gets a floating bar, bottom sheets and calmer rows; Quota shows provider colors. Zen mode keeps its own bar.',

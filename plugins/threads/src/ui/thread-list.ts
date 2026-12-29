@@ -2720,7 +2720,7 @@ const styles = {
       $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
     },
   }),
-  barDrawn: css.class({ phone: { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 } }),
+  barDrawn: css.class({ phone: { marginTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 } }),
   /**
    * A phone's blocks grow up from the bar: each `li` says its place (`--at`), so a thread keeps its subagents under it and
    * a group its heading over its rows, which a reversed column would turn round. The heading of the rows in view stays.

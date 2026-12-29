@@ -52,6 +52,53 @@ const withRow = (page: Page, viewport: Viewport, on: boolean, earlier = 6) =>
 describe('web: a phone filters its threads in one tap', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
+      'holds the line being read when a page loads above it and when a thread arrives below it',
+      () =>
+        Effect.gen(function* () {
+          const session = yield* openSession('[]')
+          const view = { ...phone('light'), height: 540 }
+          const page = yield* session.open(view)
+          const create = (title: string) => session.invoke('threads.create', { title, message: 'Tidy up.' })
+          yield* Effect.forEach(Array.from({ length: 51 }, (_, index) => index), index => create(`Chore ${index}`), { concurrency: 5 })
+          yield* Effect.promise(() => page.reload())
+          yield* openThreads(page, view)
+          const selector = '[data-section="earlier"] [data-thread]'
+          const rows = page.locator(selector)
+          yield* Effect.promise(() => rows.nth(29).waitFor())
+          const read = (older: boolean) =>
+            Effect.promise(() =>
+              page.locator('[data-list-rows]').evaluate(async (list, older) => {
+                list.style.overflowAnchor = 'none'
+                const reversed = getComputedStyle(list).flexDirection === 'column-reverse'
+                list.scrollTop = older ? (reversed ? -list.scrollHeight : 0) : (reversed ? 0 : list.scrollHeight - list.clientHeight) - 400
+                const bounds = list.getBoundingClientRect()
+                const items = [...list.querySelectorAll('[data-section="earlier"] [data-thread]')]
+                const line = items.find(row => {
+                  const rect = row.getBoundingClientRect()
+                  return rect.top >= bounds.top + 52 && rect.bottom < bounds.bottom
+                })
+                if (!line) throw new Error('Expected a complete row under the sticky heading')
+                return { id: line.getAttribute('data-thread'), y: line.getBoundingClientRect().top, count: items.length }
+              }, older),
+            )
+          const check = (line: { id: string | null; y: number }, reason: string) =>
+            Effect.gen(function* () {
+              const y = yield* Effect.promise(() => page.locator(`[data-thread="${line.id}"]`).first().evaluate(node => node.getBoundingClientRect().top))
+              assert.closeTo(y, line.y, 1, reason)
+            })
+          const initial = yield* read(true)
+          assert.strictEqual(initial.count, 30)
+          yield* Effect.promise(() => rows.nth(50).waitFor())
+          yield* check(initial, 'loading older rows')
+          const middle = yield* read(false)
+          yield* create('Fresh arrival')
+          yield* seeText(page, '#thread-list', 'Fresh arrival')
+          yield* check(middle, 'a new thread arriving')
+        }).pipe(Effect.scoped),
+      { timeout: 90_000 }, // Start a scratch server and fill two pages of threads.
+    )
+
+    it.effect(
       'the chips take one 44 px row, filter on a tap and scroll sideways; a wide page draws none',
       () =>
         Effect.gen(function* () {
@@ -114,6 +161,7 @@ describe('web: a phone filters its threads in one tap', () => {
                   earlier: box('[data-section="earlier"]'),
                   rising: rows.every((top, at) => at === 0 || top < (rows[at - 1] ?? 0)),
                   chips: box('#thread-filter-row'),
+                  divider: box('[data-list-bar]'),
                   search: box('#thread-search'),
                   archived: box('#thread-archived'),
                   nav: box('#phone-nav'),
@@ -129,7 +177,7 @@ describe('web: a phone filters its threads in one tap', () => {
               assert.isAtMost(at.earlier.bottom, at.needsYou.top + 2, `what waits on the person is under what is done at ${said}`)
               assert.isAtMost(at.needsYouHead.bottom, at.needsYouRow.top + 1, `a heading stands over its rows at ${said}`)
               assert.isTrue(at.rising, `the newest row is the lowest at ${said}`)
-              assert.isAtMost(at.needsYouRow.bottom, at.chips.top + 1, `the first thread is in view over the filters at ${said}`)
+              assert.isAtLeast(at.divider.top - at.needsYouRow.bottom, 8, `the last row leaves room above the divider at ${said}`)
               assert.isAtMost(at.chips.bottom, at.search.top + 1, `the search is under the filters at ${said}`)
               assert.isAtMost(at.search.bottom, at.archived.top + 1, `Archived is under the search at ${said}`)
               assert.isAtMost(at.archived.bottom, at.nav.top + 1, `all of it is over the phone's bar at ${said}`)
