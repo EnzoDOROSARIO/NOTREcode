@@ -373,7 +373,11 @@ describe('web: where Your messages stands', () => {
           yield* paths.shoot(page, `your-messages/${viewport.name}-08-thread.png`)
           if (phone) {
             yield* Effect.promise(() =>
-              page.locator('[data-tab-menu-item]').filter({ hasText: 'Replay this thread' }).first().evaluate(item => item.scrollIntoView({ block: 'start' })),
+              page
+                .locator('[data-tab-menu-item]')
+                .filter({ hasText: 'Replay this thread' })
+                .first()
+                .evaluate(item => item.scrollIntoView({ block: 'start' })),
             )
             yield* paths.shoot(page, 'your-messages/phone-12-thread-scrolled.png')
           }
@@ -405,7 +409,9 @@ describe('web: where Your messages stands', () => {
                 yield* Effect.promise(() =>
                   page.waitForFunction(text => {
                     const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
-                    const turn = [...document.querySelectorAll('#messages [data-turn="user"]')].find(item => item.textContent.includes(text))?.getBoundingClientRect()
+                    const turn = [...document.querySelectorAll('#messages [data-turn="user"]')]
+                      .find(item => item.textContent.includes(text))
+                      ?.getBoundingClientRect()
                     return pane !== undefined && turn !== undefined && turn.top >= pane.top - 1 && turn.top < pane.bottom
                   }, words),
                 )

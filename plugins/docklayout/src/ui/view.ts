@@ -1397,10 +1397,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         const follows = kind.params?.includes('threadId') === true && (typeof pinned !== 'string' || pinned === '')
         const focused = inputs.focusedThreadId ?? ''
         if (follows && focused === '')
-          return h.div
-            .class(styles.empty)
-            .attr('data-wb-panel-unbound', panel.kind)
-            .children('No thread is focused', inputs.unbound?.(panel))
+          return h.div.class(styles.empty).attr('data-wb-panel-unbound', panel.kind).children('No thread is focused', inputs.unbound?.(panel))
         const mount = mountOf(model.mounts, panel)
         const input = follows ? { ...mount.params, threadId: focused } : mount.params
         const hosted = hostedBody({ key: kind.id, instance: panel.id, input, panel: true, turn: mount.turn })

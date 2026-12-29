@@ -181,8 +181,7 @@ const hidden = (page: Page, selector: string) =>
           // without any word leaving the button.
           const words = document.createRange()
           words.selectNodeContents(button)
-          const spills =
-            button instanceof HTMLElement && button.innerText.trim() !== '' && words.getBoundingClientRect().width > button.clientWidth + 1
+          const spills = button instanceof HTMLElement && button.innerText.trim() !== '' && words.getBoundingClientRect().width > button.clientWidth + 1
           return (
             spills ||
             [
