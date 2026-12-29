@@ -188,8 +188,8 @@ Tests that fail first:
       Proof: `plugins/goals/test/waits.test.ts`, on main as 1dd092e62ea3, 2026-12-28.
 - [ ] The copied title, kind and path leave `workstream_thread_links`. ^5k3xpz2m
 - [ ] The GitHub adapter moves to `packages/outside-sync`. ^9y4859s2
-- [ ] The shared list gets its own plugin and adds rows. The plugin and the moved calls are ^shwpkgn2 in
-      `plans/work/workstream-backends.md`; its rows in the joined list come after the first slice. ^y29ppdzb
+- [ ] Add shared rows to the joined list after the first slice. The plugin and its operations are tracked
+      under `shwpkgn2` in `plans/work/workstream-backends.md`. ^y29ppdzb
 - [ ] Rows from elsewhere on the Board view of Workstreams, and actions on them. ^mak4temx
 - [ ] A repository the board could not read is named in the joined list. ^7pv568ve
       Today `workstream.rows` leaves out `projects[].error` of the board, so the source says it answered in full.
