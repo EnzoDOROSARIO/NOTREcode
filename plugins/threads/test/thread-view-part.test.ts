@@ -1327,6 +1327,20 @@ describe('thread view attachments', () => {
     assert.deepStrictEqual(loaded('g'), { whole: [at('g')], preview: [] })
   })
 
+  // Owner 2026-12-29: a link to an HTML page an agent stored said "The server did not send this picture".
+  it('a stored file that is not a picture is kept as a file to open: the timeline draws it so, and nothing reads it again', () => {
+    const page = 'artifact:sha256:0123456789abcdef'
+    const file = { id: 'sha256:0123456789abcdef', mediaType: 'text/html', name: 'compare.html' }
+    // Coming near is enough: nobody has to hover the link first to learn it is a page.
+    const asked = send(threadViewInitial('t1', 'Compare'), { _tag: 'NearedImage', uri: page, near: true })
+    assert.deepInclude(argsOf(asked.commands.find(command => command.name === 'LoadThumb')), { uri: page })
+    const found = send(asked.model, { _tag: 'FoundFile', uri: page, file })
+    assert.deepStrictEqual(found.model.files, { [page]: file })
+    assert.notProperty(found.model.unreadable, page, 'never said to be a picture the server did not send')
+    assert.deepStrictEqual(send(found.model, { _tag: 'PreviewedImage', uri: page }).commands, [], 'read once')
+    assert.deepStrictEqual(send(found.model, { _tag: 'NearedImage', uri: page, near: true }).commands, [], 'not read ahead either')
+  })
+
   it('a thumbnail is the small copy: the gallery and Copy read the stored image whole, once', () => {
     const uri = `artifact:sha256:${'b'.repeat(64)}`
     const withImage: ThreadMessage = { ...message(1), parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'shot.png', size: 900_000 }] }

@@ -54,7 +54,7 @@ import { type MailText, MailTexts } from './mail-text.ts'
 import { laterPart, MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
-import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
+import { type LinkedFile, PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { OwnCount, ThreadLine } from './thread-line.ts'
 import { uploadingWords } from './uploading.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
@@ -1604,6 +1604,7 @@ const styles = {
     textDecorationStyle: 'dotted',
     textUnderlineOffset: '3px',
     cursor: 'zoom-in',
+    '&[data-file-ref]': { cursor: 'pointer' },
     '&[data-broken]': { color: 'fg-muted', cursor: 'help' },
     '& code': { color: 'inherit' },
     '& > [data-part="image-ref-icon"]': { alignSelf: 'center', width: '14px', height: '14px' },
@@ -2867,6 +2868,8 @@ export const Timeline = TimelineDef.make({
           if (refused !== undefined && TimelineRead.isNoFile({ path: image.uri, reason: refused })) return label
           index += 1
           const uri = resolved(image.uri)
+          const file = facts.files[uri]
+          if (file !== undefined) return [fileRef(uri, file, label)]
           // A read that already failed shows on the link itself; its card still says why.
           const broken = problemOf(uri, refused) !== undefined
           const trigger = domId(`${id('image-ref')}-${itemKey}-${index}`)
@@ -2897,6 +2900,24 @@ export const Timeline = TimelineDef.make({
         },
         embed: embed => [embedView(embed, resolved(embed.uri), named)],
       }
+    }
+
+    /**
+     * An `artifact:` link to a stored file that is not a picture (an HTML page, a PDF, a text): a press opens it in File
+     * preview, which draws a page in its sandboxed frame and offers the download; it is never drawn as a picture.
+     */
+    const fileRef = (uri: string, file: LinkedFile, label: View.Children<typeof TimelineMessage.Type>) => {
+      const open = TimelineMessage.RanCommand({ command: 'artifacts.preview', input: { threadId: facts.threadId, id: file.id, name: file.name } })
+      return h.span
+        .attr('role', 'button')
+        .attr('tabindex', '0')
+        .attr('data-file-ref', uri)
+        .attr('data-media-type', file.mediaType)
+        .attr('aria-label', `Open ${file.name}`)
+        .class(styles.imageRef)
+        .on('click', open)
+        .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? open : undefined))
+        .children(h.span.class(iconMasks.file).attr('data-part', 'image-ref-icon').attr('aria-hidden', 'true'), ...label)
     }
 
     /**
@@ -2934,6 +2955,8 @@ export const Timeline = TimelineDef.make({
       const name = embed.alt === '' ? embed.name : embed.alt
       const size = named.sizes[uri]
       const box = size === undefined && embed.kind === 'video' ? reservedBox(videoRatio, false) : reservedBox(size, true)
+      const file = facts.files[uri]
+      if (file !== undefined) return fileRef(uri, file, [name])
       const problem = problemOf(uri, named.unshown[embed.uri])
       if (problem !== undefined)
         return h.span

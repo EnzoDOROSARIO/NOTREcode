@@ -86,7 +86,7 @@ import { MessageWindow, windowLimit } from './message-window.ts'
 import { scrollMotion } from './scroll-motion.ts'
 import { QueueEntry, QueueOutbox } from './queue-outbox.ts'
 import type { OwnCount } from './thread-line.ts'
-import { PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
+import { LinkedFile, PageEdge, type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
@@ -708,6 +708,8 @@ export const ThreadViewModel = Schema.Struct({
   full: Schema.Record(Schema.String, Schema.String),
   /** Images messages name that could not be read, by uri: why, in the page's words. */
   unreadable: Schema.Record(Schema.String, Schema.String),
+  /** What an `artifact:` link names when its read found a stored file that is not a picture (a page, a PDF): opened, never drawn. */
+  files: Schema.Record(Schema.String, LinkedFile),
   /** The images the messages name, in order, read when the gallery opens: the gallery walks them after the attachments. */
   named: Schema.Array(NamedImage),
   /** Threads this panel showed, newest first: a reopened one draws them at once (`recent-threads.ts`). */
@@ -1391,6 +1393,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** An `artifact:` link a message names is a stored file that is not a picture: it is drawn as a file to open. */
+  FoundFile: { uri: Schema.String, file: LinkedFile },
   /** Try again on a picture that is not shown: it is read once more, whatever refused it before. */
   RetriedImage: { uri: Schema.String },
   /** The named image paths the server says cannot be read, checked in one call when their messages arrived. */
@@ -2043,6 +2047,12 @@ class ReadFiles extends Command.Service<ReadFiles>()('ReadFiles', {
   )
 }
 
+/** Why a picture's read gave none: a stored file that is not a picture opens as a file; anything else says why it failed. */
+const unloaded = (uri: string, error: unknown) =>
+  Predicate.isTagged(error, 'NotAPicture') && Schema.is(LinkedFile)(error)
+    ? ThreadViewMessage.FoundFile({ uri, file: { id: error.id, mediaType: error.mediaType, name: error.name } })
+    : ThreadViewMessage.UnreadableImage({ uri, reason: explainError(error).said })
+
 /**
  * One image as a data URL: a sent attachment's thumbnail or an image a message names, read with `artifacts.get` or, for a
  * path, `fs.readImage` in the thread's workspace (nothing outside it). An http(s) image needs no read: the page draws its
@@ -2066,7 +2076,7 @@ class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', {
               ? ThreadViewMessage.UnreadableImage({ uri, reason: 'The server no longer holds this picture.' })
               : ThreadViewMessage.LoadedThumb({ uri, dataUrl }),
           ),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: explainError(error).said }))),
+          Effect.catch(error => Effect.succeed(unloaded(uri, error))),
         )
     }),
   )
@@ -2094,7 +2104,7 @@ class RefreshImage extends Command.Service<RefreshImage>()('RefreshImage', {
           const dataUrl = yield* io.loadImage(client, { uri, threadId, size: 'thumbnail', fresh: true })
 
           return ThreadViewMessage.LoadedThumb({ uri, dataUrl })
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: explainError(error).said }))))
+        }).pipe(Effect.catch(error => Effect.succeed(unloaded(uri, error))))
     }),
   )
 }
@@ -4912,7 +4922,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     FetchedAhead: (message): ThreadViewStep => readAhead({ ...model, ahead: without(model.ahead, message.uri) }),
     NearedImage: (message): ThreadViewStep => {
       const others = without(model.near, message.uri)
-      return readAhead({ ...model, near: message.near ? [...others, message.uri] : others })
+      const next = { ...model, near: message.near ? [...others, message.uri] : others }
+      // A stored file a message links is asked what it is as it comes near: only a picture is drawn as one, the rest open as files.
+      if (!message.near || !message.uri.startsWith('artifact:') || message.uri in model.thumbs || message.uri in model.unreadable) return readAhead(next)
+      const asked = readNamed(next, [message.uri])
+      const ahead = readAhead(asked.model)
+      return { model: ahead.model, commands: [...asked.commands, ...ahead.commands] }
     },
     LoadedFull: (message): ThreadViewStep => {
       if (message.after === 'ahead') {
@@ -5095,6 +5110,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
+    FoundFile: (message): ThreadViewStep => {
+      // Its thumbnail stays empty, so nothing reads it again; the timeline draws it as a file.
+      const next = { ...model, files: { ...model.files, [message.uri]: message.file }, ahead: without(model.ahead, message.uri) }
+      return readAhead(next)
+    },
     UnreadableImage: (message): ThreadViewStep => {
       const next = { ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason }, ahead: without(model.ahead, message.uri) }
       return message.uri === next.gallery ? readGallery(next) : readAhead(next)
@@ -6464,6 +6484,7 @@ const emptyModel: ThreadViewModel = {
   thumbs: {},
   full: {},
   unreadable: {},
+  files: {},
   named: [],
   recent: [],
   opened: 0,
@@ -6789,6 +6810,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     expanded: model.expanded,
     thumbs: model.thumbs,
     unreadable: model.unreadable,
+    files: model.files,
   }
 }
 
@@ -7036,7 +7058,11 @@ const imagesOf = (model: ThreadViewModel) => {
   const refused = new Set(model.messages.flatMap(message => TimelineRead.unshown(message).map(item => item.path)))
   const named = model.named
     .filter(
-      image => !attached.some(sent => sent.uri === image.uri) && !copied.has(image.uri) && (!refused.has(image.uri) || (model.thumbs[image.uri] ?? '') !== ''),
+      image =>
+        !(image.uri in model.files) &&
+        !attached.some(sent => sent.uri === image.uri) &&
+        !copied.has(image.uri) &&
+        (!refused.has(image.uri) || (model.thumbs[image.uri] ?? '') !== ''),
     )
     .map(image => ({
       uri: image.uri,
