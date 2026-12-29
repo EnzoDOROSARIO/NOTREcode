@@ -1161,6 +1161,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const failureRecoverable = yield* Ref.make(false)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag' | 'call'> | null>(null)
+    /** What the CLI wrote since that request, its subagents' output included; null until a result says. The next prompt holds the answer. */
+    const answered = yield* Ref.make<number | null>(null)
+    /** The size the session's next request finds, for the keep-warm call; undefined unless both parts were reported. */
+    const sessionSize = Effect.gen(function* () {
+      const size = yield* Ref.get(context)
+      const answer = yield* Ref.get(answered)
+
+      return size === null || answer === null ? undefined : size.tokens + answer
+    })
     /** Reads that size where `codex exec` leaves it: its stream has none, the session's file does. Null for any other CLI. */
     let codexSizes: ReturnType<typeof CodexRollout.sizes> | null = null
     /** What caused the cache misses of the requests since the last usage row. */
@@ -1703,6 +1712,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Context') {
             const { _tag, call, ...size } = event
             const cap = input.contextCap
+            yield* Ref.set(answered, null)
             yield* Ref.set(
               context,
               cap === undefined
@@ -1776,6 +1786,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     return [Spend.since(totals, base), totals]
                   })
                 : totals
+            yield* Ref.update(answered, before => (before ?? 0) + spent.outputTokens)
             const caused = misses.take(Math.max(0, spent.inputTokens - spent.cachedTokens))
             const outputMs = modelTime.take({ time: event.time, outputTokens: spent.outputTokens, at: yield* Clock.currentTimeMillis })
             const lastCall = misses.lastCall
@@ -2722,7 +2733,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               const facts = wakeFactsOf(launch.value, {
                 runId,
                 session: yield* Ref.get(lastReported),
-                promptTokens: size?.tokens,
+                promptTokens: yield* sessionSize,
                 compactAt: size?.compactAt,
                 cachedAt,
               })
@@ -3206,7 +3217,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 instructionsRun: appended !== '',
                 appendedHash: appended === '' ? null : yield* sha256Hex(appended, globalThis.crypto?.subtle),
                 session,
-                promptTokens: size?.tokens ?? 0,
+                promptTokens: (yield* sessionSize) ?? 0,
                 ...(size?.compactAt === undefined ? {} : { compactAt: size.compactAt }),
                 cachedAt,
               }
@@ -3240,8 +3251,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ping,
                 lifetimeMs: warm.lifetimeMs,
                 durationMs: warm.durationMs,
-                promptTokens: size?.tokens ?? 0,
-                compactAt: size?.compactAt,
+                promptTokens: facts.promptTokens,
+                compactAt: facts.compactAt,
               })
             }
 

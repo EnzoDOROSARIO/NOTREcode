@@ -110,6 +110,7 @@ const factsOf = (threadId: string, cachedAt: number, appendedHash: string | null
   appendedHash,
   session: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 0 },
   promptTokens: 80_000,
+  compactAt: 167_000,
   cachedAt,
 })
 
@@ -209,6 +210,7 @@ const liveWait = (kernel: TestKernel, threadId: string, cachedAt: number, usage:
       lifetimeMs: claudeCacheLifetimeMs,
       durationMs: restoreDurationMs,
       promptTokens: 80_000,
+      compactAt: 167_000,
       cachedAt,
     })
   })
@@ -309,6 +311,7 @@ describe('keep-warm waits after a server start', () => {
             lifetimeMs: claudeCacheLifetimeMs,
             durationMs: restoreDurationMs,
             promptTokens: 80_000,
+            compactAt: 167_000,
           })
           yield* restoreWith(warmer, kernel, countedCall(kernel, counts))
           yield* minutes(60)

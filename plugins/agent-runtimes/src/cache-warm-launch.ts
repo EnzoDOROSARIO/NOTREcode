@@ -77,7 +77,9 @@ export class CacheWarmLaunch {
       environment: input.environment,
       ownsHome: facts.ownsHome,
       protocol: CacheWarmLaunch.protocolFromFacts(deps, facts),
-      localEnvironment: added.environment,
+      // A session at its limit would be summarised first, and the summary thrown away with the ping. The flag leaves the
+      // prompt as it is, so the cache is still read (claude 2.1.354).
+      localEnvironment: { ...added.environment, DISABLE_AUTO_COMPACT: '1' },
       turnEnvironment: {
         NOTRE_THREAD_ID: facts.threadId,
         NOTRE_AGENT_ID: `agent:${facts.agent}`,

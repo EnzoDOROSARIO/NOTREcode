@@ -71,6 +71,7 @@ export const CacheWarmFacts = Schema.Struct({
   appendedHash: Schema.NullOr(Schema.String),
   /** The session's totals and the last reported spend, which the ping's share of the cache is computed from. */
   session: ExternalSpent,
+  /** The session's size after the turn: its last request's prompt and the answer to it; 0 when it was not measured. */
   promptTokens: Schema.Int,
   compactAt: Schema.optionalKey(Schema.Int),
   /** A wake turn's facts carry on those of the turn that started its CLI session: the run of that turn, whose input the appended text is read from. */

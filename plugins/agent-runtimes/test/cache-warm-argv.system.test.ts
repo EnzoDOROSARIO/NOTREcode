@@ -133,6 +133,10 @@ const argvCase = (
             yield* runExternalProcess(recording(pingSeen, real), request)
             const ping = pingSeen[0]
             assert.isDefined(ping, 'the ping started the CLI')
+            // A session at its limit would be summarised first, in a call that saves nothing (docs: env vars, `DISABLE_AUTO_COMPACT`).
+            const summaryOff = (command: ChildProcess.Command) =>
+              ChildProcess.isStandardCommand(command) ? turnEnvironment(command.options.env)['DISABLE_AUTO_COMPACT'] : undefined
+            assert.deepStrictEqual([summaryOff(ping), summaryOff(turn)], ['1', undefined], 'only the ping switches the automatic summary off')
 
             // The turn started a fresh session when no resume flag was on its command line.
             const turnResumes = argsOf(turn).includes('--resume')

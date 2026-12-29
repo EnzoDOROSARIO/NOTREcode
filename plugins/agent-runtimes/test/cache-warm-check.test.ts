@@ -25,7 +25,7 @@ const turnKind = externalTurnKindOf(agent)
 const heldKind = 'fixture.held'
 const TurnInput = Schema.Struct({ hold: Schema.Boolean, wake: Schema.optionalKey(Schema.Boolean) })
 const Output = Schema.Struct({ ok: Schema.Boolean })
-const warm = { lifetimeMs: claudeCacheLifetimeMs, durationMs: claudeCacheWarmDefaultMs, promptTokens: 80_000 }
+const warm = { lifetimeMs: claudeCacheLifetimeMs, durationMs: claudeCacheWarmDefaultMs, promptTokens: 80_000, compactAt: 167_000 }
 const hit = { cachedTokens: 22_230, cacheWriteTokens: 38 }
 const minutes = (count: number) => TestClock.adjust(`${count} minutes`)
 

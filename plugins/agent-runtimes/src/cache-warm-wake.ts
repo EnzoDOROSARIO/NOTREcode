@@ -71,8 +71,8 @@ const newestMatch = (
 /**
  * The facts a wake turn journals under its own run: the launch's facts carried on, with what this turn measured. The
  * launch's run stays in `launchedBy` (the first one of a chain of wakes), so its appended text is read from the same input.
- * A wake turn that measured no size (the CLI reports no usage for it) keeps the launch's prompt size and compaction point:
- * a zero would be below the minimum and arm nothing.
+ * A size or a limit this turn did not read stays unknown (0, absent), and nothing is sent for it: the launch's reading is
+ * older than the session, which has grown since.
  */
 export const wakeFactsOf = (
   launch: CacheWarmFacts,
@@ -83,15 +83,12 @@ export const wakeFactsOf = (
     readonly compactAt: number | undefined
     readonly cachedAt: number
   },
-): CacheWarmFacts => {
-  const compactAt = now.compactAt ?? launch.compactAt
-  return {
-    ...Struct.omit(launch, ['compactAt']),
-    runId: now.runId,
-    launchedBy: launch.launchedBy ?? launch.runId,
-    session: now.session,
-    promptTokens: now.promptTokens ?? launch.promptTokens,
-    ...(compactAt === undefined ? {} : { compactAt }),
-    cachedAt: now.cachedAt,
-  }
-}
+): CacheWarmFacts => ({
+  ...Struct.omit(launch, ['compactAt']),
+  runId: now.runId,
+  launchedBy: launch.launchedBy ?? launch.runId,
+  session: now.session,
+  promptTokens: now.promptTokens ?? 0,
+  ...(now.compactAt === undefined ? {} : { compactAt: now.compactAt }),
+  cachedAt: now.cachedAt,
+})

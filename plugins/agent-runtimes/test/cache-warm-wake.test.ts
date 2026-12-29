@@ -6,7 +6,7 @@ import { isLaunchOf, wakeFactsOf } from '../src/cache-warm-wake.ts'
 /**
  * A wake turn carries on the facts of the turn that started its CLI session: under its own run, with what it measured, and
  * with the first launch kept in `launchedBy` (the input its appended text is read from). A chain of wakes keeps that first
- * launch. A wake that measured no size keeps the launch's prompt size and compaction point.
+ * launch. A wake that measured no size, or knows no limit, says so: the launch's reading is older than its session.
  */
 const written = {
   agent: 'claude-code',
@@ -89,10 +89,10 @@ describe('the facts a wake turn journals', () => {
     assert.strictEqual(second.launchedBy, 'run-1')
   })
 
-  it('keep the launch prompt size and compaction point for a wake that measured no size', () => {
+  it('never take the launch’s size or limit for the wake’s own', () => {
     const wake = wakeFactsOf(launch, { ...measured('wake-1', 9_000), promptTokens: undefined })
-    assert.strictEqual(wake.promptTokens, 60000, 'the zero a wake without a reading would carry is below the minimum: the launch reading stays')
-    assert.strictEqual(wake.compactAt, 150000)
+    assert.strictEqual(wake.promptTokens, 0, 'not measured')
+    assert.isUndefined(wake.compactAt)
   })
 
   it('take the wake reading and its compaction point when it measured them', () => {

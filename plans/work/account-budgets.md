@@ -88,11 +88,12 @@ Settings › Budgets today); "then stop" after N windows needs a follow-up rule 
 
 ## Open work from the December 7 list
 
-- [ ] **LOOKED AT, FIX NOT BUILT** Find why some keep-warm calls write thousands of tokens instead of one short word ^k3wpt8mz
+- [ ] **BUILT, LIVE LOOK OPEN** Find why some keep-warm calls write thousands of tokens instead of one short word ^k3wpt8mz
   - Seen: five on 27 Dec 2026 between 19:27 and 20:28, with 8,426 to 43,832 output tokens, $4.73 together. Such a call normally writes 4.
   - Checked on 28 Dec 2026, reading only: 17 of the 325 calls since 24 Dec wrote over 100 tokens (3,548 to 43,832), $11.65 of $24.56. Likely, not proven: the call itself sets off a summary of the session, which is then thrown away. The token counts of all 17 fit that, but nobody saw one happen.
   - Since the server start of 26 Dec 11:05, 67 of 147 calls went to a thread with a newer Claude turn ($6.70 of $9.52), all 5 large ones among them. Read in the code: a turn the session starts itself never cancels the waiting call. Likely, not proven: a plugin reload leaves a waiting call in the old copy, where the next turn cannot cancel it.
-  - Closed when a look at live calls after `q7hv4mzd` has landed shows none to a thread with a newer turn.
+  - The cause was reproduced on 29 Dec 2026 (claude 2.1.354): a session at its size limit is summarised first, and the call throws the summary away. Built: no call when the size or the limit is unknown (also window `auto`), the turn's own output counts in the size, 10,000 tokens stay free, and the call runs with `DISABLE_AUTO_COMPACT=1`, which leaves the cached prompt as it is.
+  - Closed when a look at live calls after this repair and `q7hv4mzd` shows none over 200 output tokens and none to a thread with a newer turn.
 - [x] Right before a keep-warm call, check that the turn that set it up is still the thread's newest Claude turn; send nothing otherwise, nor while a Claude turn runs, nor when the lookup fails ^q7hv4mzd
   - Part A proof: `node --run test:remote -- unit plugins/agent-runtimes/test/cache-warm-check.test.ts plugins/agent-runtimes/test/cli-cache-warm.test.ts plugins/agent-runtimes/test/cache-warm-claim.test.ts` green `abd57feb7bbf30f6` (3 files, 18 tests); the first two files red without the check `d595c47cc320aedc` (5 red).
   - DECIDED (orchestrator, 28 Dec 2026): the check comes after any wait in a queue, and each skipped call is logged with its reason (newer turn, running, lookup failed). A session that woke itself then loses its call; that price is accepted for now.

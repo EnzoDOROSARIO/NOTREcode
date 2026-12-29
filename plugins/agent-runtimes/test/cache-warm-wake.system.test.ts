@@ -43,12 +43,15 @@ const warmBoot = (
   mode: 'claude',
   keepers: true,
   claudeBinary: claude,
-  // The warm fake CLI reports a prompt of 0 tokens; with the default minimum (50,000) the warmer would arm no wait at all.
-  runtimeOptions: { claudeSessions: true, launchPriority: null, claudeCacheWarmMinTokens: 0 },
+  runtimeOptions: { claudeSessions: true, launchPriority: null },
   mcpGateway: McpGatewayServers.for({ home: dirs.home, host: { execPath: '/opt/notre/bin/notre', script: undefined } }),
   plugins,
   spawner: real => watching(starts, real, pinged),
 })
+
+/** The prompt each answer of the fake CLI names, and the tokens each of its results says were written. */
+const promptTokens = 60_000
+const answerTokens = 5
 
 /** The fake CLI: its background task ends when its task gate file is written, and the CLI then starts a turn of its own. */
 const warmShim = (dirs: Scratch, files: Effect.Success<ReturnType<typeof filesOf>>) =>
@@ -58,6 +61,8 @@ const warmShim = (dirs: Scratch, files: Effect.Success<ReturnType<typeof filesOf
     FAKE_WARM_INTERRUPTS: files.interrupts,
     FAKE_CLI_SPAWNS: files.spawns,
     FAKE_WARM_TASK_GATE: files.tasks,
+    FAKE_WARM_PROMPT: String(promptTokens),
+    FAKE_WARM_REPORT_USAGE: '1',
   })
 
 /** The facts a run journaled under `external-cache-warm`, or none when it journaled none. */
@@ -115,11 +120,8 @@ describe('a wake turn arms its keep-warm call', () => {
         )
         assert.strictEqual(out.wake.runId.startsWith('wake-'), true, 'the facts are journaled under the wake run')
         assert.strictEqual(out.wake.launchedBy, out.launch, 'the launching run stays in launchedBy')
-        assert.strictEqual(
-          out.wake.promptTokens,
-          out.launchFacts.promptTokens,
-          'the CLI reports no usage for the wake: its prompt size is the launch reading, not a zero',
-        )
+        // The next request sends the last answer too, so the size a call is judged by holds it.
+        assert.deepStrictEqual([out.launchFacts.promptTokens, out.wake.promptTokens], [promptTokens + answerTokens, promptTokens + answerTokens])
         assert.strictEqual(starts.filter(isPing).length, 0, 'the wake makes no call in the boot: its wait is due an hour on')
       }),
     60_000,
