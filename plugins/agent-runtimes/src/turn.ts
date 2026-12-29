@@ -88,6 +88,7 @@ import { CodexRollout } from './codex-rollout.ts'
 import { Spend } from '@notrecode/agent-runtime-contracts/spend'
 import { holdsLastLine, type LastStored, lastStoredLine } from './finished-lines.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { type KeptSession, SessionKept } from './session-kept.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { callsAhead } from './calls-ahead.ts'
@@ -1088,8 +1089,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             })
         : undefined
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
-    /** The account the thread's latest marker names for the session: a session carried to another account is marked again. */
-    const markedAccount = yield* Ref.make<string | null>(input.sessionAccount ?? null)
+    // The thread's latest marker, read at every turn start: a session it names keeps what it says (its documents, window
+    // and cap), and the session and account it names are the ones this turn starts on, over what the input says (a wake
+    // of a session carried to another account is still on the account its marker names).
+    const kept: KeptSession | null = yield* ExternalThreadHistory.latestSession({ threadId: input.threadId, read: [], agent: input.agent })
+    const starting = SessionKept.startOf({ kept, sessionId: input.sessionId ?? null, sessionAccount: input.sessionAccount ?? null })
+    /** The session and account the turn last marked (its input's, until a marker is written): a change of either is marked again. */
+    const markedSession = yield* Ref.make<string | null>(starting.session)
+    const markedAccount = yield* Ref.make<string | null>(starting.account)
     /**
      * The window a trial gave a session: the stored one's own, or the one drawn for a session this turn opens. The turn's
      * input holds both, so a resume, a wake and a replay after a restart all read the same one.
@@ -1134,7 +1141,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
         return { cap, folder }
       })
-    const windowOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionCompactWindow : input.newCompactWindow)
+    const windowOf = (session: string | null) => {
+      if (session !== null && session === input.sessionId) return input.sessionCompactWindow
+      const match = SessionKept.keptFor(kept, session)
+      return match === null ? input.newCompactWindow : (match.compactWindow ?? undefined)
+    }
     const protocolOf = (session: string | null) => {
       const window = windowOf(session)
       const protocol = window === undefined ? deps.protocol : ClaudeCliPolicy.compactingAt(deps.protocol, window)
@@ -1667,26 +1678,33 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Leftover') continue
           if (event._tag === 'Session') {
             // A protocol may name its session on every line (opencode does): the marker records a change, not a line.
-            const previous = yield* Ref.get(sessionId)
             const account = yield* Ref.get(currentAccount)
             yield* Ref.set(sessionId, event.sessionId)
             const told = yield* Ref.get(sessionInstructions)
-            if (event.sessionId !== previous || !told.marked || account !== (yield* Ref.get(markedAccount)))
+            // A session the thread's latest marker names keeps what that marker says, its documents included.
+            const state = SessionKept.keptInstructions({ kept, session: event.sessionId, state: told.state })
+            const changed = SessionKept.markerChanged({
+              session: event.sessionId,
+              account,
+              marked: { session: yield* Ref.get(markedSession), account: yield* Ref.get(markedAccount) },
+            })
+            if (changed || !told.marked)
               yield* effect(
                 Effect.asVoid(
                   postKeyed(
-                    [{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account, told.state) }],
+                    [{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(event.sessionId, account, state) }],
                     // What the session was told is this reader's own knowledge: a marker that says more is kept beside.
                     `session/${account ?? ''}/${
-                      told.state === null
+                      state === null
                         ? ''
-                        : Object.values(told.state.told)
+                        : Object.values(state.told)
                             .map(hash => hash.slice(0, 12))
                             .join('+')
                     }`,
                   ),
                 ),
               )
+            yield* Ref.set(markedSession, event.sessionId)
             yield* Ref.set(markedAccount, account)
             yield* Ref.set(sessionInstructions, { ...told, marked: true })
             continue
