@@ -6109,7 +6109,7 @@ const preferencesOf = (values: {
   ThreadViewMessage.ReceivedPreferences({
     foldsOpen: values.toolCalls === 'open',
     busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
-    draftNames: values.draftNames === 'press' ? 'press' : values.draftNames === 'off' ? 'off' : 'auto',
+    draftNames: values.draftNames === 'auto' ? 'auto' : values.draftNames === 'press' ? 'press' : 'off',
     tintOwnMessages: values.tintOwnMessages !== false,
     afterSend: values.afterSend === 'stay' ? 'stay' : 'go',
     fontSize:
