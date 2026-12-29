@@ -32,7 +32,7 @@
     "packages/runtime-contracts/src/exposure.ts": 1041,
     "packages/runtime-contracts/src/text.ts": 1350,
     "packages/runtime-contracts/src/ui.ts": 1334,
-    "packages/runtime-contracts/src/wall-clock.ts": 1264,
+    "packages/runtime-contracts/src/wall-clock.ts": 1207,
     "packages/storage/src/index.ts": 1096,
     "packages/transport/src/contract-documents.ts": 1065,
     "packages/transport/src/contracts.ts": 1065,
