@@ -2327,11 +2327,13 @@ const rowPlacement = (model: DrawnInput, facts: DrawnInput['facts']) => {
   const children = new Set(model.counts?.activeSubagents.map(entry => entry.thread))
   const paged = new Set([...(model.firstPage ?? []), ...(model.lastPage ?? [])])
   return (thread: Thread) => {
-    // A feed insertion carries no parent. While a tree is active, wait for that row's placement before adding a root.
+    // A feed insertion carries no parent, nor does a page: one read again while a tree is at work can bring the subagent
+    // made a moment ago, still empty, before its facts name its parent. Wait for that row's placement before adding a
+    // root or an empty draft, whose folded line under every row lifts a list with its newest rows at the bottom.
     if (
       children.size > 0 &&
       model.factsRead &&
-      !paged.has(thread.id) &&
+      (!paged.has(thread.id) || model.empty.includes(thread.id)) &&
       facts[thread.id] === undefined &&
       !model.factsMissed.includes(thread.id) &&
       !open.includes(thread.id) &&

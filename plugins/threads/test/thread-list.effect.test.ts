@@ -5141,6 +5141,47 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  // PR #153 group 3, the compact test's 45 px jump on a phone: a subagent made a moment ago came back on a re-read first
+  // page, still empty, before its facts named its parent. It was counted as an empty draft for that moment, and the
+  // folded Empty drafts line under every row lifted a list whose newest rows sit at the bottom by one line.
+  it.effect('scene: a new subagent a re-read page brings before its facts is never an empty draft while a tree is at work', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8)], { facts: 'pending' })
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({ facts: [fact('lead', false), { ...fact('works', false), state: 'working', parent: 'lead' }] }),
+      )
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('counts:')) ?? '',
+        ThreadListMessage.LoadedCounts({
+          counts: counts({
+            all: 2,
+            working: 1,
+            subagents: [{ thread: 'lead', working: 1, inLine: 0, waiting: 0, asks: 0 }],
+            sections: { active: 1 },
+            activeSubagents: [{ thread: 'works', ancestors: ['lead'] }],
+          }),
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'works')).toHaveAttribute('data-child-of', 'lead')
+      const fresh = [thread('fresh', 10), thread('lead', 9), thread('works', 8)]
+      // The feed restarts: the list reads its first page again, and the subagent made a moment ago is on it, still empty.
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Snapshot', threads: fresh } }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: fresh, next: null, append: false, empty: ['fresh'] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+      s.expect(Locator.attr('data-extra-group', 'drafts')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'fresh')).toBeAbsent()
+      // Its facts place it under its parent: still no draft.
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+        ThreadListMessage.LoadedFacts({
+          facts: [fact('lead', false), { ...fact('works', false), state: 'working', parent: 'lead' }, { ...fact('fresh', false, true), parent: 'lead' }],
+        }),
+      )
+      s.expect(Locator.attr('data-extra-group', 'drafts')).toBeAbsent()
+    }),
+  )
+
   // The counts come with their next read, a turn's end at once: an older count must not hold the parent under Running.
   it.effect('scene: a parent leaves Running when its last subagent ends, while the counts still say one works', () =>
     Effect.gen(function* () {
