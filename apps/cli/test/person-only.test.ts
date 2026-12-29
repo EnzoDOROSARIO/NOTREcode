@@ -11,6 +11,13 @@ const aboutAsking = /approv|trust|unasked|standing|^profiles\.|^config\.|preset|
 
 /** The operations that talk about it and stay open to agents, by why. */
 const open = {
+  'the person chooses whether Browser use may act on NOTREcode pages in their Chrome (plans/09, 0hwt2zrw)': [
+    'chrome.open',
+    'chrome.click',
+    'chrome.fill',
+    'chrome.choose',
+    'chrome.press',
+  ],
   'asks a person by fingerprint in the window, which is the decision: the call only asks and nothing runs until a person touches it': [
     'approvedCommand.restart',
   ],
