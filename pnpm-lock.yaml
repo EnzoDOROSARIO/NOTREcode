@@ -8717,6 +8717,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage

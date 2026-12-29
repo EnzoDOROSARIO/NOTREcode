@@ -27,6 +27,7 @@ export type PullRequestActionOutput = typeof PullRequestActionOutput.Type
 export const prCockpitPullRequestsRunAction = defineOperation({
   id: 'prCockpit.pullRequests.runAction',
   kind: 'mutation',
+  personOnly: 'confirm the action on the pull request in PR Cockpit',
   exposure: ['ui'],
   description:
     'Runs one action on a pull request for the PR Cockpit views: marks a draft ready for review, merges it with a method the repository allows pinned to the head commit the person saw (refused when the head moved), closes or reopens it (an already closed or open one succeeds without a change; a merged one is refused in words), enables or disables auto-merge, deletes the head branch, or opens a revert pull request. Checks the forge’s capabilities, the viewer’s permissions and the pull request’s state on a fresh read first; afterwards forgets the shared answers about it, reads its thread links again and tells every open view to read again. Runs only when the user asked, from a PR Cockpit view; never an agent tool.',
