@@ -261,6 +261,11 @@ describe('web: compact rows with subagents at work', () => {
             yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="false"]`)
             yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-folded.png`)
+            const tide = row(running[3]!).locator('[data-part="row-title"]')
+            assert.ok(
+              yield* Effect.promise(() => tide.evaluate(el => el.scrollWidth <= el.clientWidth)),
+              `${viewport.name} clips the tide title beside its parent`,
+            )
             const alone = yield* Effect.forEach(running, id => Effect.promise(() => row(id).count()))
             measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
             // Display › Running shows: the list behind the menu changes at the pick, with no reload.

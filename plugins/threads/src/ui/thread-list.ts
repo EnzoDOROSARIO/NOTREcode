@@ -3021,6 +3021,8 @@ const styles = {
   detailAsks: css.class({ color: 'warning-ink' }),
   /** Compact density's words beside the title: never more than two fifths of the line, so the title keeps its room. */
   rowNote: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '40%', fontSize: 'sm' }),
+  // Only a parent name yields space to the task. Keep requests and job status readable.
+  parentNote: css.class({ flex: '0 9999 auto', minWidth: '40px', maxWidth: '40%', fontSize: 'sm' }),
   rowNoteQuiet: css.class({ color: 'fg-subtle', ...onActiveRow }),
   /** The row hover card: hidden on a touch or phone surface, and it fades in as the context column's peek does. */
   rowCard: css.class({
@@ -3050,7 +3052,7 @@ const styles = {
     overflow: 'hidden',
     $raw: { paddingBlock: '7px', paddingRight: '44px' },
   }),
-  title: css.class({ flex: 1, minWidth: 0 }),
+  title: css.class({ flex: 1, minWidth: 0, '&:has(+ [data-parent-name])': { flex: '1 1 auto' } }),
   // A finished thread's title steps back, as DSH's does; its check says why.
   titleDone: css.class({ color: 'fg-muted' }),
   // Marked done or settled: a step quieter than a finished turn's title, so Earlier tells the two apart (owner 2026-12-21).
@@ -6136,9 +6138,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               part => part !== '',
             )
         if (words.length === 0) return []
+        const parentOnly = !held && chain !== '' && words.length === 1
         return [
           h.span
-            .class(classes(styles.rowNote, held ? styles.detailAsks : styles.rowNoteQuiet, truncate))
+            .class(classes(parentOnly ? styles.parentNote : styles.rowNote, held ? styles.detailAsks : styles.rowNoteQuiet, truncate))
+            .attr('data-parent-name', parentOnly ? '' : undefined)
             .attr('data-part', 'row-note')
             .children(words.join(' · ')),
         ]
