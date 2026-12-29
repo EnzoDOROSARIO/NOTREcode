@@ -386,7 +386,9 @@ describe('web: what ran while you were away', () => {
               // The recap is one line cut to an ellipsis: it is wider than the room it gets, and one line high.
               recap: (() => {
                 const recap = bar.querySelector('[data-catch-up="recap"]')
-                return recap === null ? null : { cut: recap.scrollWidth > recap.clientWidth, lines: recap.getClientRects().length, ellipsis: getComputedStyle(recap).textOverflow }
+                return recap === null
+                  ? null
+                  : { cut: recap.scrollWidth > recap.clientWidth, lines: recap.getClientRects().length, ellipsis: getComputedStyle(recap).textOverflow }
               })(),
             })),
           )
