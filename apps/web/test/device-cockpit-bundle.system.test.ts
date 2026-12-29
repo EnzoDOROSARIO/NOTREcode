@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { mintOwnerLink, platform, runNotre, servedBundle, setupLeft, startOwnedServe } from '@notrecode/web-testing'
-import { chromium } from '@playwright/test'
+import { launchBrowser, mintOwnerLink, platform, runNotre, servedBundle, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 import { Effect, FileSystem, Path } from 'effect'
 
 // Each string belongs to the implementation, never its lazy registration. The live enable is the positive control.
@@ -27,10 +26,7 @@ describe('Device Cockpit in the shipped bundle', () => {
           )
           const serverChunks = chunksWithMarkers.filter(chunk => chunk.markers.length > 0)
           assert.sameMembers([...new Set(serverChunks.flatMap(chunk => chunk.markers))], factories)
-          const browser = yield* Effect.acquireRelease(
-            Effect.promise(() => chromium.launch()),
-            instance => Effect.promise(() => instance.close()),
-          )
+          const browser = yield* launchBrowser()
           const config = path.join(home, 'config.json')
           yield* fs.writeFileString(config, JSON.stringify(setupLeft({})))
           const created = yield* runNotre({ bundle, home, cwd: home, args: ['threads', 'new', 'Device check'] })
@@ -87,6 +83,7 @@ describe('Device Cockpit in the shipped bundle', () => {
                   assert.isFalse(yield* fs.exists(path.join(data, record)), record)
                 }
               }
+
               return server.pid
             }),
           )

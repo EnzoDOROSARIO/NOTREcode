@@ -15,6 +15,7 @@ it.effect('recognizes the current process only while it owns the loopback listen
         const identity = yield* host.identity(host.pid, server.port)
         expect(identity).not.toBeNull()
         expect(yield* host.identity(host.pid, server.port)).toBe(identity)
+
         return server.port
       }),
     )
