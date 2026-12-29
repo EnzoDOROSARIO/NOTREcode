@@ -449,6 +449,7 @@ const styles = {
     justifyContent: 'center',
     color: 'fg-subtle',
     fontSize: 'sm',
+    '[data-wb-root]:not([data-phone]) [data-wb-panel-unbound]&': { paddingTop: 2 },
   }),
   notice: css.class({
     position: 'absolute',
