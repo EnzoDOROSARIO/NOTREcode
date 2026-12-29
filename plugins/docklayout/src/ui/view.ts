@@ -440,17 +440,7 @@ const styles = {
     '& > span': { width: '12px', height: '12px' },
   }),
   placeholder: css.class({ margin: 0, padding: 2, color: 'fg-muted', fontSize: 'sm' }),
-  empty: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    flex: '1 1 auto',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: 'fg-subtle',
-    fontSize: 'sm',
-    '[data-wb-root]:not([data-phone]) [data-wb-panel-unbound]&': { paddingTop: 2 },
-  }),
+  empty: css.class({ display: 'flex', flex: '1 1 auto', alignItems: 'center', justifyContent: 'center', color: 'fg-subtle', fontSize: 'sm' }),
   notice: css.class({
     position: 'absolute',
     left: '8px',
@@ -1039,7 +1029,7 @@ export interface LayoutViewInputs<M, RV = never> {
    * draws it, so it follows the focus.
    */
   readonly focusedThreadId?: string | undefined
-  /** What a thread view offers under `No thread is focused` (the host's way to choose one). */
+  /** What a thread view offers under `No thread is focused` (the host's way to choose one); the host lays the two out (`[data-wb-panel-unbound]`). */
   readonly unbound?: (panel: Panel) => LayoutChild<M, RV>
   /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
   readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
@@ -1410,7 +1400,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           return h.div
             .class(styles.empty)
             .attr('data-wb-panel-unbound', panel.kind)
-            .children('No thread is focused', inputs.unbound?.(panel) ?? null)
+            .children('No thread is focused', inputs.unbound?.(panel))
         const mount = mountOf(model.mounts, panel)
         const input = follows ? { ...mount.params, threadId: focused } : mount.params
         const hosted = hostedBody({ key: kind.id, instance: panel.id, input, panel: true, turn: mount.turn })
