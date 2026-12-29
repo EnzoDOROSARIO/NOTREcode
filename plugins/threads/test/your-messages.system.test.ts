@@ -11,8 +11,8 @@ import { closeStatus, fill, openSession, platform, press, seeAttached, seeGone, 
  * all, its buttons floating over the messages, with the composer and the messages not moving as they come and go.
  *
  * The button is the box's own control: the list icon and how many messages it lists, the whole sentence as its name. A
- * pane too narrow for the margin, a side chat and a phone take the row; a phone's 44 px target folds into ⋯ with its number
- * only where the row is already full. A thread the person never wrote in draws no button.
+ * pane too narrow for the margin and a side chat take the row. Phones put both row placements in More.
+ * A thread the person never wrote in draws no button.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/your-messages/{desktop,phone}-01-row.png`,
  * `-02-row-away.png`, `-03-above.png`, `desktop-04-left.png`, `-05-narrow-pane.png` and `-06-dark.png`.
@@ -403,7 +403,7 @@ describe('web: where Your messages stands', () => {
                 yield* Effect.promise(() =>
                   page.waitForFunction(text => {
                     const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
-                    const turn = [...document.querySelectorAll('#messages [data-turn]')].find(item => item.textContent.includes(text))?.getBoundingClientRect()
+                    const turn = [...document.querySelectorAll('#messages [data-turn="user"]')].find(item => item.textContent.includes(text))?.getBoundingClientRect()
                     return pane !== undefined && turn !== undefined && turn.top >= pane.top - 1 && turn.top < pane.bottom
                   }, words),
                 )
