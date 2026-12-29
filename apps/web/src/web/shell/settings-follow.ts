@@ -3,6 +3,7 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PhoneLook } from '@notrecode/web-plugin/phone-look'
 import { Effect, Option, Stream } from 'effect'
+import { recording } from '../page-recorder.ts'
 import { describeError } from '../errors.ts'
 import { configContracts, followWebSettings } from '../web-settings.ts'
 import { ShellMessage } from './shell-model.ts'
@@ -78,7 +79,9 @@ const webmcpAutoPairOff = Stream.fromEffect(
   ),
 )
 
-const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [settingsPlacement, reloadOnUpdate, phoneLook]
+const recorder = followWebSettings(['web.pageFreezeRecorder']).pipe(Stream.switchMap(([on]) => recording(on !== false)))
+
+const pageStreams: ReadonlyArray<Stream.Stream<ShellMessage, never, KernelClient>> = [settingsPlacement, reloadOnUpdate, phoneLook, recorder]
 
 /** The shell loads these after the page (`shell-subscriptions.ts`). */
 export const settingsFollow = {

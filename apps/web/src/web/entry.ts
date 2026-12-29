@@ -143,16 +143,6 @@ const bootFailed = async (error: unknown): Promise<void> => {
 const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) =>
   void Effect.runFork(
     Effect.gen(function* () {
-      yield* Effect.tryPromise(() => import('./page-recorder.ts')).pipe(
-        Effect.flatMap(module =>
-          Effect.acquireRelease(
-            Effect.sync(() => module.recordPage(meta('notrecode-build'))),
-            stop => Effect.sync(stop),
-          ),
-        ),
-        Effect.ignore,
-        Effect.forkScoped,
-      )
       yield* PageMount.open({ container, address: pageAddress(), kernel, connected })
     }).pipe(
       Effect.andThen(Effect.never),

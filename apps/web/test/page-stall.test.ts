@@ -1,7 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, Stream } from 'effect'
+import { recording } from '../src/web/page-recorder.ts'
 import { frameOf, pageWatch } from '../src/web/page-stall.ts'
 
 describe('page stall recorder', () => {
+  it.effect('off never starts the worker or its heartbeat', () =>
+    Effect.gen(function* () {
+      let starts = 0
+      yield* Stream.runDrain(
+        recording(false, () => {
+          starts++
+          return () => undefined
+        }),
+      )
+      assert.equal(starts, 0)
+    }),
+  )
+
   it('records once after five unanswered seconds, ignoring a gap in both clocks', () => {
     const watch = pageWatch()
     watch.answer(100)

@@ -1,3 +1,4 @@
+import { Effect, Stream } from 'effect'
 import { frameOf, type PageSample } from './page-stall.ts'
 
 const identifier = (value: string) => (/^[a-zA-Z][\w.-]{0,79}$/u.test(value) ? value : '')
@@ -21,7 +22,7 @@ export const pageCommand = (name: string) => {
 }
 
 /** No message or command payloads. Sample only the shell and the browser's own frame attribution. */
-export const recordPage = (version: string) => {
+const recordPage = (version: string) => {
   if (typeof Worker === 'undefined') return () => undefined
   build = /^[\w.-]{1,80}$/u.test(version) ? version : ''
   let timer: number | undefined
@@ -82,3 +83,15 @@ export const recordPage = (version: string) => {
     stop()
   }
 }
+
+/** Stop the worker and its timer before switching settings or leaving the shell. */
+export const recording = (on: boolean, start = () => recordPage(document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? '')) =>
+  on
+    ? Stream.fromEffect(
+        Effect.acquireUseRelease(
+          Effect.sync(start),
+          () => Effect.never,
+          stop => Effect.sync(stop),
+        ),
+      )
+    : Stream.empty
