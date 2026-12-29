@@ -817,6 +817,8 @@ describe('Questions panel', () => {
           answeredOn('q:today001', new Date(2026, 11, 18, 9, 0).getTime()),
           answeredOn('q:old00001', new Date(2026, 11, 8, 9, 0).getTime()),
           answeredOn('q:yday0001', new Date(2026, 11, 17, 22, 0).getTime()),
+          answeredOn('q:epoch001', 0),
+          row({ id: 'a:nodate01', text: 'Where is the report?', status: 'answered', detail: '', askedAt: null, updatedAt: null }),
         ],
         { now, viewer: 'person:alice' },
       )
@@ -833,6 +835,8 @@ describe('Questions panel', () => {
         { title: 'Previous 7 days', id: 'q:week0001' },
         // The date reads in the machine's own locale (`Dec 8`, `8 déc.`), so the head is the one the product writes for it.
         { title: TextKit.dayGroup({ at: new Date(2026, 11, 8, 9, 0).getTime(), now }), id: 'q:old00001' },
+        { title: TextKit.dayGroup({ at: 0, now }), id: 'q:epoch001' },
+        { title: 'No date', id: 'a:nodate01' },
       ]
       s.expect(Locator.attr('data-questions-group-head')).toHaveCount(heads.length)
       for (const { title, id } of heads)

@@ -942,13 +942,15 @@ const sectionOf = (row: QuestionRow): { readonly id: string; readonly title: str
       ? { id: 'asked', title: 'You asked' }
       : { id: 'waiting', title: 'Waiting' }
 
-const answeredAtOf = (row: QuestionRow) => row.answeredAt ?? row.updatedAt ?? row.askedAt ?? 0
+const answeredAtOf = (row: QuestionRow) => row.answeredAt ?? row.updatedAt ?? row.askedAt
 
 /** The Answered tab reads as a log: newest answer first, under Today, Yesterday, Previous 7 days, then each date. */
 const answeredDaysOf = (rows: ReadonlyArray<QuestionRow>, now: number) => {
   const days = new Map<string, ReadonlyArray<QuestionRow>>()
-  for (const row of rows.toSorted((left, right) => answeredAtOf(right) - answeredAtOf(left))) {
-    const title = TextKit.dayGroup({ at: answeredAtOf(row), now })
+  const sortTime = (row: QuestionRow) => answeredAtOf(row) ?? Number.NEGATIVE_INFINITY
+  for (const row of rows.toSorted((left, right) => sortTime(right) - sortTime(left))) {
+    const at = answeredAtOf(row)
+    const title = at === null ? 'No date' : TextKit.dayGroup({ at, now })
     days.set(title, [...(days.get(title) ?? []), row])
   }
   return [...days].map(([title, members]) => ({ id: `answered:${title}`, title, rows: members }))

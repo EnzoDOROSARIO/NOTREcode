@@ -37,6 +37,7 @@ describe('Questions follows a reply to a person', () => {
             yield* seeText(page, pending, 'Open (0)')
             yield* Effect.promise(() => page.locator(answered).click())
             yield* seeVisible(page, row)
+            yield* seeText(page, '[data-questions-group-head="answered:No date"]', 'No date')
             yield* paths.shoot(page, `answered-asks/after-${viewport.width}.png`)
             yield* fs.writeFileString(file, fileOf('open seen:#1'))
             yield* seeText(page, answered, 'Answered (0)')
