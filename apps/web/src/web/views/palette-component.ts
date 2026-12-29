@@ -2529,11 +2529,7 @@ export const PaletteNoDeps = PaletteDef.make({
               .attr('data-palette-tiles', '')
               .children(...pinnedAboveTiles(), h.slots.tiles ?? null),
           ]
-        : [
-            ...resultsContent,
-            ...(loading ? [h.div.attr('id', 'palette-loading').class(styles.screenLoadingStrip)] : []),
-            scopeChipsView(),
-          ]
+        : [...resultsContent, ...(loading ? [h.div.attr('id', 'palette-loading').class(styles.screenLoadingStrip)] : []), scopeChipsView()]
       const fieldClose = model.query !== '' || model.focused === true
       return h.div
         .attr('id', 'palette-body')
