@@ -2383,7 +2383,9 @@ const selectionAction = (
     busy.join(' '),
     names.length > 0 ? `Could not check status for ${names.join(', ')}.` : '',
     busy.length + names.length > 0 ? 'Left selected. Try again later.' : '',
-  ].filter(Boolean).join(' ')
+  ]
+    .filter(Boolean)
+    .join(' ')
   const first = selection[0]
   if (first === undefined) return { command: undefined, error }
   const command = action === 'archive' ? ArchiveSelected.make({ threadIds: selection }) : MarkThread.make({ threadId: first, mark: 'done', selection })
@@ -4498,12 +4500,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // The one notice goes up with the answer, not with the fold: a list closed during those 200 ms would otherwise
         // swallow it, though the threads are archived, and its Undo with it.
         toasts.show({
-          message: $.model.selectionError !== '' && archived.length === 1 && refusedThreadId === null
-            ? `Archived ${titleOf($.model.threads, archived[0] ?? '')}`
-            : DragBand.notice({
-            count: archived.length,
-            refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
-          }),
+          message:
+            $.model.selectionError !== '' && archived.length === 1 && refusedThreadId === null
+              ? `Archived ${titleOf($.model.threads, archived[0] ?? '')}`
+              : DragBand.notice({
+                  count: archived.length,
+                  refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
+                }),
           ...(archived.length === 0 ? {} : { action: { label: 'Undo', command: 'thread.unarchive', input: { threadIds: archived } } }),
         })
         const feed = ThreadFeed.archivedHere($.model.feed, archived)

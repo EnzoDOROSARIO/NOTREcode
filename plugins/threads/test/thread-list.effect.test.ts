@@ -3726,7 +3726,10 @@ describe('the thread list archives a selection', () => {
     it.effect(`${action} checks pending rows and sends only the idle one`, () =>
       Effect.gen(function* () {
         const threadIds = ['busy', 'waiting', 'missing', 'quiet']
-        const s = yield* loadedScene(threadIds.map((id, index) => thread(id, 4 - index)), { facts: 'pending' })
+        const s = yield* loadedScene(
+          threadIds.map((id, index) => thread(id, 4 - index)),
+          { facts: 'pending' },
+        )
         s.click(Locator.attr('id', 'thread-select-start'))
         for (const id of threadIds) s.click(pick(id))
         s.click(Locator.attr('id', `${action}-selected`))
@@ -3739,7 +3742,9 @@ describe('the thread list archives a selection', () => {
               facts: [{ ...fact('busy', false), state: 'working' }, { ...fact('waiting', false), state: 'waiting' }, fact('quiet', false)],
             }),
           )
-        s.expect(Locator.attr('id', 'selection-error')).toHaveText('busy is working. waiting is waiting. Could not check status for missing. Left selected. Try again later.')
+        s.expect(Locator.attr('id', 'selection-error')).toHaveText(
+          'busy is working. waiting is waiting. Could not check status for missing. Left selected. Try again later.',
+        )
         if (action === 'archive') {
           s.expectExact(ArchiveSelected.make({ threadIds: ['quiet'] })).resolve(
             ArchiveSelected,
