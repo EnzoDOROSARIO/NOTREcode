@@ -1114,6 +1114,7 @@ const styles = {
   joinedLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, gridColumn: '2 / -1', minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
   joinedLineIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   joinedNotes: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
+  refreshNotes: css.class({ maxHeight: '25%', overflowY: 'auto', overflowWrap: 'anywhere' }),
   joinedNote: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -2915,7 +2916,11 @@ type WorkNote = { readonly key: string; readonly text: string; readonly action: 
  */
 const commitNotes = (model: WorkModel): ReadonlyArray<WorkNote> => [
   ...model.committing.map(name => ({ key: `reading-commits:${name}`, text: `Reading new commits of ${name}…`, action: null })),
-  ...model.lastKnown.map(name => ({ key: `last-known-${name}`, text: `The stages of ${name} are the last known ones.`, action: { _tag: 'Retry' as const } })),
+  ...model.lastKnown.map(name => ({
+    key: `last-known-${name}`,
+    text: `Could not refresh “${name}”. Showing its last known stages.`,
+    action: { _tag: 'Retry' as const },
+  })),
 ]
 
 const notesList = (h: Html.H<typeof WorkMessage.Type>, notes: ReadonlyArray<WorkNote>) =>
@@ -2949,7 +2954,7 @@ const notesList = (h: Html.H<typeof WorkMessage.Type>, notes: ReadonlyArray<Work
 /** The joined list, then what it still waits for, could not read or leaves out. */
 const joinedView = WorkDef.fragment((h, model: WorkModel) => {
   const read = Joined.read(model, kept(model))
-  const notes = [...Joined.notes(model, read, model.now), ...commitNotes(model)]
+  const notes = Joined.notes(model, read, model.now)
   const waits = notes.some(note => note.key === 'reading')
   const empty = () => {
     if (waits) return PanelParts.loading(h, { label: 'Reading work', marker: 'data-work-loading' })
@@ -4411,7 +4416,6 @@ const bodyView = WorkDef.fragment((h, model: WorkModel) => {
       .class(styles.body)
       .attr('data-work-body', model.revs === 'yes' ? 'changelog' : 'compact-changelog')
       .children(
-        notesList(h, commitNotes(model)),
         h.div
           .class(styles.changelogBody)
           .children(
@@ -4957,6 +4961,12 @@ export const WorkNoDeps = WorkDef.make({
               .attr('data-work-sources-failed', '')
               .class(panelClasses.notice)
               .children(`Could not read which plugins add rows. ${model.sourcesError} Refresh tries again.`)
+          : [],
+        model.committing.length + model.lastKnown.length > 0
+          ? h.div
+              .attr('data-work-refresh', '')
+              .class(`${styles.refreshNotes} ${model.item === '' ? '' : styles.hideOnPhone}`)
+              .children(notesList(h, commitNotes(model)))
           : [],
         bodyView(h, model),
       )

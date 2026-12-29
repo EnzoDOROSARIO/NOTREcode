@@ -258,7 +258,7 @@ describe('Workstreams panel', () => {
         .toHaveText('Reading new commits of NOTREcode…')
         .resolve(LoadCommits, WorkMessage.Loaded({ board: behindAll, now, settled: true, moves: 0 }))
         .expect(Locator.attr('data-work-note', 'last-known-NOTREcode'))
-        .toHaveText(/The stages of NOTREcode are the last known ones\./)
+        .toHaveText(/Could not refresh “NOTREcode”\. Showing its last known stages\./)
         .expectMount(WatchDays({}))
       while (s.pending.some(entry => entry.command.name === 'work-island/LoadSources')) s.resolve(LoadSources, WorkMessage.SourcesLoaded({ sources: [] }))
     }),

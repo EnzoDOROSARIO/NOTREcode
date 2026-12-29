@@ -180,7 +180,7 @@ describe('the joined Workstreams list', () => {
         .expect(note('reading-commits:Shop'))
         .toBeAbsent()
         .expect(note('last-known-Shop'))
-        .toHaveText(/The stages of Shop are the last known ones\./)
+        .toHaveText(/Could not refresh “Shop”\. Showing its last known stages\./)
         .expect(Locator.attr('data-work-note-action', 'Retry'))
         .toHaveText('Try again')
         .fire(Locator.attr('data-work-note-action', 'Retry'), 'click')
