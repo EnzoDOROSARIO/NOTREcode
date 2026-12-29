@@ -364,6 +364,8 @@ describe('web: where Your messages stands', () => {
           const escape = Effect.promise(() => page.keyboard.press('Escape'))
           yield* click('#composer-more')
           yield* seeVisible(page, '[data-more-entry] >> nth=0')
+          // The folded chip reads "Agent" alone; its entry names the profile the thread runs.
+          if (phone) assert.match(yield* Effect.promise(() => page.locator('[data-more-entry="page:agent"]').innerText()), /^Agent: \S/u)
           yield* paths.shoot(page, `your-messages/${viewport.name}-07-more.png`)
           yield* escape
           yield* click('#thread-menu')

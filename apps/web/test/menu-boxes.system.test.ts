@@ -205,7 +205,8 @@ const agentChipIsWhole = (page: Page, viewport: Viewport) =>
     if (viewport.name === 'phone') {
       yield* seeAttached(page, '[data-thread-tools]:not([disabled])')
       yield* clickOn(page, '#composer-more')
-      yield* seeText(page, '[data-more-entry="page:agent"]', 'Agent')
+      // The chip says "Agent"; the entry names the default profile it stands for.
+      yield* seeText(page, '[data-more-entry="page:agent"]', 'Agent: ')
       yield* seeText(page, '[data-more-entry="page:status"]', 'Status')
       yield* isTall(page, '[data-more-entry="page:agent"]', 44)
       yield* Effect.promise(() => page.keyboard.press('Escape'))

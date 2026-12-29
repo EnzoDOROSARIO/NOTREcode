@@ -50,7 +50,7 @@ const MoreMessage = UiSchema.TaggedEnum({
     mode: Schema.NullOr(Schema.String),
     /** The works chooser's words while it is out of sight (`hidden` on a phone's New page), else `null`. */
     where: Schema.NullOr(Schema.String),
-    /** The folded agent chip's words while it is out of the row (the default profile under a quiet phone setting), else `null`. */
+    /** "Agent: <profile name>" while the agent chip is out of the row (the default profile on a phone), else `null`. */
     agent: Schema.NullOr(Schema.String),
     messages: Schema.NullOr(Schema.Number),
   },
@@ -117,7 +117,9 @@ const foldedOf = (panel: HTMLElement | null) => {
   const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
   const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
   const approve = hidden(panel?.querySelector<HTMLElement>('[data-plan-approve]'))
-  const agent = hidden(agentChip) ? agentChip.querySelector<HTMLElement>('[data-part="tools-label"]')?.textContent?.trim() || 'Agent' : null
+  // "Agent: <name>": the folded chip says "Agent" alone for the default profile, so the entry names the profile it runs.
+  const agentName = agentChip?.getAttribute('data-agent-name')?.trim() || agentChip?.querySelector('[data-part="tools-label"]')?.textContent?.trim() || ''
+  const agent = hidden(agentChip) ? (agentName === '' || agentName === 'Agent' ? 'Agent' : `Agent: ${agentName}`) : null
   const modeChip = panel?.querySelector<HTMLElement>('[data-approval-mode-chip]')
   const mode = hidden(modeChip) ? (modeChip.getAttribute('data-approval-mode-chip') ?? '') : null
   const count = Number.parseInt(panel?.querySelector('[data-messages-count]')?.textContent ?? '', 10)

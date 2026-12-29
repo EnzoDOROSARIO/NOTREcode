@@ -417,6 +417,8 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .attr('id', `thread-tools${suffix}`)
             .attr('data-thread-tools', '')
             .attr('data-agent-default', defaultProfile ? '' : undefined)
+            // The profile's own name, which the chip's "Agent" leaves out: the composer's ⋯ names it when the chip folds away.
+            .attr('data-agent-name', current?.name)
             .attr('aria-label', model.error === null ? `Agent for this thread: ${label}` : `Agent for this thread: ${label}. ${model.error}`)
             .attr('data-tip', model.error ?? label)
             .class(styles.trigger)
