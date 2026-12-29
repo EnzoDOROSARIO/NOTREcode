@@ -119,3 +119,56 @@ live(
   },
   90_000,
 )
+
+/** A session marker's skill-names flag, decoded at this boundary. */
+const SessionSkillMarker = Schema.Struct({ skillNamesOnly: Schema.optional(Schema.Boolean) })
+
+/** The skill-names flag of every session marker the thread holds, in order: false for a marker that says none. */
+const skillNamesOf = (thread: string) =>
+  Effect.map(messagesOf(thread), messages =>
+    partsOf(messages).flatMap(part =>
+      part._tag === 'Extension' && part.kind === sessionMarkerKind
+        ? [Option.getOrElse(Option.map(Schema.decodeUnknownOption(SessionSkillMarker)(part.data), marker => marker.skillNamesOnly === true), () => false)]
+        : [],
+    ),
+  )
+
+live(
+  'a wake of a session that a fresh turn opened writes no marker of its own: the fresh turn’s marker keeps the skill names and the card',
+  () => {
+    const documents = new Map([['cards', card]])
+    return Effect.gen(function* () {
+      const home = yield* turnHome
+      yield* session(
+        {
+          ...home.options,
+          plugins: [instructionsPlugin({ home: home.dirs.home }), ...contributors(documents)],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* newThread
+          const before = (yield* runsOf(thread)).length
+          // The only turn of the thread is a fresh one: its input carries the freshness cause the wake inherits.
+          yield* say(thread, 'start a BACKGROUND task')
+          const started = yield* kernel.invoke(agentRun, { threadId: thread, agent: 'claude-code', freshSession: true, wait: true })
+          assert.strictEqual(started.state, 'completed')
+          const opened = yield* markersOf(thread)
+          assert.lengthOf(opened, 1, 'the fresh turn wrote its own marker')
+          assert.include(opened[0]?.system ?? '', card, 'the marker says the session was told the card')
+
+          yield* home.endTask
+          yield* eventually('the turn and its wake ran', runsOf(thread), runs => runs.length >= before + 2)
+          yield* home.report
+          yield* eventually('the report is posted', messagesOf(thread), messages => countOf(messages, 'noted the background result') === 1)
+          yield* settled(thread)
+          const wake = (yield* runsOf(thread)).find(run => run.runId.startsWith('wake-'))
+          assert.strictEqual(wake?.state, 'completed', 'the wake ran to its end')
+
+          assert.deepStrictEqual(yield* markersOf(thread), opened, 'the wake wrote no marker beyond the fresh turn’s own')
+          assert.deepStrictEqual(yield* skillNamesOf(thread), [true], 'the fresh turn’s marker keeps the skill names it was opened with')
+        }),
+      )
+    })
+  },
+  90_000,
+)

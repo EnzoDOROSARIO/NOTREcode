@@ -1097,9 +1097,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /**
      * The session and account the turn last marked (its input's, until a marker is written): a change of either is marked again.
      * A turn that opens a new CLI session (a freshness cause) has marked none yet: the session it starts is not the stored one,
-     * even when the CLI names it the same, so its first session line writes its own marker.
+     * even when the CLI names it the same, so its first session line writes its own marker. A wake carries the input of the
+     * turn that armed it, freshness cause included, but it goes on with the session its marker names: it marks what that is.
      */
-    const opensFresh = input.freshCause !== undefined
+    const opensFresh = input.freshCause !== undefined && input.wake === undefined
     const markedSession = yield* Ref.make<string | null>(opensFresh ? null : starting.session)
     const markedAccount = yield* Ref.make<string | null>(opensFresh ? null : starting.account)
     /**
