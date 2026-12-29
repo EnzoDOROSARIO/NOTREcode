@@ -231,3 +231,42 @@ export const healthThreads = defineOperation({
   }),
   error: HealthStoreError,
 })
+
+const name = Schema.String.check(Schema.isPattern(/^[\w.-]{0,80}$/u))
+const freeze = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u)),
+  at: Count,
+  durationMs: Count,
+  build: name,
+  view: name,
+  command: name,
+  panels: Count,
+  actions: Count,
+  frame: Schema.NullOr(
+    Schema.Struct({
+      ms: Count,
+      script: Schema.String.check(Schema.isPattern(/^(?:[\w-]{1,120}\.js)?$/u)),
+      fn: Schema.String.check(Schema.isPattern(/^[\w$]{0,80}$/u)),
+    }),
+  ),
+})
+
+export const pageStall = defineOperation({
+  id: 'health.pageStall',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description: 'Save the enabled page recorder’s timing and script attribution on this installation when the page recovers.',
+  input: freeze,
+  output: Schema.Struct({}),
+  error: HealthStoreError,
+})
+
+export const pageStalls = defineOperation({
+  id: 'health.pageStalls',
+  kind: 'query',
+  exposure: ['default'],
+  description: 'Read the newest 50 page freeze diagnostics on this installation, newest first.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ reports: Schema.Array(freeze) }),
+  error: HealthStoreError,
+})

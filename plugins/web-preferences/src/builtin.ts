@@ -140,7 +140,8 @@ const WebConfig = Schema.Struct({
   ),
   pageFreezeRecorder: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: 'Save diagnostic details in this browser when a visible page stops responding. Turning this off stops the recorder on every open page.',
+      description:
+        'Save diagnostic details in this browser and on this installation’s server when a visible page stops responding. Turning this off stops the recorder on every open page.',
       default: true,
     }),
   ),

@@ -335,6 +335,7 @@ export const builtinContributors: Contributors = {
   "harness.update": ["mcp","members","self-improve","tools"],
   "harness.updateNow": ["mcp","members","self-improve","tools"],
   "health.dismiss": ["mcp","self-improve"],
+  "health.pageStall": ["mcp","members","self-improve","tools"],
   "health.report": ["mcp","members","self-improve","tools"],
   "health.startThread": ["mcp","members","self-improve","tools"],
   "host.endSurplus": ["mcp","self-improve"],

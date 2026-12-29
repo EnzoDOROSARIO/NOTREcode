@@ -10,6 +10,8 @@ import { Clock, Config, Effect, Option, Schema, Semaphore } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { healthActivity } from './activity.ts'
 import {
+  pageStall,
+  pageStalls,
   HealthEntry,
   healthDismiss,
   healthList,
@@ -63,7 +65,16 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE health_entries ADD COLUMN expected_every_ms INTEGER`
     }),
   },
+  {
+    id: '004_page_stalls',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE health_page_stalls (id TEXT PRIMARY KEY, at INTEGER NOT NULL, report TEXT NOT NULL, frame_ms INTEGER NOT NULL)`
+    }),
+  },
 ]
+
+const storedFreeze = Schema.fromJsonString(pageStall.input)
 
 export interface HealthOptions {
   /** Only a serving process can establish the restart boundary. */
@@ -127,7 +138,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
   return definePlugin({
     id: 'health',
     version: '1.0.0',
-    operations: [healthReport, healthList, healthDismiss, healthStartThread, healthThreads],
+    operations: [healthReport, healthList, healthDismiss, healthStartThread, healthThreads, pageStall, pageStalls],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'observability-health', migrations })
@@ -386,6 +397,34 @@ export const healthPlugin = (options: HealthOptions = {}) => {
         )
 
       return [
+        contribute(pageStalls).admit({ name: 'read-health', guard: mayReadHealth }),
+        contribute(pageStall).impl({
+          name: 'store',
+          run: input =>
+            sql
+              .withTransaction(
+                Effect.gen(function* () {
+                  const text = yield* Schema.encodeEffect(storedFreeze)(input)
+                  // Browser retries and a late long-frame attribution refer to the same incident.
+                  yield* sql`INSERT INTO health_page_stalls (id,at,report,frame_ms) VALUES (${input.id},${input.at},${text},${input.frame?.ms ?? 0})
+ ON CONFLICT(id) DO UPDATE SET report=excluded.report, frame_ms=excluded.frame_ms
+ WHERE excluded.at=health_page_stalls.at AND excluded.frame_ms>health_page_stalls.frame_ms`
+                  yield* sql`DELETE FROM health_page_stalls WHERE id NOT IN (SELECT id FROM health_page_stalls ORDER BY at DESC,id DESC LIMIT 50)`
+
+                  return {}
+                }),
+              )
+              .pipe(Effect.mapError(toStoreError)),
+        }),
+        contribute(pageStalls).impl({
+          name: 'store',
+          run: () =>
+            Effect.gen(function* () {
+              const rows = yield* sql<{ report: string }>`SELECT report FROM health_page_stalls ORDER BY at DESC,id DESC LIMIT 50`
+
+              return { reports: yield* Effect.forEach(rows, row => Schema.decodeEffect(storedFreeze)(row.report)) }
+            }).pipe(Effect.mapError(toStoreError)),
+        }),
         contribute(healthStartThread).admit({ name: 'read-health', guard: mayReadHealth }),
         contribute(healthThreads).admit({ name: 'read-health', guard: mayReadHealth }),
         contribute(healthReport).impl({ name: 'store', run: report }),

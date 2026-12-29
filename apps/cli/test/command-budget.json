@@ -289,6 +289,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "health page-stalls": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "health threads": {
       "spawns": 0,
       "bytes": 0
