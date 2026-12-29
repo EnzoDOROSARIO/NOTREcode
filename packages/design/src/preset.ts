@@ -200,11 +200,18 @@ export const notrecodePreset = define.preset(
       composerFull: '[data-phone] [data-part="composer-bar"]:is([data-every-send], :has([data-mode="plan"])) &',
       /** The same row while Stop, Steer and Queue stand side by side in it. */
       composerSends: '[data-phone] [data-part="composer-bar"][data-every-send] &',
-      /** Plan mode's row in a desktop pane beside other panes: Status folds into ⋯ and the model's name gives way, never a button. */
-      composerPane: ['@container (inline-size < 30rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
-      /** The same row a step narrower: Plan and Approve keep their glyphs. */
-      composerPaneTight: ['@container (inline-size < 28rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
-      /** That row with no readable room for the model's name: its mark alone. */
+      /** Desktop message row, by its own width; phones use composerFull and composerSends. */
+      composerCompact: ['@container (inline-size < 45rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerCramped: ['@container (inline-size < 36rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerFolded: ['@container (inline-size < 30rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerTight: ['@container (inline-size < 28rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerBare: ['@container (inline-size < 22rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerMark: ['@container (inline-size < 18rem)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerRunning: ['@container (18rem <= inline-size < 42rem)', '@media (hover: hover)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerRunningTouch: ['@container (22rem <= inline-size < 42rem)', '@media (hover: none)', '[data-part="composer-bar"]:not([data-phone] *) &'],
+      composerPaneRunning: ['@container (36rem <= inline-size < 43.5rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      composerPane: ['@container (inline-size < 40rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** Plan mode's desktop row with no readable room for the model's name: its mark alone. */
       composerPaneBare: ['@container (inline-size < 24rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
       /** The same row while Stop, Steer and Queue stand side by side in it: the model is its mark alone. */
       composerPaneSends: ['@container (inline-size < 30rem)', '[data-part="composer-bar"][data-every-send]:not([data-phone] *):has([data-mode="plan"]) &'],

@@ -319,6 +319,7 @@ const styles = {
       '@container (inline-size < 21rem)': { paddingLeft: 1, paddingRight: 1 },
     },
     composerPaneSendsTight: { paddingRight: 1 },
+    composerMark: { display: 'none' },
   }),
   // A phone's row without room for the × leaves plan mode from ⋯ (its Plan mode entry).
   chipClose: css.class({
@@ -337,8 +338,12 @@ const styles = {
     phone: { composerSends: { display: 'none' }, '@container (inline-size < 21rem)': { display: 'none' } },
     composerPaneSendsTight: { display: 'none' },
   }),
-  // Beside every send a phone or a pane as narrow folds Approve into ⋯ (`composer-more-component.ts`), which presses it from there.
-  approve: css.class({ gap: 0.5, phone: { composerSends: { display: 'none' } }, composerPaneSendsTight: { display: 'none' } }),
+  approve: css.class({
+    gap: 0.5,
+    phone: { composerSends: { display: 'none' } },
+    composerPaneSendsTight: { display: 'none' },
+    composerTight: { display: 'none' },
+  }),
   // The kit's portal and positioner: the popover sits in the top layer, so no pane clips it.
   floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   popover: css.class({
@@ -376,7 +381,7 @@ const styles = {
   // A phone's row holds attach, plan, the model, the ring and Send: Plan and Approve keep their glyphs, their words are for screen readers.
   planWord: css.class({
     phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
-    composerPaneTight: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
+    composerPane: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
   }),
   // The auto-retry chip (owner: a tick in the chat, no fixed window: the follow-up runs as soon as the limit the account
   // names expires): quiet and unlit while this thread does not resume after a reset, accented while it does.

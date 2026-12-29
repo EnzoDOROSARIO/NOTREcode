@@ -418,20 +418,52 @@ const styles = {
       // Beside Stop, Steer and Queue, or plan mode's chip, the row has no room for a name: the mark alone, still 44 px.
       composerFull: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     },
-    touch: { minWidth: '96px !important' },
+    touch: {
+      minWidth: '96px !important',
+      composerBare: {
+        minWidth: '44px !important',
+        width: '44px',
+        flex: 'none',
+        justifyContent: 'center',
+        paddingInline: 0,
+        '& > [data-part="chip-account"], & > [data-part="chip-effort"], & > i': { display: 'none' },
+      },
+      composerMark: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    },
     paneNarrow: { maxWidth: '148px' },
     paneCompact: { maxWidth: '128px' },
     composerPaneSends: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     composerPaneBare: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    composerMark: {
+      minWidth: '32px',
+      width: '32px',
+      flex: 'none',
+      justifyContent: 'center',
+      paddingInline: 0,
+      '& > [data-part="chip-account"], & > [data-part="chip-effort"], & > i': { display: 'none' },
+    },
   }),
   // Keep the active model readable beside Send. Keep both the provider mark and the picker arrow.
   runningChip: css.class({
     paneCompact: {
-      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': { minWidth: '104px !important' },
+      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *):not([data-part="composer-bar"]:not([data-phone] *) *)':
+        {
+          minWidth: '104px !important',
+        },
       paddingInline: 0,
       justifyContent: 'center',
       '& [data-maker]': { width: '14px', height: '14px' },
       '& > i:last-child': { width: '12px', height: '12px' },
+    },
+    composerRunning: {
+      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': {
+        minWidth: '104px !important',
+      },
+    },
+    composerRunningTouch: {
+      '&:not([data-part="composer-bar"][data-every-send] *):not([data-part="composer-bar"]:has([data-mode="plan"]) *)': {
+        minWidth: '104px !important',
+      },
     },
   }),
   fullSeatChip: css.class({
@@ -516,7 +548,13 @@ const styles = {
     composerPaneSends: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
   }),
-  chipChevron: css.class({ phone: { composerFull: { display: 'none' } }, composerPane: { display: 'none' } }),
+  chipChevron: css.class({
+    phone: { composerFull: { display: 'none' } },
+    composerPane: { display: 'none' },
+    composerPaneRunning: { display: 'none' },
+    composerBare: { display: 'none' },
+    touch: { composerFolded: { display: 'none' } },
+  }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
@@ -545,6 +583,8 @@ const styles = {
     paneTight: { display: 'block' },
     phone: { '&[data-part="chip-short"]': { display: 'none' } },
     composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
+    composerMark: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' },
+    touch: { composerBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } },
   }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
   chipEffort: css.class({
