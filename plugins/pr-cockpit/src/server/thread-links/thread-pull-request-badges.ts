@@ -2,6 +2,7 @@ import { Context, Effect, Layer, PubSub, Stream } from 'effect'
 import type { ThreadPullRequestBadgesEvent } from '../../contracts/thread-pull-requests-contracts.ts'
 import { threadPullRequestBadgeOf } from '../../domain/current-pull-request.ts'
 import type { ThreadId, ThreadPullRequestLink } from '../../domain/thread-pull-request-link.ts'
+import type { ThreadDirectoryShape } from '../threads/thread-directory.ts'
 import { ThreadPullRequestLinkStore } from './thread-pull-request-link-store.ts'
 import type { ThreadLinkStorageFailed } from './thread-pull-request-link-store.ts'
 
@@ -49,3 +50,19 @@ const makeThreadPullRequestBadges: Effect.Effect<ThreadPullRequestBadgesShape, n
 })
 
 export const layerThreadPullRequestBadges = Layer.effect(ThreadPullRequestBadges, makeThreadPullRequestBadges)
+
+/** The shared sweep knows every link. Check each row as the subscriber, including changes after the snapshot. */
+export const readableBadges = <E>(feed: Stream.Stream<ThreadPullRequestBadgesEvent, E>, directory: ThreadDirectoryShape) => {
+  const readable = (id: ThreadId) => Effect.isSuccess(directory.getThread(id))
+  return feed.pipe(
+    Stream.mapEffect(event =>
+      Effect.gen(function* () {
+        if (event._tag === 'Changed') return (yield* readable(event.threadId)) ? event : null
+        const badges = yield* Effect.filter(event.badges, row => readable(row.threadId), { concurrency: 4 })
+
+        return { ...event, badges }
+      }),
+    ),
+    Stream.filter(event => event !== null),
+  )
+}

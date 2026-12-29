@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Context, Effect, FileSystem, Layer, Option, Schema } from 'effect'
+import { Context, Effect, FileSystem, Layer, Option, Schema, Stream } from 'effect'
 import { prCockpitForgesList } from './contracts/forges-list-contract.ts'
 import { prCockpitOperations } from './contracts/pr-cockpit-operations.ts'
 import { prCockpitProjectsList } from './contracts/projects-list-contract.ts'
@@ -58,6 +58,7 @@ import { PullRequestThreadStart } from './server/pull-requests/pull-request-thre
 import { PullRequestViewedFiles } from './server/pull-requests/pull-request-viewed-files.ts'
 import { RefetchSignals } from './server/pull-requests/refetch-signals.ts'
 import { ThreadLinkSweep } from './server/thread-links/thread-link-sweep.ts'
+import { readableBadges } from './server/thread-links/thread-pull-request-badges.ts'
 import { ThreadPullRequests } from './server/thread-links/thread-pull-requests.ts'
 import { makeKernelThreadDirectory, ThreadDirectory } from './server/threads/thread-directory.ts'
 import { makeKernelThreadWorkspaces, ThreadWorkspaces } from './server/workspaces/thread-workspaces.ts'
@@ -176,7 +177,7 @@ export const prCockpitPlugin = definePlugin({
       contribute(prCockpitThreadsUnlinkPullRequest).impl({ name: 'pr-cockpit', run: input => threadPullRequests.unlink(input) }),
       contribute(prCockpitThreadsPullRequestBadges).impl({
         name: 'pr-cockpit',
-        run: () => threadLinkSweep.followedBadgeFeed,
+        run: () => Stream.unwrap(Effect.map(Kernel, kernel => readableBadges(threadLinkSweep.followedBadgeFeed, makeKernelThreadDirectory(kernel)))),
       }),
       // `threads.watch` reports archiving, never a deletion.
       contributeEach({
