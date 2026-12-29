@@ -301,14 +301,15 @@ const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
 
 /**
  * The way out of a turn whose CLI moved its own session onto a model this installation does not allow its account. The
- * move is the CLI's (Claude Code's fast mode switches a model that takes no fast mode to one that does), so the turn ends
- * on it: turn the switch off, or bless the model in the installation's list for that CLI. The session is kept, so running
- * the turn again resumes it on the model the thread asked for.
+ * move is the CLI's (Claude Code's fast mode switches a model that takes no fast mode to one that does, and its
+ * `switchModelsOnFlag` moves a turn its safety check flags onto an older fallback model), so the turn ends on it: turn
+ * the switch off, or bless the model in the installation's list for that CLI. The session is kept, so running the turn
+ * again resumes it on the model the thread asked for.
  */
 const modelStopHint = (input: SpentTurn & { readonly account: string | null }) =>
-  `Nothing here picked that model, and the thread keeps the one it runs on. The switch is the CLI's own: turn it off in ${
-    input.account === null ? 'the CLI’s' : `${input.account}'s`
-  } own settings (Claude Code's \`/fast\`), or name the model in the installation's allow-list for that CLI (\`ai-accounts.cli.<kind>.only\`) if it should be allowed. The work so far is kept; ${switchRoute(input)}`
+  `Nothing here picked that model, and the thread keeps the one it runs on. The switch is the CLI's own: Claude Code moves a turn to another model when fast mode is on, or when its safety check flags a request and \`switchModelsOnFlag\` lets it fall back to an older model. Both are off in every Claude profile NOTREcode manages unless \`ai-accounts.cli.claude.fastMode\` or \`ai-accounts.cli.claude.switchModelsOnFlag\` is true: set it back to false${
+    input.account === null ? '' : `, which covers ${input.account} too`
+  }. Or name the model in the installation's allow-list for that CLI (\`ai-accounts.cli.<kind>.only\`) if it should be allowed. The work so far is kept; ${switchRoute(input)}`
 
 /**
  * The way out of a turn whose account is no longer signed in. It never names a limit: a parent that reads one starts the
