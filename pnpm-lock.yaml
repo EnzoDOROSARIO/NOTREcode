@@ -2598,6 +2598,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../members
@@ -7887,6 +7890,9 @@ importers:
       '@notrecode/secret-stores':
         specifier: workspace:*
         version: link:../../secret-stores
+      '@notrecode/sessions':
+        specifier: workspace:*
+        version: link:../../sessions
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage

@@ -199,7 +199,9 @@ export const mcpServersAdd = defineOperation({
   input: Schema.Struct({
     server: ServerConfig,
     replace: Schema.optionalKey(Schema.Boolean),
-    expectedRevision: Schema.optionalKey(Schema.NonEmptyString),
+    expectedRevision: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: 'With `replace`: the revision of the stored server this change was reviewed against, as `mcp.servers.config` with `includeRevision` shows it; refused when the server changed since.',
+    }),
   }),
   output: ServerStatus,
   error: ServersError,
@@ -267,7 +269,12 @@ export const mcpServersConfig = defineOperation({
   exposure: ['admin'],
   description:
     'The stored configuration of MCP servers (all, or `name`): transport, command or URL, arguments, tool filter. A header or environment value that looks like a credential (its name, or a token shape) is only ever shown as a `secret:ALIAS` reference: a literal one becomes `secret:<KEY>` and is listed in `redacted`, so the result is safe to export or share.',
-  input: Schema.Struct({ name: Schema.optionalKey(Schema.String), includeRevision: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    name: Schema.optionalKey(Schema.String),
+    includeRevision: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also answer each server’s stored revision, which `mcp.servers.add` with `replace` takes as `expectedRevision`.',
+    }),
+  }),
   output: Schema.Array(ServerConfigReport),
   error: ServersError,
 })

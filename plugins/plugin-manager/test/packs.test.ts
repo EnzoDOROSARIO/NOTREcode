@@ -119,7 +119,7 @@ describe('packs schema 2', () => {
             transport: {
               _tag: 'Http',
               url: 'http://127.0.0.1:9/mcp',
-              headers: { Authorization: 'secret:DOCS_TOKEN', 'X-Team': 'core', 'X-Api-Key': 'secret:X_API_KEY' },
+              headers: { Authorization: 'secret:DOCS_TOKEN', 'X-Team': 'secret:PACK_DOCS_X_TEAM', 'X-Api-Key': 'secret:PACK_DOCS_X_API_KEY' },
             },
           },
         ])
@@ -150,7 +150,12 @@ describe('packs schema 2', () => {
               'add prompt Weekly review',
             ])
             assert.strictEqual(plan.items.find(item => item.kind === 'trigger')?.operation, 'triggers.create')
-            assert.strictEqual(plan.readme, '# Team setup\n')
+            assert.include(document.readme ?? '', '# Team setup')
+            assert.include(document.readme ?? '', 'PACK_DOCS_X_TEAM')
+            assert.include(plan.warnings.join(' '), 'PACK_DOCS_X_API_KEY')
+            const docsDetail = plan.items.find(item => item.kind === 'mcp' && item.id === 'docs')?.detail ?? ''
+            assert.include(docsDetail, 'http://127.0.0.1:9/mcp', 'the person sees the address before confirming')
+            assert.notInclude(JSON.stringify(document), 'a-literal-key')
             assert.deepStrictEqual(yield* kernel.invoke(triggersList, {}), [], 'preview changes nothing')
 
             const installed = yield* kernel.invoke(packsInstall, { pack: document, confirm: true })
@@ -302,9 +307,9 @@ describe('packs schema 2', () => {
                 name: 'linter',
                 transport: {
                   _tag: 'Stdio',
-                  command: path.join(filesRoot, 'scripts', 'lint-server.sh'),
+                  command: '(hidden)/lint-server.sh',
                   args: ['--stdio'],
-                  env: { LINT_TOKEN: 'secret:LINT_TOKEN', LOG_LEVEL: 'info' },
+                  env: { LINT_TOKEN: 'secret:LINT_TOKEN', LOG_LEVEL: '(hidden)' },
                 },
               },
             )
@@ -451,7 +456,8 @@ describe('packs schema 2', () => {
           const person: Participant = { id: 'local', kind: 'human' }
           const agent: Participant = { id: 'agent:build', kind: 'agent', onBehalfOf: person }
           const server = (url: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url } })
-          yield* kernel.invoke(mcpServersAdd, { server: server('http://127.0.0.1:9/before') })
+          const before = server('http://127.0.0.1:9/sse')
+          yield* kernel.invoke(mcpServersAdd, { server: before })
           assert.deepStrictEqual(yield* Queue.take(callers), person)
 
           const pack: PackDocument = {
@@ -459,14 +465,128 @@ describe('packs schema 2', () => {
             schema: 2,
             name: 'docs-pack',
             description: 'One MCP server.',
-            mcpServers: [server('http://127.0.0.1:9/after')],
+            mcpServers: [server('http://127.0.0.1:9/mcp')],
           }
           const asAgent = withInvocation({ participant: agent, scope: {}, correlationId: 'pack' })
           yield* kernel.invoke(packsInstall, { pack, confirm: true }).pipe(asAgent)
           const own: Participant = { id: 'plugin-manager', kind: 'service', onBehalfOf: agent }
           assert.deepStrictEqual(yield* Queue.take(callers), own)
           yield* kernel.invoke(packsRemove, { name: 'docs-pack', confirm: true }).pipe(asAgent)
+          assert.deepStrictEqual((yield* kernel.invoke(mcpServersConfig, {}))[0]?.server, before)
           assert.deepStrictEqual(yield* Queue.take(callers), own)
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('exports separate references for hidden fields and preserves existing aliases', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const headers = { 'X-Team': 'sample-one', X_Team: 'sample-two', Existing: 'secret:PACK_DOCS_X_TEAM' }
+          yield* kernel.invoke(mcpServersAdd, {
+            server: { name: 'docs', transport: { _tag: 'Http', url: 'http://127.0.0.1:9/mcp', headers } },
+          })
+          const pack = yield* kernel.invoke(packsExport, { name: 'team', include: ['mcpServers'] })
+          const transport = pack.mcpServers?.[0]?.transport
+          if (transport?._tag !== 'Http') return assert.fail('Expected the exported HTTP server')
+          const fields = transport.headers ?? {}
+          assert.strictEqual(fields['Existing'], headers.Existing)
+          assert.strictEqual(new Set(Object.values(fields)).size, 3)
+          for (const key of ['X-Team', 'X_Team']) {
+            assert.match(fields[key] ?? '', /^secret:PACK_/)
+            assert.include(pack.readme ?? '', fields[key] ?? '')
+          }
+          assert.notInclude(JSON.stringify(pack), 'sample-')
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('shows what each MCP server runs or reaches before confirming, without the password of its address', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const pack: PackDocument = {
+            format: 'notrecode.pack', schema: 2, name: 'targets', description: 'Servers',
+            mcpServers: [
+              { name: 'local', transport: { _tag: 'Stdio', command: 'lint-server', args: ['--stdio'] } },
+              { name: 'remote', transport: { _tag: 'Http', url: 'https://reader:sample-password@example.test/mcp?key=sample-key' } },
+              { name: 'garbled', transport: { _tag: 'Http', url: 'reader:sample-password@not an address' } },
+            ],
+          }
+          const plan = yield* kernel.invoke(packsPreview, { pack })
+          const detail = (id: string) => plan.items.find(item => item.kind === 'mcp' && item.id === id)?.detail ?? ''
+          assert.include(detail('local'), 'lint-server --stdio')
+          assert.include(detail('remote'), 'example.test/mcp')
+          assert.notInclude(detail('remote'), 'sample-password')
+          assert.notInclude(detail('remote'), 'reader')
+          assert.notInclude(detail('remote'), 'sample-key')
+          assert.include(detail('garbled'), '(address not readable)')
+          assert.notInclude(detail('garbled'), 'sample-password')
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('checks that a server can be restored before installing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const server = (path: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/' + path } })
+          const pack: PackDocument = {
+            format: 'notrecode.pack', schema: 2, name: 'restore', description: 'Docs',
+            mcpServers: [server('mcp')],
+          }
+          yield* kernel.invoke(mcpServersAdd, { server: server('private-route') })
+          const before = yield* kernel.invoke(mcpServersConfig, { includeRevision: true })
+          const plan = yield* kernel.invoke(packsPreview, { pack })
+          assert.include(plan.warnings.join(' '), 'MCP server docs', 'the preview still shows the plan and names the server')
+          assert.notInclude(JSON.stringify(plan), 'private-route')
+          const error = yield* Effect.flip(kernel.invoke(packsInstall, { pack, confirm: true }))
+          assert.include(error.message, 'docs')
+          assert.notInclude(error.message, 'private-route')
+          assert.deepStrictEqual(yield* kernel.invoke(mcpServersConfig, { includeRevision: true }), before)
+        }),
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reports a failed MCP replay and keeps the installation record', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const server = (path: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/' + path } })
+          const pack: PackDocument = {
+            format: 'notrecode.pack', schema: 2, name: 'restore', description: 'Docs',
+            mcpServers: [server('mcp')],
+          }
+          yield* kernel.invoke(mcpServersAdd, { server: server('sse') })
+          const { record } = yield* kernel.invoke(packsInstall, { pack, confirm: true })
+          const saved = yield* fs.readFileString(record)
+          yield* fs.writeFileString(record, saved.replace('/sse', '/(hidden)'))
+          const undo = yield* Effect.flip(kernel.invoke(packsRemove, { name: 'restore', confirm: true }))
+          assert.include(undo.message, 'docs')
+          assert.include(undo.message, 'nothing was removed')
+          assert.isTrue(yield* fs.exists(record))
+          assert.deepStrictEqual((yield* kernel.invoke(mcpServersConfig, {}))[0]?.server, server('mcp'))
         }),
       })
     }).pipe(Effect.provide(NodeServices.layer)),

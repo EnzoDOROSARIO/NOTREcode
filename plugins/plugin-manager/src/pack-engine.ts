@@ -31,6 +31,7 @@ import {
   type Lockfile,
   type PackAgent,
   PackDocument,
+  type PackMcpServer,
   PackRepository,
   packFormat,
   PackItemKind,
@@ -358,6 +359,50 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
 
   /** The pack's own action asked for its MCP servers; a trigger stays its caller's, who it later acts for. */
   const asPack = Participants.asPartOf('plugin-manager')
+
+  const serverFields = (server: PackMcpServer) => {
+    const transport = server.transport
+    return (transport._tag === 'Stdio' ? transport.env : transport.headers) ?? {}
+  }
+
+  /** What the server runs or reaches, shown before the person confirms; the address's sign-in and query stay hidden. */
+  const serverTarget = (server: PackMcpServer) => {
+    const transport = server.transport
+    if (transport._tag === 'Stdio') return [transport.command, ...(transport.args ?? [])].join(' ')
+    // An address that is not a web address may hold a password anywhere in it (`user:password@host` reads as a scheme):
+    // it is not shown at all.
+    const url = URL.canParse(transport.url) ? new URL(transport.url) : undefined
+    if (url === undefined || (url.protocol !== 'http:' && url.protocol !== 'https:')) return '(address not readable)'
+    return url.origin + url.pathname + (url.search === '' ? '' : '?(hidden)')
+  }
+
+  const needsValues = (server: PackMcpServer) =>
+    Object.entries(serverFields(server)).flatMap(([key, value]) =>
+      value.startsWith('secret:PACK_') ? [`MCP server ${server.name} needs ${key}. Set ${value} on the destination before use.`] : [],
+    )
+
+  const portableServer = (server: PackMcpServer, redacted: ReadonlyArray<string>, reserved: Set<string>): PackMcpServer => {
+    const transport = server.transport
+    const references = (fields: Record.ReadonlyRecord<string, string>) =>
+      Record.map(fields, (value, key) => {
+        if (!redacted.includes(key)) return value
+        const base = 'secret:PACK_' + (server.name + '_' + key).toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+        let alias = base
+        for (let suffix = 2; reserved.has(alias); suffix++) alias = `${base}_${suffix}`
+        reserved.add(alias)
+        return alias
+      })
+    if (transport._tag === 'Stdio' && transport.env !== undefined)
+      return { ...server, transport: { ...transport, env: references(transport.env) } }
+    if (transport._tag === 'Http' && transport.headers !== undefined)
+      return { ...server, transport: { ...transport, headers: references(transport.headers) } }
+    return server
+  }
+
+  const cannotRestore = (name: string) => failed(
+    `The pack cannot restore hidden settings for MCP server ${name}.`,
+    'Save the server with a standard endpoint and secret references in headers or environment variables, then try again.',
+  )
 
   const recordFile = (path: Path.Path, name: string) => path.join(installedDirectory(path), `${name}.json`)
 
@@ -738,6 +783,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         if (item !== undefined) carried.push(item)
       }
       const warnings = [...resolved.warnings]
+      /** MCP servers whose saved settings the pack could not put back on removal: the preview names them, an install refuses. */
+      const unrestorable: Array<string> = []
 
       // Files the mapped parts run (Claude Code `${CLAUDE_PLUGIN_ROOT}`).
       const filesRoot = path.join(filesDirectory(path), name)
@@ -920,16 +967,24 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       }
 
       // MCP servers.
-      const configuredServers = view.registered.has(mcpServersConfig.id) ? yield* call(mcpServersConfig, {}) : []
+      const configuredServers = view.registered.has(mcpServersConfig.id) ? yield* call(mcpServersConfig, { includeRevision: true }) : []
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the plan lists items in pack order; the yields are cheap reads (one per item) and the deferred step effects, which run later in this order
       for (const server of contents.mcpServers) {
-        const detail = `MCP server ${server.name}: ${server.transport._tag === 'Stdio' ? [server.transport.command, ...(server.transport.args ?? [])].join(' ') : server.transport.url}`
+        const needs = needsValues(server)
+        warnings.push(...needs)
+        const detail = [`MCP server ${server.name}: ${serverTarget(server)}`, ...needs].join(' ')
         const missing = unavailable(view, 'mcp', contents)
         if (missing !== null) {
           items.push(skip('mcp', server.name, detail, missing))
           continue
         }
         const existing = configuredServers.find(each => each.server.name === server.name)
+        if (JSON.stringify(server).includes('(hidden)') || (existing !== undefined &&
+          (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)'))))
+        {
+          unrestorable.push(server.name)
+          warnings.push(`MCP server ${server.name} has hidden settings the pack cannot put back; installing it is refused until the server is saved with secret references.`)
+        }
         const action = existing === undefined ? 'add' : sameJson(canonical(toJson(existing.server)), canonical(toJson(server))) ? 'unchanged' : 'change'
         items.push({
           kind: 'mcp',
@@ -937,10 +992,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           action,
           detail,
           operation: mcpServersAdd.id,
-          reason:
-            action === 'change' && existing !== undefined && existing.redacted.length > 0
-              ? `replaces a server whose ${existing.redacted.join(', ')} are literals; packs.remove restores them as secret references`
-              : null,
+          reason: unrestorable.includes(server.name) ? 'its hidden settings cannot be put back; installing is refused' : null,
         })
         if (action === 'unchanged') {
           carry('mcp', server.name)
@@ -949,13 +1001,15 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         steps.push({
           item: items[items.length - 1] ?? skip('mcp', server.name, detail, ''),
           apply: Effect.gen(function* () {
-            const before = (yield* call(mcpServersConfig, {})).find(each => each.server.name === server.name)
-            yield* asPack(call(mcpServersAdd, { server, replace: true }))
+            yield* asPack(call(mcpServersAdd, {
+              server,
+              ...(existing?.revision === undefined ? { replace: false } : { replace: true, expectedRevision: existing.revision }),
+            }))
 
             return {
               kind: 'mcp',
               id: server.name,
-              previous: previousOf('mcp', server.name, before === undefined ? null : toJson(before.server)),
+              previous: previousOf('mcp', server.name, existing === undefined ? null : toJson(existing.server)),
               applied: toJson(server),
             }
           }),
@@ -1064,6 +1118,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         agentLoop,
         fileCopy: filesAction === 'unchanged' ? null : fileCopy,
         dropped,
+        unrestorable,
       }
     })
 
@@ -1364,10 +1419,17 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
   ) =>
     Effect.gen(function* () {
       const reverted: Array<RevertedItem> = []
+      // An MCP server whose saved settings hold a hidden value cannot be put back: refuse before undoing anything, so a
+      // retry after the fix starts from the same state instead of half a removal.
+      const blocked = items.find(each => each.kind === 'mcp' && each.previous !== null && JSON.stringify(each.previous).includes('(hidden)'))
+      if (blocked !== undefined)
+        return yield* failed(`Could not restore MCP server ${blocked.id}; nothing was removed.`, 'Save that server again with secret references, then retry pack removal.')
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- undo runs newest first: a later item may depend on an earlier one (a trigger on an MCP tool)
       for (const item of [...items].reverse().filter(each => each.kind !== 'plugin' && each.kind !== 'agent')) {
         const outcome = yield* revertContent(item, dryRun).pipe(
-          Effect.catch(error => Effect.succeed({ outcome: 'kept' as const, reason: describeError(error) })),
+          Effect.catch(error => item.kind === 'mcp'
+            ? Effect.fail(failed(`Could not restore MCP server ${item.id}.`, 'Check the server configuration and retry pack removal.'))
+            : Effect.succeed({ outcome: 'kept' as const, reason: describeError(error) })),
         )
         reverted.push({ kind: item.kind, id: item.id, outcome: outcome.outcome, reason: outcome.reason })
       }
@@ -1467,6 +1529,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const previous = yield* readRecord(resolved.document.name)
       const recordScope: ConfigScope = scope ?? Option.match(previous, { onNone: () => 'installation' as const, onSome: record => record.scope })
       const planned = yield* planFor(resolved, recordScope, previous)
+      const refused = planned.unrestorable[0]
+      if (refused !== undefined) return yield* cannotRestore(refused)
 
       const applied: Array<RecordItem> = []
       const files: Array<FileChange> = []
@@ -1782,7 +1846,13 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         wants('triggers') && view.registered.has(triggersList.id)
           ? (yield* call(triggersList, { spentLimit: 1_000 })).filter(trigger => trigger.origin === 'api').map(specOf)
           : []
-      const mcpServers = wants('mcpServers') && view.registered.has(mcpServersConfig.id) ? (yield* call(mcpServersConfig, {})).map(each => each.server) : []
+      const reports = wants('mcpServers') && view.registered.has(mcpServersConfig.id) ? yield* call(mcpServersConfig, {}) : []
+      const reserved = new Set(reports.flatMap(each => Object.values(serverFields(each.server))))
+      const mcpServers = reports.map(each => portableServer(each.server, each.redacted, reserved))
+      const incomplete = mcpServers.find(server => JSON.stringify(server).includes('(hidden)'))
+      if (incomplete !== undefined) return yield* cannotRestore(incomplete.name)
+      const needs = mcpServers.flatMap(needsValues)
+      const readme = needs.length === 0 ? input.readme : [input.readme, ...needs].filter(Boolean).join('\n')
       const prompts =
         wants('prompts') && view.registered.has(promptsList.id)
           ? (yield* call(promptsList, {})).prompts.map(prompt => ({ title: prompt.title, text: prompt.text }))
@@ -1802,7 +1872,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const exported = Object.assign(
         document,
         input.version === undefined ? {} : { version: input.version },
-        input.readme === undefined ? {} : { readme: input.readme },
+        readme === undefined ? {} : { readme },
       )
       return yield* Schema.decodeUnknownEffect(PackDocument)(exported).pipe(
         Effect.mapError(error =>
