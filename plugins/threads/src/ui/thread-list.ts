@@ -2848,6 +2848,10 @@ const styles = {
       overscrollBehaviorX: 'contain',
       scrollbarWidth: 'none',
     },
+    // New floats over the bar's end when the phone's bar does not hold it: the chips end where the search ends.
+    'body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &': {
+      phone: { $raw: { marginInlineEnd: '64px' } },
+    },
   }),
   /** The 44 px thumb target around a 32 px chip; the padding is the gap, so no press falls between two chips. */
   filterChip: css.class({

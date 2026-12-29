@@ -166,6 +166,7 @@ describe('web: a phone filters its threads in one tap', () => {
                   archived: box('#thread-archived'),
                   nav: box('#phone-nav'),
                   fab: { left: document.querySelector('#phone-nav-new')?.getBoundingClientRect().left ?? Number.NaN, top: box('#phone-nav-new').top },
+                  chipsRight: document.querySelector('#thread-filter-row')?.getBoundingClientRect().right ?? Number.NaN,
                 }
               })
             })
@@ -182,6 +183,8 @@ describe('web: a phone filters its threads in one tap', () => {
               assert.isAtMost(at.search.bottom, at.archived.top + 1, `Archived is under the search at ${said}`)
               assert.isAtMost(at.archived.bottom, at.nav.top + 1, `all of it is over the phone's bar at ${said}`)
               if (afloat) assert.isTrue(at.search.right <= at.fab.left || at.search.bottom <= at.fab.top, `New covers no search at ${said}`)
+              // Without an Archived line the bar sits lower and New stands beside the chips: the bar ends before it either way.
+              if (afloat) assert.isAtMost(at.chipsRight, at.fab.left, `the chips end before New at ${said}`)
             })
           for (const height of [480, 844]) yield* held(height, true)
 
