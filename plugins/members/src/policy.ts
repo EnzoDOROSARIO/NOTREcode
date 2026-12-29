@@ -344,7 +344,8 @@ export const defaultOperationRights = {
   'agent.queue.pause': 'steer',
   'agent.queue.resume': 'steer',
   'threads.create': 'queue',
-  // Starts a thread the same way `threads.create` does: no thread in its input, so the same role decides.
+  // Health also checks health.list for both thread actions and threads.get for each link.
+  // health.threads has no separate role requirement, just like health.list.
   'health.startThread': 'queue',
   'threads.createTemporary': 'queue',
   'agent.run': 'steer',

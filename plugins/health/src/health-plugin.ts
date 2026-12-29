@@ -1,4 +1,4 @@
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -171,7 +171,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               ? Effect.succeed(undefined)
               : Effect.fail(
                   new HealthStartError({
-                    reason: `the linked thread ${threadId} could not be read (${reasonOf(error)}); nothing was changed`,
+                    reason: 'The linked thread could not be read. Nothing was changed.',
                     hint: 'Fix the threads store, then start again: `notre doctor` shows what it reports.',
                   }),
                 ),
@@ -375,7 +375,19 @@ export const healthPlugin = (options: HealthOptions = {}) => {
             ORDER BY last_at DESC, key LIMIT ${query.limit}`,
       })
 
+      // Drafts contain report text and link targets contain failure keys. Ask the actual read as the
+      // caller before looking up either, including on installations with their own health.list guard.
+      const mayReadHealth = () =>
+        Effect.flatMap(Kernel, kernel => kernel.invoke(healthList, { limit: 1 })).pipe(
+          Effect.match({
+            onSuccess: () => Verdict.allow,
+            onFailure: () => Verdict.deny('Cannot read Health. Check access to health.list and try again.'),
+          }),
+        )
+
       return [
+        contribute(healthStartThread).admit({ name: 'read-health', guard: mayReadHealth }),
+        contribute(healthThreads).admit({ name: 'read-health', guard: mayReadHealth }),
         contribute(healthReport).impl({ name: 'store', run: report }),
         contribute(healthList).impl({
           name: 'store',

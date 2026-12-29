@@ -21,6 +21,8 @@ the configured participant's inbox once (`health.finding`).
 4. `health.startThread` takes the `key` of one failing row or the `check` of one doctor warning or failure. It returns the thread id, title, suggested text and whether the thread already existed. Creating the thread sends no message and starts no run.
 5. `health.threads` lists the open threads for those rows and checks. When the threads plugin is off, it reports `available: false`.
 
+Both thread actions require access to `health.list`. Starting a thread also requires permission to create one. The list includes a link only when the caller can read its thread through `threads.get`.
+
 In Settings > Health, choose **Start a thread** to open the suggested text in the composer. Review and edit it before sending. Leaving without sending keeps the empty thread. **Open thread** returns to it with your edits. Archiving the thread lets you start another one.
 
 ## Design
