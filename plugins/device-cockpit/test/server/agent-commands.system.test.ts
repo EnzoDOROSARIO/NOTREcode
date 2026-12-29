@@ -790,6 +790,24 @@ describe('real AgentCommands', () => {
     ),
   )
 
+  it.live('gives a recovery step without contacting a listener whose identity cannot be read', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({
+          dir,
+          logPath,
+          daemon,
+          overrides: { FAKE_AGENT_DAEMON_PID: 'unknown' },
+          timeouts: { daemonStartMs: 1000 },
+        })
+        const commands = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+        const error = yield* Effect.flip(commands.create({ threadId: 'check', deviceId: asDeviceId('sim'), platform: 'ios' }))
+        expect(error.message).toContain('Check the agent-device installation in the Device panel, then call device_open again')
+        expect(daemon.calls).toHaveLength(0)
+      }),
+    ),
+  )
+
   it.effect('keeps a replacement listener separate from a previous session', () =>
     withDir((dir, logPath, daemon) =>
       Effect.gen(function* () {
