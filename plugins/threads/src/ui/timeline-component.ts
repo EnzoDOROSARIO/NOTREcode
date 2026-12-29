@@ -407,14 +407,20 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
               const row = MessageWindow.rowAt(column, pane.top + pane.height / 2)
               anchor = row === undefined ? undefined : { row, offset: column.getBoundingClientRect().bottom - row.getBoundingClientRect().top }
             }
-            const setSpace = (value: number) => {
+            /**
+             * Sets the block's height, unanchored by default: the browser would follow the change. A write `anchored` leaves
+             * the browser's own anchoring alone, for a pane that changed in the same frame.
+             */
+            const setSpace = (value: number, anchored = false) => {
               const next = Math.max(0, value)
               const height = `${String(next)}px`
               space = next
               if (node.style.height === height) return
-              unanchored(box, () => {
-                node.style.height = height
-              })
+              if (anchored) node.style.height = height
+              else
+                unanchored(box, () => {
+                  node.style.height = height
+                })
             }
             const report = (page: number, landed: boolean) => {
               Queue.offerUnsafe(queue, TimelineMessage.HistoryMeasured({ room: space, capacity: capacity(), page, landed }))
@@ -456,7 +462,7 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
               known = columnHeight()
               return true
             }
-            const fillAtRest = (cut: boolean) => {
+            const fillAtRest = (cut: boolean, anchored = false) => {
               const target = capacity()
               if (cut && space > 0) {
                 setSpace(0)
@@ -466,7 +472,7 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
                 if (box.scrollTop < minTop) box.scrollTop = minTop
                 settleAnchor()
               }
-              if (Math.abs(space - target) > 0.01) setSpace(target)
+              if (Math.abs(space - target) > 0.01) setSpace(target, anchored)
               known = columnHeight()
               settleAnchor()
               report(0, false)
@@ -541,7 +547,9 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
             const paned = new ResizeObserver(() => {
               if (scrollMotion.isMoving()) return
               if (inside()) trimInside()
-              else fillAtRest(false)
+              // Anchored: when the message box grows, WebKit keeps the text in place by its own anchoring, and an unanchored
+              // write with its layout in the same frame drops that move, so the text would climb a line at a time.
+              else fillAtRest(false, true)
             })
             paned.observe(box)
             // Asked once per page and open of the thread, not once per entry: an open drops what the one before asked for.
