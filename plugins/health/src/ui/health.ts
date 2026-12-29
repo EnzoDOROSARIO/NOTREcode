@@ -407,8 +407,11 @@ const keptText = (h: H, model: HealthModel, target: string) => {
 
 /** The command a hint names in backticks — the one line a person pastes — or `null` when the hint is all prose. */
 const commandOf = (hint: string): string | null => {
-  const named = /`([^`]+)`/.exec(hint)?.[1]?.trim() ?? ''
-  return named === '' ? null : named
+  for (const match of hint.matchAll(/`([^`]+)`/g)) {
+    const snippet = match[1]?.trim() ?? ''
+    if (snippet.includes(' ') && !/[\r\n]/.test(snippet)) return snippet
+  }
+  return null
 }
 
 /** The hint's command as a block to copy, or nothing at all: a hint with no command gets no empty button. */

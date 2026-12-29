@@ -119,7 +119,11 @@ export const openHealth = (isSource: (source: string) => boolean): Effect.Effect
 const cut = (text: string) => (text.length > 500 ? `${text.slice(0, 497)}...` : text)
 
 /** Match the whole credential before the cut can turn it into an unrecognizable prefix. */
-export const healthErrorText = (text: string) => cut(redactText(text).text)
+export class HealthText {
+  static error(text: string): string {
+    return cut(redactText(text).text)
+  }
+}
 
 const TaggedFailure = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 
@@ -160,7 +164,7 @@ export const reportHealth = (input: {
       problem: cut(input.problem),
       hint: cut(input.hint),
     }
-    if (error !== undefined) report.error = healthErrorText(error)
+    if (error !== undefined) report.error = HealthText.error(error)
     if (input.status !== undefined) report.status = input.status
     if (input.expectedEveryMillis !== undefined) report.expectedEveryMillis = input.expectedEveryMillis
     if (input.notifyEveryMillis !== undefined) report.notifyEveryMillis = input.notifyEveryMillis

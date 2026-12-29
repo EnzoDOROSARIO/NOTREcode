@@ -409,6 +409,7 @@ export const doctorPlugin = definePlugin({
           : missing.length === 0 && unknown.length > 0
             ? '`notre accounts status` shows the available sign-in details for an account.'
             : '`notre accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `notre accounts list` shows what exists.'
+
       return warn('accounts', parts.join('; '), hint)
     })
 
