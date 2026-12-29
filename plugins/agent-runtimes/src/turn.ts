@@ -1750,11 +1750,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Model') {
-            yield* Ref.set(model, event.model)
-            // Asked once per report, and only while nobody refused one yet: a model this installation does not allow the
-            // account is never adopted, and the turn ends on it (modelsAllowed is off in a test or an installation whose
-            // account plugin registers nothing).
-            if (modelsAllowed && (yield* Ref.get(modelStop)) === null) {
+            // A CLI names its model on every answer: only a model it had not named yet is asked about.
+            const named = yield* Ref.getAndSet(model, event.model)
+            // Asked once per new model, and only while nobody refused one yet: a model this installation does not allow
+            // the account is never adopted, and the turn ends on it (modelsAllowed is off in a test or an installation
+            // whose account plugin registers nothing).
+            if (modelsAllowed && named !== event.model && (yield* Ref.get(modelStop)) === null) {
               const account = yield* Ref.get(currentAccount)
               const answer = yield* kernel.invoke(agentExternalModelAllowed, { agent: input.agent, account, model: event.model }).pipe(
                 withInvocation(as),

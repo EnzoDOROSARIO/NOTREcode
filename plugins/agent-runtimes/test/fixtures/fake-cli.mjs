@@ -252,13 +252,20 @@ const claude = prompt => {
       },
     })
   }
+  // A prompt naming `midturn-model:<id>` answers its last message on that model, as a CLI that moved its session in the
+  // middle of a turn does (Claude Code's `switchModelsOnFlag` on a flagged request): only `message.model` says so.
+  const midTurn = /midturn-model:([A-Za-z0-9._-]+)/u.exec(prompt)?.[1]
   const rest = () => {
     write({
       type: 'user',
       session_id: sessionId,
       message: { content: [{ type: 'tool_result', tool_use_id: 'toolu-1', content: 'file body', is_error: false }] },
     })
-    write({ type: 'assistant', session_id: sessionId, message: { content: [{ type: 'text', text: 'done' }] } })
+    write({
+      type: 'assistant',
+      session_id: sessionId,
+      message: { ...(midTurn === undefined ? {} : { model: midTurn }), content: [{ type: 'text', text: 'done' }] },
+    })
     // A background subagent makes the CLI print two result lines (claude 2.1.314, recorded 2026-12-07): each carries its
     // own segment's `usage`, and both carry the same process-wide ledger, `modelUsage` and `total_cost_usd`.
     if (prompt.includes('background-agent')) {
