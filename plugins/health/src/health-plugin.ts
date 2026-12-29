@@ -213,7 +213,7 @@ export const healthPlugin = (options: HealthOptions = {}) => {
           }
         })
 
-      const checkSubject = (kernel: KernelShape, check: string, home: string | undefined) =>
+      const readDoctor = (kernel: KernelShape) =>
         kernel.invoke(installationDoctor, {}).pipe(
           Effect.mapError(
             error =>
@@ -222,6 +222,10 @@ export const healthPlugin = (options: HealthOptions = {}) => {
                 hint: 'Run `notre doctor` to see what stops it, then start again.',
               }),
           ),
+        )
+
+      const checkSubject = (kernel: KernelShape, check: string, home: string | undefined) =>
+        readDoctor(kernel).pipe(
           Effect.flatMap(report => {
             const finding = report.findings.find(each => each.check === check)
             if (finding === undefined)
@@ -243,8 +247,36 @@ export const healthPlugin = (options: HealthOptions = {}) => {
           }),
         )
 
+      const allSubject = (kernel: KernelShape, home: string | undefined) =>
+        Effect.gen(function* () {
+          const { entries } = yield* kernel.invoke(healthList, { limit: 1_000 }).pipe(Effect.mapError(toStoreError))
+          const report = (yield* isLoaded(kernel, 'installation.doctor')) ? yield* readDoctor(kernel) : undefined
+          const problems = [
+            ...entries.filter(entry => entry.state !== 'recovered').map(entry => StartThreadText.rowThreadText(entry, home)),
+            ...(report?.findings ?? [])
+              .filter(finding => finding.status === 'warn' || finding.status === 'fail')
+              .map(finding => StartThreadText.checkThreadText(finding, home)),
+          ]
+          if (problems.length === 0)
+            return yield* new HealthStartError({
+              reason: 'No outstanding Health problems were found.',
+              hint: 'Re-check the list and run doctor to refresh the report.',
+            })
+
+          return {
+            target: HealthTarget.all,
+            title: 'Health: fix all reported problems',
+            text: [
+              'Please investigate and fix these Health problems together. Check unconfirmed failures before changing anything.',
+              ...(report === undefined ? ['Doctor is unavailable. Only background failures are included.'] : []),
+              ...(entries.length === 1_000 ? ['The list reached its limit. Check for additional failures after resolving these.'] : []),
+              ...problems.map((problem, index) => `${index + 1}. ${problem}`),
+            ].join('\n\n'),
+          }
+        })
+
       /** One start, in the gate: the live thread already linked, or a new one made, linked, and its message returned unsent. */
-      const startThread = (input: { readonly key?: string | undefined; readonly check?: string | undefined }) =>
+      const startThread = (input: { readonly key?: string | undefined; readonly check?: string | undefined; readonly all?: boolean | undefined }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const home = yield* Config.option(Config.String('HOME')).pipe(
@@ -256,15 +288,17 @@ export const healthPlugin = (options: HealthOptions = {}) => {
               reason: 'no thread can be started: the threads plugin is off',
               hint: 'Turn it on with `notre plugins enable threads`, then start again.',
             })
+          if ([input.all === true, input.key !== undefined, input.check !== undefined].filter(Boolean).length !== 1)
+            return yield* new HealthStartError({
+              reason: 'Choose one Health thread target.',
+              hint: 'Use --all, a row key from `notre health list`, or a check from `notre doctor`.',
+            })
           const subject =
-            input.key !== undefined && input.check === undefined
+            input.key !== undefined
               ? yield* rowSubject(input.key, home)
-              : input.check !== undefined && input.key === undefined
+              : input.check !== undefined
                 ? yield* checkSubject(kernel, input.check, home)
-                : yield* new HealthStartError({
-                    reason: 'the start names no health row and no check, or both',
-                    hint: 'Give exactly one: the key of a failing row from `notre health list`, or the check of a finding from `notre doctor`.',
-                  })
+                : yield* allSubject(kernel, home)
           const [existing] = yield* linkOf(subject.target).pipe(Effect.mapError(toStoreError))
           if (existing !== undefined) {
             // Only a missing or archived thread lets a new one be made; a thread that cannot be read stops the start here.
