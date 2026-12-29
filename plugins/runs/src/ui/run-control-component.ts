@@ -1105,12 +1105,15 @@ export const RunControl = RunControlDef.make({
     const agent = pending.request?.agent ?? null
     const account = pending.request?.account ?? null
     // A change names everything it touches here, and whom it reaches below: the rows may need scrolling, these lines do not.
+    const changedRows = change?.rows.filter(row => row.now !== row.after) ?? []
+    const count = changedRows.length === 1 ? '1 thing changes' : `${changedRows.length} things change`
     const things =
       change === undefined
         ? null
+        : changedRows.length === 0 ? 'No visible differences'
         : change.preserveRowOrder
-          ? change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`
-          : `${change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`}: ${shortFirst({ rows: change.rows, max: 72 })
+          ? count
+          : `${count}: ${shortFirst({ rows: changedRows, max: 72 })
             .map(row => row.label.toLowerCase())
             .join(', ')}`
     const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])

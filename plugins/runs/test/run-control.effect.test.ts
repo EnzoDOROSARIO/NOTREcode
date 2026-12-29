@@ -154,6 +154,17 @@ describe('the run control card draws the run the thread panel publishes', () => 
       const request = { tool: 'agentPresets.set', cwd: '/work/app', agent: 'codex', account: null, digest: 'd1', once: true as const, change, until }
       const asked = { ...parked, call: null, pendingApproval: { key: 'call:1', reason: `codex asks: ${change.title}\nPreset: No preset → Reviewer`, request } }
       const s = yield* opened('rc-change', asked)
+      const replacement = {
+        ...change, preserveRowOrder: true,
+        rows: [
+          { label: 'Selected tools', now: '2, names not shown here', after: '2, names not shown here · Different tools' },
+          { label: 'Secrets it receives', now: 'none', after: 'none' },
+        ],
+      }
+      const replaced = yield* opened('rc-count', {
+        ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: replacement } },
+      })
+      replaced.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 1 thing changes · /work/app')
       s.expect(Locator.attr('id', 'approval-title')).toHaveText(change.title)
       s.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 2 things change: preset, model calls per turn · /work/app')
       s.expect(Locator.attr('id', 'approval-change')).toHaveText("WhatNowAfterPresetNo presetReviewerModel calls per turnThe agent's own limitAt most 20")

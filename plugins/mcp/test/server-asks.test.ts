@@ -165,6 +165,7 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         yield* seed(kernel, { ...docs, tools: ['read'], subscribe: ['private/one'] })
         const server = { ...docs, tools: ['write'], subscribe: ['private/two'] }
         const card = asked(yield* refusalOf(kernel, agentOf(local), { server, replace: true }))
+        assert.strictEqual(card.change?.title, 'Replace the MCP server docs')
         const shown = JSON.stringify(card.change?.rows)
         assert.include(shown, 'Different subscriptions')
         assert.include(shown, 'Different tools')

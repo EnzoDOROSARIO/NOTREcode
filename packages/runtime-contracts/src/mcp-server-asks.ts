@@ -573,7 +573,11 @@ const askedChange = (options: {
     now: nowSecrets.length === 0 ? 'none' : nowSecrets.join('\n'),
     after: afterSecrets.length === 0 ? 'none' : afterSecrets.join('\n'),
   })
-  const verb = options.servers.some(each => each.switching) ? 'Switch on' : 'Add'
+  const replacements = options.servers.filter(each => Option.isSome(each.stored)).length
+  const verb = options.servers.some(each => each.switching) ? 'Switch on'
+    : replacements === 0 ? 'Add'
+    : replacements === options.servers.length ? 'Replace'
+    : 'Add and replace'
   return {
     title: options.servers.length === 1 ? `${verb} the MCP server ${names}` : `${verb} ${options.servers.length} MCP servers`,
     target: `${options.operation}:${names}`,
