@@ -472,6 +472,8 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
               { name: 'vendor', test: vendorModule, priority: 2 },
               { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
               { name: 'small-contracts', test: smallContractModule, priority: 1 },
+              // Browsers retain each imported view. Keep the list's message schemas shared across view edits.
+              { name: 'thread-messages', test: /\/plugins\/threads\/src\/ui\/thread-list-messages\.ts$/u, includeDependenciesRecursively: true, priority: 0 },
             ],
           },
         },
