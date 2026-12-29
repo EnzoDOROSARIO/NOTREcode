@@ -28,6 +28,7 @@ import { Array, Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Sc
 import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { boardLane } from '@notrecode/web-plugin/board-lane'
 import { phoneLookHooks } from '@notrecode/web-plugin/phone-look'
+import { KeepListPlace, phoneListOrder } from '@notrecode/web-plugin/phone-list'
 import { css } from '@notrecode/design/css'
 import { shapeGlyph, ThreadGlyph, type ThreadShape } from './thread-glyph.ts'
 import { shellChannel, threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -2691,12 +2692,16 @@ const styles = {
   list: css.class(listBase, { flex: 1 }),
   /** A phone, for one hand: the list itself holds still between its head and its bar, and only `rows` scrolls. */
   held: css.class({ phone: { flex: '1 1 0', overflow: 'hidden', paddingBottom: 0, '&::after': { display: 'none' } } }),
-  /** Nothing of its own on a wide page. On a phone it scrolls, and starts at the bar: the first thread is the lowest one. */
+  /**
+   * Nothing of its own on a wide page. On a phone it scrolls; with Newest at the bottom (`data-bottom`) it starts at the bar
+   * and the first thread is the lowest one.
+   */
   rows: css.class({
     display: 'contents',
     phone: {
       display: 'flex',
-      flexDirection: 'column-reverse',
+      flexDirection: 'column',
+      '&[data-bottom]': { flexDirection: 'column-reverse' },
       flex: '1 1 0',
       minHeight: 0,
       $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
@@ -2722,12 +2727,13 @@ const styles = {
   }),
   barDrawn: css.class({ phone: { marginTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 } }),
   /**
-   * A phone's blocks grow up from the bar: each `li` says its place (`--at`), so a thread keeps its subagents under it and
-   * a group its heading over its rows, which a reversed column would turn round. The heading of the rows in view stays.
+   * A phone's blocks grow up from the bar with Newest at the bottom: each `li` says its place (`--at`), so a thread keeps its
+   * subagents under it and a group its heading over its rows, which a reversed column would turn round. The heading of the
+   * rows in view stays, in either order.
    */
   risen: css.class({
     phone: {
-      '& > li': { $raw: { order: 'calc(-1 * var(--at, 0))' } },
+      '[data-bottom] &': { '& > li': { $raw: { order: 'calc(-1 * var(--at, 0))' } } },
       '& > li[data-section] > button, & > li:is([data-project], [data-host], [data-started-by], [data-extra-group]) > div': {
         position: 'sticky',
         top: 0,
@@ -4046,6 +4052,8 @@ const ThreadListDef = Html.component({
   props: Schema.Struct({}),
   model: Schema.Struct({
     compact: Schema.Boolean,
+    /** A phone with Newest at the bottom: the rows read from the thumb up, the newest the lowest. */
+    bottom: Schema.Boolean,
     hands: Schema.Boolean,
     held: Schema.NullOr(Places),
     /** False for an invitation's guest, read once: no New thread, project `+` or Add project it would be refused. */
@@ -4317,6 +4325,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const display = resolveListDisplay({}, displayChoice, phoneScreen())
       const seeded = $.set({
         compact,
+        bottom: phoneScreen(),
         hands: false,
         held: null,
         startsThreads: !viewer.guest(),
@@ -4474,6 +4483,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ]
         : []),
       Subscription.make('subagent-window', subagentWindow),
+      Subscription.make('phoneListOrder', phoneListOrder.pipe(Stream.map(bottom => ThreadListMessage.ListOrder({ bottom })))),
       // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, and, while
       // Expand subagents is on, every row with a subagent it has not folded; never one under a folded section or group.
       // A row's chevron the pointer or focus rests on reads its first page ahead, and that read is cancelled when it leaves.
@@ -5698,6 +5708,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               LoadThreadsPage.make(moreRequest($.model, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
+      ListOrder: ($, { bottom }) => $.evolve({ bottom }),
       ListHeld: ($, { held }) => {
         if (held) return $.evolve({ hands: true, held: $.model.painted ? ($.model.held ?? placesAtRest($.model)) : null })
         const released = { ...$.model, held: null, hands: false }
@@ -5819,7 +5830,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const collapsed = open ? $.model.collapsed : $.model.collapsed.filter(each => each !== key)
         // A phone's rows grow up from the bar: a section's first thread is its lowest one, and its heading stays in view.
         const scroll = (
-          phoneScreen()
+          $.model.bottom
             ? HtmlCommand.ScrollIntoView.make({ ref: sectionRef(section), options: { block: 'end', behavior: 'smooth' } })
             : HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } })
         ).pipe(Command.asNoop)
@@ -8745,8 +8756,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const parentRowKey = order.find(each => threadIdOfRowKey(each) === parent)
         return parentRowKey !== undefined && parent !== null ? ThreadListMessage.MovedCursor({ threadId: parentRowKey }) : undefined
       }
+      // With Newest at the bottom the keys walk the rows as they are seen, from the lowest up.
+      const drawnUp = model.bottom && !model.compact && !boardDrawn
       const cursorMove = (rowKey: string, key: string) => {
-        const target = cursorTarget(order, rowKey, key)
+        const target = cursorTarget(drawnUp ? order.toReversed() : order, rowKey, key)
         return target === undefined || target === rowKey ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
       }
 
@@ -8762,7 +8775,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        */
       const pageTail = (mode: 'auto' | 'press' = 'auto') => {
         if (model.next === null || stateUnread) return []
-        const edge = phone && !model.compact ? 'start' : 'end'
+        const edge = model.bottom && !model.compact ? 'start' : 'end'
         return mode === 'press' || firstReads || !model.lastPage.some(id => drawnRows(model).has(id))
           ? [
               // The last page drew nothing (its rows sit under a folded section or group): newest first, so the pages after it
@@ -9183,7 +9196,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                           ({ key }) =>
                             key === 'Escape'
                               ? ThreadListMessage.ClearedQuery()
-                              : key === 'ArrowDown' && order[0] !== undefined
+                              : key === (drawnUp ? 'ArrowUp' : 'ArrowDown') && order[0] !== undefined
                                 ? ThreadListMessage.MovedCursor({ threadId: order[0] })
                                 : undefined,
                           { preventDefault: true },
@@ -9204,7 +9217,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ),
           h.div
             .attr('data-list-rows', '')
+            .attr('data-bottom', model.bottom ? '' : undefined)
             .class(model.compact ? styles.whole : styles.rows)
+            .onMount(KeepListPlace({ bottom: model.bottom && !model.compact && !boardDrawn, attribute: 'data-thread', scope: `${model.filter}|${model.project}|${model.by}` }))
             .children(
               summaryView(),
               ...(boardDrawn ? [boardView()] : [listView()]),

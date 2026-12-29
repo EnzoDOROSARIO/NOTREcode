@@ -185,6 +185,32 @@ describe('web: a phone filters its threads in one tap', () => {
             })
           for (const height of [480, 844]) yield* held(height, true)
 
+          // Newest at the bottom off: the newest thread is the highest row again and the keys walk down from it; the
+          // filters, the search and Archived stay by the thumb.
+          yield* invoke('config.set', { key: 'web.newestAtBottom', value: false })
+          yield* Effect.promise(() => page.locator('[data-list-rows]:not([data-bottom])').waitFor({ state: 'attached' }))
+          const top = yield* reach(844)
+          const topSaid = JSON.stringify(top)
+          assert.isFalse(top.rising, `the newest row is the highest: ${topSaid}`)
+          assert.isAtMost(top.needsYou.bottom, top.earlier.top + 2, `what waits on the person is over what is done: ${topSaid}`)
+          assert.isAtMost(top.needsYouHead.bottom, top.needsYouRow.top + 1, `a heading stands over its rows: ${topSaid}`)
+          assert.isAtMost(top.archived.bottom, top.nav.top + 1, `the bar stays over the phone's bar: ${topSaid}`)
+          // The list reads again after a setting is written: the keys are pressed once its rows are back.
+          const walked = (key: 'ArrowDown' | 'ArrowUp') =>
+            Effect.promise(async () => {
+              await page.waitForLoadState('networkidle')
+              await page.locator('#thread-search').focus()
+              await page.keyboard.press(key)
+              const focused = await page.waitForFunction(() => document.activeElement?.closest('[data-thread]')?.getAttribute('data-thread') ?? false)
+              return focused.jsonValue()
+            })
+          const newest = yield* Effect.promise(() => page.locator('#thread-list [data-thread]').first().getAttribute('data-thread'))
+          assert.strictEqual(yield* walked('ArrowDown'), newest, 'ArrowDown from the search reaches the highest row, the newest')
+          yield* invoke('config.unset', { key: 'web.newestAtBottom' })
+          yield* Effect.promise(() => page.locator('[data-list-rows][data-bottom]').waitFor({ state: 'attached' }))
+          assert.strictEqual(yield* walked('ArrowUp'), newest, 'with Newest at the bottom ArrowUp from the search reaches the lowest row, the newest')
+          yield* held(844, true)
+
           const row = page.locator('#thread-filter-row')
           const sizes = yield* Effect.promise(() =>
             row.locator('button').evaluateAll(all => all.map(each => ({ label: each.textContent, box: each.getBoundingClientRect() }))),
