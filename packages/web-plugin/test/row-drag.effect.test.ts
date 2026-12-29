@@ -133,6 +133,17 @@ const withFrames = <A, E, R>(body: (frames: ReturnType<typeof fakeFrames>) => Ef
   })
 
 describe('a row drag', () => {
+  it.effect('releasing a grip without moving cancels the gesture', () =>
+    Effect.gen(function* () {
+      const list = listOf()
+      const heard = yield* watching(list)
+      pointer(gripOf(list, 0), 'pointerdown', { clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Over', id: 'a', index: 0 })
+      pointer(window, 'pointerup', { clientY: 10 })
+      assert.deepStrictEqual(yield* Queue.take(heard), { _tag: 'Cancel' })
+    }),
+  )
+
   it.effect('a drag below the last row reports the landing it changed to and drops the row there', () =>
     Effect.gen(function* () {
       const list = listOf()

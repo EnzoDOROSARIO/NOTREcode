@@ -23,8 +23,8 @@ export type RowDrag = typeof RowDrag.Type
 /** How close to a scroll box's top or bottom edge a drag scrolls it, and the most a frame moves there. */
 const scrollEdge = 40
 const scrollPerFrame = 12
-/** How far the pointer must move from its press before edge scrolling starts. */
-const scrollAfterMove = 4
+/** A tap on the grip neither drops the row nor starts edge scrolling. */
+const dragThreshold = 4
 
 /** How far one frame scrolls a box for a pointer `distance` px from its edge: faster nearer it, at least 1 px. */
 const scrollStep = (distance: number) => Math.max(1, Math.ceil(((scrollEdge - Math.min(scrollEdge, Math.max(0, distance))) / scrollEdge) * scrollPerFrame))
@@ -153,18 +153,19 @@ const watch = (list: HTMLElement, args: { readonly row: string; readonly grip: s
           if (move.pointerId !== down.pointerId) return
           x = move.clientX
           y = move.clientY
-          if (!moved && (Math.abs(x - pressedX) >= scrollAfterMove || Math.abs(y - pressedY) >= scrollAfterMove)) moved = true
+          if (!moved && Math.abs(x - pressedX) < dragThreshold && Math.abs(y - pressedY) < dragThreshold) return
+          moved = true
           const next = landing(id, x, y)
           if (next !== index) {
             index = next
             offer({ _tag: 'Over', id, index })
           }
-          if (moved) syncScroll()
+          syncScroll()
         }
         const onUp = (up: PointerEvent) => {
           if (up.pointerId !== down.pointerId) return
           release?.()
-          offer({ _tag: 'Drop', id, index })
+          offer(moved ? { _tag: 'Drop', id, index } : { _tag: 'Cancel' })
         }
         const onCancel = (cancel: PointerEvent) => {
           if (cancel.pointerId !== down.pointerId) return
