@@ -377,6 +377,9 @@ describe('the Notifications panel', () => {
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-decide', 'approve')).toBeAbsent()
       s.expect(Locator.attr('data-decide', 'reject')).toBeAbsent()
+      s.click(Locator.text('Open to decide')).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
+      )
       s.click(Locator.attr('data-inbox-row-focus', '')).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
       )
@@ -396,8 +399,10 @@ describe('the Notifications panel', () => {
       }
       const row = Locator.attr('data-inbox-item', 'row-1')
       const approve = Locator.inside(row, Locator.attr('data-decide', 'approve'))
+      const open = Locator.inside(row, Locator.text('Open to decide'))
       const s = yield* openPanel
       s.subscription(readKey(), InboxMessage.Loaded({ items: [call] }))
+      s.expect(open).toBeAbsent()
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.click(Locator.inside(row, Locator.attr('data-decide', 'reject')))
       s.expectHas(DecideCall.make({ runId: 'run-1', approval: 'wait-1', request: 'digest-1', approve: false }))

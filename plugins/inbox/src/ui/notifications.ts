@@ -290,6 +290,9 @@ const styles = {
       whiteSpace: 'nowrap',
       '& > *': { flex: 'none' },
       '& > :is([data-part="thread"], [data-part="reason"])': { flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+      '&[data-request]': { flexWrap: 'wrap' },
+      '&[data-request] > [data-part="thread"]': { flex: '0 0 100%', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+      '&[data-request] > [data-part="thread"] + *': { display: 'none' },
     },
   }),
   separator: css.class({ color: 'fg-subtle' }),
@@ -864,6 +867,7 @@ export const NotificationInboxNoDeps = Definition.make({
               }),
               h.div
                 .attr('data-part', 'meta')
+                .attr('data-request', waits ? '' : undefined)
                 .class(styles.meta)
                 .children(
                   // Where it happened, then what it asks or who asks, then its run and age: "Docs style · codex asked you · 2m".
@@ -963,7 +967,14 @@ export const NotificationInboxNoDeps = Definition.make({
                           .children(approve ? 'Approve' : 'Reject'),
                       ),
                     )
-                : [],
+                : waits && item.thread !== null && actions.length === 0 && answers.length === 0 && choices.length === 0
+                  ? h.div.class(styles.actions).children(
+                      Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id }) })
+                        .attr('data-part', 'open-request')
+                        .class(buttonClasses.secondarySm, styles.touch)
+                        .children('Open to decide'),
+                    )
+                  : [],
               // Otherwise only the decisions the row carries as data: a surface never invents an answer for it.
               actions.length === 0
                 ? []

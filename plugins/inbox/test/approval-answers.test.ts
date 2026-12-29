@@ -165,7 +165,7 @@ describe('a row waiting on a tool that declares its answers', () => {
       yield* startRun(kernel, { kind: 'fixture.asks', input: { tool: 'demo.refresh' }, threadId: thread.id })
       yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
       const [row] = (yield* listInbox(kernel, {})).items
-      assert.strictEqual(row?.decision?.details, 'demo.refresh · codex')
+      assert.strictEqual(row?.decision?.details, 'demo.refresh · Agent: codex')
       assert.isString(row?.decision?.approval)
       assert.isString(row?.decision?.request)
     }).pipe(Effect.provide(database)),
