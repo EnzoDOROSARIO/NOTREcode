@@ -9,7 +9,7 @@ audience: internal
 # A pull request lands only when it is ready
 
 Status: built 2026-12-29 and handed over, not landed yet. P1 to P5 are built and every refusal has a red proof. Not proven: the contract test with
-the real `gh`, skipped on a host whose `gh` has no login. Resume here when verification reopens. Run the staging and shell regressions below. The landing remains on hold.
+the real `gh`, skipped on a host whose `gh` has no login. The staging and shell regressions passed on the fleet. Resume here when the landing hold is lifted.
 
 The person who asked, 2026-12-28: "we need a way to ensure a PR is always draft before u do that", meant as: a pull request
 is taken only once it is no longer a draft. A part of a draft had landed as copies and the draft was then closed by hand.
@@ -83,7 +83,7 @@ pull request is read once more and, still ready with the same head, closed. It w
 
 `DECIDED` The workspace guard for landing commands also refuses direct `gh pr close` and `gh pr merge` in a queue checkout, through both `shell.run` and the launched agent's `shell.guard`. The checked close operation still calls GitHub through its own process service. If that call fails, read the current state and preview the checked operation again.
 
-- [ ] **IN FLIGHT** Refuse direct close and merge commands and correct the next step after a failed close. When verification resumes, run the workspace shell guard and landing close tests with and without the change. Mail 4cc85619 ^pr9cmd7s
+- [x] Refuse direct close and merge commands and correct the next step after a failed close. The shell and close tests failed in c2cbfc964346b043 and passed in c98b475bf58199f9. Mail 4cc85619 ^pr9cmd7s
 
 ## After the first review
 
@@ -116,6 +116,6 @@ lead makes the merge by hand, and never sends it through `plugins/integration-qu
 
 - [x] A pull request taken whole shows Merged on GitHub. Proof: #151 landed as merge `1894752fd3c` and GitHub shows it as merged, 2026-12-27 — mail 547dd578 ^mg5hw7rt
 - [ ] One command makes the merge again on the newest base, with the pull request and its head commit in the text, and keeps the corrections on top; waits until the draft check is handed over and the orchestrator says so — mail e9eb66f1 ^mk6rb3wd
-- [ ] **IN FLIGHT** Staging refuses a merge anywhere above main before a rebase can rewrite the author's commits. When verification resumes, run the new case in `fleet-intake.system.test.ts` without and with the guard. Mail e9eb66f1 and 4cc85619 ^st8gm4xn
+- [x] Staging refuses a merge before rewriting the author’s commits, including a merge below corrections. The scratch origin case failed in a7279b498169a590 and passed in ea856ac019c554c8. Mail e9eb66f1 and 4cc85619 ^st8gm4xn
 
 `DECIDED` Keep merge lines on the existing enqueue path. The lead pushes the reviewed tip to a fleet branch with the current main first and the author's head second in the merge. The lander checks those parents and rejects a stale merge.
