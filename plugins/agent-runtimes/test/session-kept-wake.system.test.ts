@@ -15,6 +15,8 @@ import { countOf, eventually, turnHome } from './turn-home.ts'
  * A Claude session opened by a turn that told it a document (a plugin's card) keeps that document across a wake: the
  * wake runs with the first turn's input and writes no second marker, and the next turn is not told the document again.
  * Before this, the wake's marker lacked the instructions, so the next turn repeated the document in its message.
+ *
+ * The landing gate runs this file for a change to 'plugins/agent-runtimes/src/turn.ts' or 'plugins/agent-runtimes/src/session-kept.ts'.
  */
 
 const card = 'DRAW-A-CARD'

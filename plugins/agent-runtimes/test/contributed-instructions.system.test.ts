@@ -11,6 +11,8 @@ import { firstBootInSetup, live, messagesOf, type RuntimeMode, scratch, session,
 
 /**
  * A plugin adds a document to `instructions.resolve` and a thread run by an external CLI reads it: in the CLI's own system prompt when it appends to one, else in the first message.
+ *
+ * The landing gate runs this file for a change to 'plugins/agent-runtimes/src/turn.ts' or 'plugins/agent-runtimes/src/session-kept.ts'.
  */
 
 /** One thread on `mode`'s runtime: the launches it asked for, and a way to take one more turn. */
