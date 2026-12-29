@@ -82,6 +82,7 @@
     "@notrecode/policies": "workspace:*",
     "@notrecode/pools": "workspace:*",
     "@notrecode/portals": "workspace:*",
+    "@notrecode/pr-cockpit": "workspace:*",
     "@notrecode/pr-steward": "workspace:*",
     "@notrecode/presence": "workspace:*",
     "@notrecode/processes": "workspace:*",

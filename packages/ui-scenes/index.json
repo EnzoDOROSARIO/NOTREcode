@@ -27485,6 +27485,1982 @@
     ]
   },
   {
+    "plugin": "pr-cockpit",
+    "file": "plugins/pr-cockpit/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "pr-cockpit-list-populated",
+        "label": "Pull requests across the billing and storefront projects, grouped by involvement",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing"
+                  },
+                  {
+                    "path": "/work/storefront",
+                    "name": "storefront"
+                  }
+                ],
+                "workingFolders": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Listed",
+                "entries": [
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 42,
+                    "title": "Round invoice totals once, on the invoice",
+                    "url": "https://github.com/example/billing/pull/42",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "mira",
+                      "avatarUrl": "https://avatars.example/mira"
+                    },
+                    "headBranch": "round-totals",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "ready",
+                        "color": "1d76db"
+                      }
+                    ],
+                    "checksState": "passing",
+                    "reviewDecision": "approved",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 128,
+                      "deletions": 24,
+                      "changedFiles": 4
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T15:00:00Z",
+                    "involvement": "authored"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 17,
+                    "title": "Split the overdue reminder into its own job",
+                    "url": "https://github.com/example/billing/pull/17",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "mira",
+                      "avatarUrl": "https://avatars.example/mira"
+                    },
+                    "headBranch": "split-reminders",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "needs tests",
+                        "color": "d73a4a"
+                      }
+                    ],
+                    "checksState": "failing",
+                    "reviewDecision": "changes-requested",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 64,
+                      "deletions": 12,
+                      "changedFiles": 3
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T12:00:00Z",
+                    "involvement": "authored"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "number": 8,
+                    "title": "Keep the cart total when a coupon is removed",
+                    "url": "https://github.com/example/storefront/pull/8",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "june",
+                      "avatarUrl": "https://avatars.example/june"
+                    },
+                    "headBranch": "fix-cart-coupon",
+                    "baseBranch": "main",
+                    "isCrossRepository": true,
+                    "headRepositoryOwner": "june",
+                    "labels": [
+                      {
+                        "name": "storefront",
+                        "color": "1d76db"
+                      },
+                      {
+                        "name": "bug",
+                        "color": "d73a4a"
+                      }
+                    ],
+                    "checksState": "pending",
+                    "reviewDecision": "review-required",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 40,
+                      "deletions": 7,
+                      "changedFiles": 2
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T16:00:00Z",
+                    "involvement": "review-requested"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 53,
+                    "title": "Tax line on credit notes",
+                    "url": "https://github.com/example/billing/pull/53",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "noor",
+                      "avatarUrl": "https://avatars.example/noor"
+                    },
+                    "headBranch": "tax-credit-notes",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "tax",
+                        "color": "fbca04"
+                      }
+                    ],
+                    "checksState": "passing",
+                    "reviewDecision": "review-required",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 90,
+                      "deletions": 10,
+                      "changedFiles": 5
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T16:30:00Z",
+                    "involvement": "review-requested"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "number": 21,
+                    "title": "Docs: how refunds are settled",
+                    "url": "https://github.com/example/storefront/pull/21",
+                    "state": "open",
+                    "isDraft": true,
+                    "author": {
+                      "login": "tobias",
+                      "avatarUrl": "https://avatars.example/tobias"
+                    },
+                    "headBranch": "docs-refunds",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "docs",
+                        "color": "0e8a16"
+                      }
+                    ],
+                    "checksState": "none",
+                    "reviewDecision": "none",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 15,
+                      "deletions": 0,
+                      "changedFiles": 1
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-04T17:00:00Z",
+                    "involvement": "other"
+                  }
+                ],
+                "repositories": [
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/billing",
+                        "name": "billing"
+                      }
+                    ],
+                    "forkParent": null
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/storefront",
+                        "name": "storefront"
+                      }
+                    ],
+                    "forkParent": null
+                  }
+                ],
+                "problems": [],
+                "totalCount": 5,
+                "hasMore": false,
+                "cursor": null,
+                "rateLimits": [],
+                "fetchedAt": "2026-12-05T17:00:00Z",
+                "readEnds": [
+                  {
+                    "read": "list",
+                    "repositories": [
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "billing"
+                      },
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "storefront"
+                      }
+                    ],
+                    "end": {
+                      "_tag": "Everything"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-list-empty",
+        "label": "No open pull requests in these projects",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing"
+                  },
+                  {
+                    "path": "/work/storefront",
+                    "name": "storefront"
+                  }
+                ],
+                "workingFolders": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Listed",
+                "entries": [],
+                "repositories": [
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/billing",
+                        "name": "billing"
+                      }
+                    ],
+                    "forkParent": null
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/storefront",
+                        "name": "storefront"
+                      }
+                    ],
+                    "forkParent": null
+                  }
+                ],
+                "problems": [],
+                "totalCount": 0,
+                "hasMore": false,
+                "cursor": null,
+                "rateLimits": [],
+                "fetchedAt": "2026-12-05T17:00:00Z",
+                "readEnds": [
+                  {
+                    "read": "list",
+                    "repositories": [
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "billing"
+                      },
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "storefront"
+                      }
+                    ],
+                    "end": {
+                      "_tag": "Everything"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-list-error",
+        "label": "GitHub CLI is not signed in",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing"
+                  },
+                  {
+                    "path": "/work/storefront",
+                    "name": "storefront"
+                  }
+                ],
+                "workingFolders": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "SignInRequired",
+                "forges": [
+                  {
+                    "host": "github.com",
+                    "forgeName": "GitHub",
+                    "reason": "signed-out",
+                    "message": "Nobody is signed in to GitHub with the GitHub CLI.",
+                    "hint": "Run `gh auth login --hostname github.com`."
+                  }
+                ],
+                "problems": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-list-loading",
+        "label": "Pull requests still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "pr-cockpit-list-phone",
+        "label": "The same pull requests on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "prCockpit.projects.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "projects": [
+                  {
+                    "path": "/work/billing",
+                    "name": "billing"
+                  },
+                  {
+                    "path": "/work/storefront",
+                    "name": "storefront"
+                  }
+                ],
+                "workingFolders": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Listed",
+                "entries": [
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 42,
+                    "title": "Round invoice totals once, on the invoice",
+                    "url": "https://github.com/example/billing/pull/42",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "mira",
+                      "avatarUrl": "https://avatars.example/mira"
+                    },
+                    "headBranch": "round-totals",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "ready",
+                        "color": "1d76db"
+                      }
+                    ],
+                    "checksState": "passing",
+                    "reviewDecision": "approved",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 128,
+                      "deletions": 24,
+                      "changedFiles": 4
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T15:00:00Z",
+                    "involvement": "authored"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 17,
+                    "title": "Split the overdue reminder into its own job",
+                    "url": "https://github.com/example/billing/pull/17",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "mira",
+                      "avatarUrl": "https://avatars.example/mira"
+                    },
+                    "headBranch": "split-reminders",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "needs tests",
+                        "color": "d73a4a"
+                      }
+                    ],
+                    "checksState": "failing",
+                    "reviewDecision": "changes-requested",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 64,
+                      "deletions": 12,
+                      "changedFiles": 3
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T12:00:00Z",
+                    "involvement": "authored"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "number": 8,
+                    "title": "Keep the cart total when a coupon is removed",
+                    "url": "https://github.com/example/storefront/pull/8",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "june",
+                      "avatarUrl": "https://avatars.example/june"
+                    },
+                    "headBranch": "fix-cart-coupon",
+                    "baseBranch": "main",
+                    "isCrossRepository": true,
+                    "headRepositoryOwner": "june",
+                    "labels": [
+                      {
+                        "name": "storefront",
+                        "color": "1d76db"
+                      },
+                      {
+                        "name": "bug",
+                        "color": "d73a4a"
+                      }
+                    ],
+                    "checksState": "pending",
+                    "reviewDecision": "review-required",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 40,
+                      "deletions": 7,
+                      "changedFiles": 2
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T16:00:00Z",
+                    "involvement": "review-requested"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "number": 53,
+                    "title": "Tax line on credit notes",
+                    "url": "https://github.com/example/billing/pull/53",
+                    "state": "open",
+                    "isDraft": false,
+                    "author": {
+                      "login": "noor",
+                      "avatarUrl": "https://avatars.example/noor"
+                    },
+                    "headBranch": "tax-credit-notes",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "billing",
+                        "color": "0e8a16"
+                      },
+                      {
+                        "name": "tax",
+                        "color": "fbca04"
+                      }
+                    ],
+                    "checksState": "passing",
+                    "reviewDecision": "review-required",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 90,
+                      "deletions": 10,
+                      "changedFiles": 5
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-05T16:30:00Z",
+                    "involvement": "review-requested"
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "number": 21,
+                    "title": "Docs: how refunds are settled",
+                    "url": "https://github.com/example/storefront/pull/21",
+                    "state": "open",
+                    "isDraft": true,
+                    "author": {
+                      "login": "tobias",
+                      "avatarUrl": "https://avatars.example/tobias"
+                    },
+                    "headBranch": "docs-refunds",
+                    "baseBranch": "main",
+                    "isCrossRepository": false,
+                    "headRepositoryOwner": "example",
+                    "labels": [
+                      {
+                        "name": "docs",
+                        "color": "0e8a16"
+                      }
+                    ],
+                    "checksState": "none",
+                    "reviewDecision": "none",
+                    "mergeability": "mergeable",
+                    "changeSize": {
+                      "additions": 15,
+                      "deletions": 0,
+                      "changedFiles": 1
+                    },
+                    "createdAt": "2026-11-30T17:00:00Z",
+                    "updatedAt": "2026-12-04T17:00:00Z",
+                    "involvement": "other"
+                  }
+                ],
+                "repositories": [
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "billing"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/billing",
+                        "name": "billing"
+                      }
+                    ],
+                    "forkParent": null
+                  },
+                  {
+                    "repository": {
+                      "host": "github.com",
+                      "owner": "example",
+                      "name": "storefront"
+                    },
+                    "projects": [
+                      {
+                        "path": "/work/storefront",
+                        "name": "storefront"
+                      }
+                    ],
+                    "forkParent": null
+                  }
+                ],
+                "problems": [],
+                "totalCount": 5,
+                "hasMore": false,
+                "cursor": null,
+                "rateLimits": [],
+                "fetchedAt": "2026-12-05T17:00:00Z",
+                "readEnds": [
+                  {
+                    "read": "list",
+                    "repositories": [
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "billing"
+                      },
+                      {
+                        "host": "github.com",
+                        "owner": "example",
+                        "name": "storefront"
+                      }
+                    ],
+                    "end": {
+                      "_tag": "Everything"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-detail-discussion",
+        "label": "A pull request with its discussion, checks and reviewers",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.pullRequests.detail",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "detail": {
+                  "repository": {
+                    "host": "github.com",
+                    "owner": "example",
+                    "name": "billing"
+                  },
+                  "number": 42,
+                  "title": "Round invoice totals once, on the invoice",
+                  "url": "https://github.com/example/billing/pull/42",
+                  "state": "open",
+                  "isDraft": false,
+                  "author": {
+                    "login": "mira",
+                    "avatarUrl": "https://avatars.example/mira"
+                  },
+                  "headBranch": "round-totals",
+                  "baseBranch": "main",
+                  "isCrossRepository": false,
+                  "headRepositoryOwner": "example",
+                  "labels": [
+                    {
+                      "name": "billing",
+                      "color": "0e8a16"
+                    },
+                    {
+                      "name": "ready",
+                      "color": "1d76db"
+                    }
+                  ],
+                  "checksState": "passing",
+                  "reviewDecision": "approved",
+                  "mergeability": "mergeable",
+                  "changeSize": {
+                    "additions": 128,
+                    "deletions": 24,
+                    "changedFiles": 4
+                  },
+                  "createdAt": "2026-12-02T17:00:00Z",
+                  "updatedAt": "2026-12-05T15:00:00Z",
+                  "involvement": "authored",
+                  "body": "## Summary\n\nRounds the tax line and the invoice total once, so the printed total always matches the sum of its lines.\n\n- [x] Round the tax line\n- [x] Add the half-cent test\n- [ ] Update the changelog",
+                  "viewerMayEdit": true,
+                  "reviewers": [
+                    {
+                      "login": "june",
+                      "kind": "person",
+                      "state": "approved",
+                      "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+                    },
+                    {
+                      "login": "tobias",
+                      "kind": "person",
+                      "state": "pending-request",
+                      "commitSha": null
+                    }
+                  ],
+                  "commentCount": 2,
+                  "commitCount": 1,
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "mergedAt": null,
+                  "closedAt": null,
+                  "merge": {
+                    "status": "clean",
+                    "allowedMergeMethods": ["merge", "squash", "rebase"],
+                    "defaultMergeMethod": "squash",
+                    "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                    "autoMergeAllowed": true
+                  },
+                  "viewerMayLabel": true,
+                  "autoMerge": null,
+                  "headRepository": "example/billing",
+                  "headBranchExists": true
+                },
+                "forgeName": "GitHub",
+                "capabilities": {
+                  "actions": ["merge", "ready", "close", "reopen", "revert"],
+                  "mergeMethods": ["merge", "squash", "rebase"]
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.checks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "checks": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "checks": [
+                    {
+                      "name": "unit tests",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1042",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:04:00Z"
+                    },
+                    {
+                      "name": "typecheck",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1043",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:02:00Z"
+                    }
+                  ],
+                  "rollup": "passing"
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.linkedThreads",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.activity",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "activity": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "comments": [
+                    {
+                      "id": "comment-1",
+                      "author": {
+                        "login": "tobias",
+                        "avatarUrl": "https://avatars.example/tobias"
+                      },
+                      "body": "Should the rounding happen before tax or after it?",
+                      "createdAt": "2026-12-05T11:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#issuecomment-1",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": false
+                    },
+                    {
+                      "id": "comment-2",
+                      "author": {
+                        "login": "mira",
+                        "avatarUrl": "https://avatars.example/mira"
+                      },
+                      "body": "Rounded both lines and added a test for 0.005.",
+                      "createdAt": "2026-12-05T13:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#issuecomment-2",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": true
+                    }
+                  ],
+                  "reviews": [
+                    {
+                      "id": "review-1",
+                      "author": {
+                        "login": "june",
+                        "avatarUrl": "https://avatars.example/june"
+                      },
+                      "body": "Looks right to me. The test covers the half-cent case.",
+                      "createdAt": "2026-12-05T15:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#pullrequestreview-1",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": false,
+                      "state": "approved",
+                      "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                      "viewerDidAuthor": false
+                    }
+                  ],
+                  "threads": [
+                    {
+                      "id": "thread-1",
+                      "path": "src/invoice.ts",
+                      "side": "new",
+                      "line": 24,
+                      "startLine": null,
+                      "diffHunk": "@@ -20,6 +20,8 @@ export function roundInvoice(total: number): number {\n   const subtotal = sumLines(invoice.lines)\n-  const tax = subtotal * invoice.taxRate\n-  return subtotal + tax",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "viewerCanReply": true,
+                      "viewerCanToggleResolved": true,
+                      "comments": [
+                        {
+                          "id": "discussion-comment-1",
+                          "author": {
+                            "login": "tobias",
+                            "avatarUrl": "https://avatars.example/tobias"
+                          },
+                          "body": "Can we cover the half-cent case here?",
+                          "createdAt": "2026-12-05T12:00:00Z",
+                          "editedAt": null,
+                          "url": "https://github.com/example/billing/pull/42#discussion_r1",
+                          "isHidden": false,
+                          "reactions": [],
+                          "viewerCanEdit": false
+                        }
+                      ],
+                      "nextCommentsCursor": null
+                    }
+                  ],
+                  "reactions": [],
+                  "permissions": {
+                    "comment": true,
+                    "verdicts": ["comment", "approve", "request-changes"],
+                    "requestReviewers": true,
+                    "approvalCounts": true
+                  },
+                  "truncated": false,
+                  "commentsTruncated": false,
+                  "threadsTruncated": false,
+                  "reviewsTruncated": false,
+                  "commentsTotalCount": 2,
+                  "reviewsTotalCount": 1,
+                  "threadsTotalCount": 1
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.timeline",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "timeline": {
+                  "events": [],
+                  "hasEarlier": false,
+                  "earlierCursor": null
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-detail-files",
+        "label": "The changed files of a pull request",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.pullRequests.detail",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "detail": {
+                  "repository": {
+                    "host": "github.com",
+                    "owner": "example",
+                    "name": "billing"
+                  },
+                  "number": 42,
+                  "title": "Round invoice totals once, on the invoice",
+                  "url": "https://github.com/example/billing/pull/42",
+                  "state": "open",
+                  "isDraft": false,
+                  "author": {
+                    "login": "mira",
+                    "avatarUrl": "https://avatars.example/mira"
+                  },
+                  "headBranch": "round-totals",
+                  "baseBranch": "main",
+                  "isCrossRepository": false,
+                  "headRepositoryOwner": "example",
+                  "labels": [
+                    {
+                      "name": "billing",
+                      "color": "0e8a16"
+                    },
+                    {
+                      "name": "ready",
+                      "color": "1d76db"
+                    }
+                  ],
+                  "checksState": "passing",
+                  "reviewDecision": "approved",
+                  "mergeability": "mergeable",
+                  "changeSize": {
+                    "additions": 128,
+                    "deletions": 24,
+                    "changedFiles": 4
+                  },
+                  "createdAt": "2026-12-02T17:00:00Z",
+                  "updatedAt": "2026-12-05T15:00:00Z",
+                  "involvement": "authored",
+                  "body": "## Summary\n\nRounds the tax line and the invoice total once, so the printed total always matches the sum of its lines.\n\n- [x] Round the tax line\n- [x] Add the half-cent test\n- [ ] Update the changelog",
+                  "viewerMayEdit": true,
+                  "reviewers": [
+                    {
+                      "login": "june",
+                      "kind": "person",
+                      "state": "approved",
+                      "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+                    },
+                    {
+                      "login": "tobias",
+                      "kind": "person",
+                      "state": "pending-request",
+                      "commitSha": null
+                    }
+                  ],
+                  "commentCount": 2,
+                  "commitCount": 1,
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "mergedAt": null,
+                  "closedAt": null,
+                  "merge": {
+                    "status": "clean",
+                    "allowedMergeMethods": ["merge", "squash", "rebase"],
+                    "defaultMergeMethod": "squash",
+                    "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                    "autoMergeAllowed": true
+                  },
+                  "viewerMayLabel": true,
+                  "autoMerge": null,
+                  "headRepository": "example/billing",
+                  "headBranchExists": true
+                },
+                "forgeName": "GitHub",
+                "capabilities": {
+                  "actions": ["merge", "ready", "close", "reopen", "revert"],
+                  "mergeMethods": ["merge", "squash", "rebase"]
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.checks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "checks": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "checks": [
+                    {
+                      "name": "unit tests",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1042",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:04:00Z"
+                    },
+                    {
+                      "name": "typecheck",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1043",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:02:00Z"
+                    }
+                  ],
+                  "rollup": "passing"
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.linkedThreads",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.activity",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "activity": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "comments": [],
+                  "reviews": [],
+                  "threads": [],
+                  "reactions": [],
+                  "permissions": {
+                    "comment": true,
+                    "verdicts": ["comment", "approve", "request-changes"],
+                    "requestReviewers": true,
+                    "approvalCounts": true
+                  },
+                  "truncated": false,
+                  "commentsTruncated": false,
+                  "threadsTruncated": false,
+                  "reviewsTruncated": false,
+                  "commentsTotalCount": 0,
+                  "reviewsTotalCount": 0,
+                  "threadsTotalCount": 0
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.files",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "files": {
+                  "files": [
+                    {
+                      "path": "src/invoice.ts",
+                      "previousPath": null,
+                      "status": "modified",
+                      "additions": 3,
+                      "deletions": 2,
+                      "patch": "@@ -18,6 +18,7 @@ export function roundInvoice(total: number): number {\n   const subtotal = sumLines(invoice.lines)\n-  const tax = subtotal * invoice.taxRate\n-  return subtotal + tax\n+  const tax = roundCents(subtotal * invoice.taxRate)\n+  const total = roundCents(subtotal + tax)\n+  return total\n }"
+                    },
+                    {
+                      "path": "src/invoice.test.ts",
+                      "previousPath": null,
+                      "status": "modified",
+                      "additions": 3,
+                      "deletions": 0,
+                      "patch": "@@ -40,3 +40,6 @@ describe(\"roundInvoice\", () => {\n   it(\"rounds the tax line\", () => {\n     expect(roundInvoice(invoice(100, 0.0825))).toEqual({ tax: 8, total: 108 })\n   })\n+  it(\"rounds half a cent up once\", () => {\n+    expect(roundCents(0.005)).toBe(0.01)\n+  })"
+                    },
+                    {
+                      "path": "src/format.ts",
+                      "previousPath": null,
+                      "status": "modified",
+                      "additions": 3,
+                      "deletions": 2,
+                      "patch": "@@ -7,5 +7,6 @@ export const formatCents = (cents: number): string => {\n-  const whole = Math.floor(cents / 100)\n+  const sign = cents < 0 ? \"-\" : \"\"\n+  const whole = Math.floor(Math.abs(cents) / 100)\n   const rest = String(Math.abs(cents) % 100).padStart(2, \"0\")\n-  return `${whole}.${rest}`\n+  return `${sign}${whole}.${rest}`"
+                    },
+                    {
+                      "path": "CHANGELOG.md",
+                      "previousPath": null,
+                      "status": "added",
+                      "additions": 3,
+                      "deletions": 0,
+                      "patch": "@@ -0,0 +1,3 @@\n+# Changelog\n+\n+- Round invoice totals once, on the invoice."
+                    }
+                  ],
+                  "truncated": false,
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.viewedFiles",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "viewedFiles": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "states": {
+                    "src/invoice.ts": "viewed"
+                  },
+                  "truncated": false
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-detail-phone",
+        "label": "A pull request discussion on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "prCockpit.pullRequests.detail",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "detail": {
+                  "repository": {
+                    "host": "github.com",
+                    "owner": "example",
+                    "name": "billing"
+                  },
+                  "number": 42,
+                  "title": "Round invoice totals once, on the invoice",
+                  "url": "https://github.com/example/billing/pull/42",
+                  "state": "open",
+                  "isDraft": false,
+                  "author": {
+                    "login": "mira",
+                    "avatarUrl": "https://avatars.example/mira"
+                  },
+                  "headBranch": "round-totals",
+                  "baseBranch": "main",
+                  "isCrossRepository": false,
+                  "headRepositoryOwner": "example",
+                  "labels": [
+                    {
+                      "name": "billing",
+                      "color": "0e8a16"
+                    },
+                    {
+                      "name": "ready",
+                      "color": "1d76db"
+                    }
+                  ],
+                  "checksState": "passing",
+                  "reviewDecision": "approved",
+                  "mergeability": "mergeable",
+                  "changeSize": {
+                    "additions": 128,
+                    "deletions": 24,
+                    "changedFiles": 4
+                  },
+                  "createdAt": "2026-12-02T17:00:00Z",
+                  "updatedAt": "2026-12-05T15:00:00Z",
+                  "involvement": "authored",
+                  "body": "## Summary\n\nRounds the tax line and the invoice total once, so the printed total always matches the sum of its lines.\n\n- [x] Round the tax line\n- [x] Add the half-cent test\n- [ ] Update the changelog",
+                  "viewerMayEdit": true,
+                  "reviewers": [
+                    {
+                      "login": "june",
+                      "kind": "person",
+                      "state": "approved",
+                      "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+                    },
+                    {
+                      "login": "tobias",
+                      "kind": "person",
+                      "state": "pending-request",
+                      "commitSha": null
+                    }
+                  ],
+                  "commentCount": 2,
+                  "commitCount": 1,
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "mergedAt": null,
+                  "closedAt": null,
+                  "merge": {
+                    "status": "clean",
+                    "allowedMergeMethods": ["merge", "squash", "rebase"],
+                    "defaultMergeMethod": "squash",
+                    "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                    "autoMergeAllowed": true
+                  },
+                  "viewerMayLabel": true,
+                  "autoMerge": null,
+                  "headRepository": "example/billing",
+                  "headBranchExists": true
+                },
+                "forgeName": "GitHub",
+                "capabilities": {
+                  "actions": ["merge", "ready", "close", "reopen", "revert"],
+                  "mergeMethods": ["merge", "squash", "rebase"]
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.checks",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "checks": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "checks": [
+                    {
+                      "name": "unit tests",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1042",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:04:00Z"
+                    },
+                    {
+                      "name": "typecheck",
+                      "workflow": "CI",
+                      "status": "success",
+                      "detailsUrl": "https://ci.example/runs/1043",
+                      "isRequired": true,
+                      "startedAt": "2026-12-05T14:00:00Z",
+                      "completedAt": "2026-12-05T14:02:00Z"
+                    }
+                  ],
+                  "rollup": "passing"
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.linkedThreads",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.activity",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "activity": {
+                  "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                  "comments": [
+                    {
+                      "id": "comment-1",
+                      "author": {
+                        "login": "tobias",
+                        "avatarUrl": "https://avatars.example/tobias"
+                      },
+                      "body": "Should the rounding happen before tax or after it?",
+                      "createdAt": "2026-12-05T11:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#issuecomment-1",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": false
+                    },
+                    {
+                      "id": "comment-2",
+                      "author": {
+                        "login": "mira",
+                        "avatarUrl": "https://avatars.example/mira"
+                      },
+                      "body": "Rounded both lines and added a test for 0.005.",
+                      "createdAt": "2026-12-05T13:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#issuecomment-2",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": true
+                    }
+                  ],
+                  "reviews": [
+                    {
+                      "id": "review-1",
+                      "author": {
+                        "login": "june",
+                        "avatarUrl": "https://avatars.example/june"
+                      },
+                      "body": "Looks right to me. The test covers the half-cent case.",
+                      "createdAt": "2026-12-05T15:00:00Z",
+                      "editedAt": null,
+                      "url": "https://github.com/example/billing/pull/42#pullrequestreview-1",
+                      "isHidden": false,
+                      "reactions": [],
+                      "viewerCanEdit": false,
+                      "state": "approved",
+                      "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                      "viewerDidAuthor": false
+                    }
+                  ],
+                  "threads": [
+                    {
+                      "id": "thread-1",
+                      "path": "src/invoice.ts",
+                      "side": "new",
+                      "line": 24,
+                      "startLine": null,
+                      "diffHunk": "@@ -20,6 +20,8 @@ export function roundInvoice(total: number): number {\n   const subtotal = sumLines(invoice.lines)\n-  const tax = subtotal * invoice.taxRate\n-  return subtotal + tax",
+                      "isResolved": false,
+                      "isOutdated": false,
+                      "viewerCanReply": true,
+                      "viewerCanToggleResolved": true,
+                      "comments": [
+                        {
+                          "id": "discussion-comment-1",
+                          "author": {
+                            "login": "tobias",
+                            "avatarUrl": "https://avatars.example/tobias"
+                          },
+                          "body": "Can we cover the half-cent case here?",
+                          "createdAt": "2026-12-05T12:00:00Z",
+                          "editedAt": null,
+                          "url": "https://github.com/example/billing/pull/42#discussion_r1",
+                          "isHidden": false,
+                          "reactions": [],
+                          "viewerCanEdit": false
+                        }
+                      ],
+                      "nextCommentsCursor": null
+                    }
+                  ],
+                  "reactions": [],
+                  "permissions": {
+                    "comment": true,
+                    "verdicts": ["comment", "approve", "request-changes"],
+                    "requestReviewers": true,
+                    "approvalCounts": true
+                  },
+                  "truncated": false,
+                  "commentsTruncated": false,
+                  "threadsTruncated": false,
+                  "reviewsTruncated": false,
+                  "commentsTotalCount": 2,
+                  "reviewsTotalCount": 1,
+                  "threadsTotalCount": 1
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.pullRequests.timeline",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Found",
+                "timeline": {
+                  "events": [],
+                  "hasEarlier": false,
+                  "earlierCursor": null
+                },
+                "fetchedAt": "2026-12-05T17:00:00Z"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-thread-links",
+        "label": "The pull requests linked to a thread",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.threads.pullRequests",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Listed",
+                "threadId": "thread-1",
+                "entries": [
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "url": "https://github.com/example/billing/pull/42",
+                      "source": "branch",
+                      "linkedAt": "2026-12-04T17:00:00Z",
+                      "snapshot": {
+                        "title": "Round invoice totals once, on the invoice",
+                        "state": "open",
+                        "isDraft": false,
+                        "author": {
+                          "login": "mira",
+                          "avatarUrl": "https://avatars.example/mira"
+                        },
+                        "headBranch": "round-totals",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "approved",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 128,
+                          "deletions": 24,
+                          "changedFiles": 4
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-12-05T15:00:00Z",
+                        "closedAt": null,
+                        "syncedAt": "2026-12-05T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  },
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 53
+                      },
+                      "url": "https://github.com/example/billing/pull/53",
+                      "source": "manual",
+                      "linkedAt": "2026-12-05T14:00:00Z",
+                      "snapshot": {
+                        "title": "Tax line on credit notes",
+                        "state": "open",
+                        "isDraft": false,
+                        "author": {
+                          "login": "noor",
+                          "avatarUrl": "https://avatars.example/noor"
+                        },
+                        "headBranch": "tax-credit-notes",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "review-required",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 90,
+                          "deletions": 10,
+                          "changedFiles": 5
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-12-05T16:30:00Z",
+                        "closedAt": null,
+                        "syncedAt": "2026-12-05T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  },
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 31
+                      },
+                      "url": "https://github.com/example/billing/pull/31",
+                      "source": "branch",
+                      "linkedAt": "2026-12-03T17:00:00Z",
+                      "snapshot": {
+                        "title": "Add the invoice PDF header",
+                        "state": "merged",
+                        "isDraft": false,
+                        "author": {
+                          "login": "mira",
+                          "avatarUrl": "https://avatars.example/mira"
+                        },
+                        "headBranch": "round-totals",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "approved",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 64,
+                          "deletions": 4,
+                          "changedFiles": 3
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-11-30T17:00:00Z",
+                        "closedAt": "2026-11-30T17:00:00Z",
+                        "syncedAt": "2026-11-30T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  }
+                ],
+                "current": {
+                  "pullRequest": {
+                    "host": "github.com",
+                    "repository": "example/billing",
+                    "number": 42
+                  },
+                  "otherOpenCount": 1
+                },
+                "signIn": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.threads.pullRequestBadges",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Snapshot",
+                "badges": [
+                  {
+                    "threadId": "thread-1",
+                    "badge": {
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "title": "Round invoice totals once, on the invoice",
+                      "state": "open",
+                      "isDraft": false,
+                      "checksState": "passing",
+                      "otherOpenCount": 1
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-thread-links-phone",
+        "label": "The linked pull requests of a thread on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "prCockpit.threads.pullRequests",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Listed",
+                "threadId": "thread-1",
+                "entries": [
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "url": "https://github.com/example/billing/pull/42",
+                      "source": "branch",
+                      "linkedAt": "2026-12-04T17:00:00Z",
+                      "snapshot": {
+                        "title": "Round invoice totals once, on the invoice",
+                        "state": "open",
+                        "isDraft": false,
+                        "author": {
+                          "login": "mira",
+                          "avatarUrl": "https://avatars.example/mira"
+                        },
+                        "headBranch": "round-totals",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "approved",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 128,
+                          "deletions": 24,
+                          "changedFiles": 4
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-12-05T15:00:00Z",
+                        "closedAt": null,
+                        "syncedAt": "2026-12-05T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  },
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 53
+                      },
+                      "url": "https://github.com/example/billing/pull/53",
+                      "source": "manual",
+                      "linkedAt": "2026-12-05T14:00:00Z",
+                      "snapshot": {
+                        "title": "Tax line on credit notes",
+                        "state": "open",
+                        "isDraft": false,
+                        "author": {
+                          "login": "noor",
+                          "avatarUrl": "https://avatars.example/noor"
+                        },
+                        "headBranch": "tax-credit-notes",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "review-required",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 90,
+                          "deletions": 10,
+                          "changedFiles": 5
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen", "enable-auto-merge", "disable-auto-merge", "delete-branch", "revert"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-12-05T16:30:00Z",
+                        "closedAt": null,
+                        "syncedAt": "2026-12-05T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  },
+                  {
+                    "link": {
+                      "threadId": "thread-1",
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 31
+                      },
+                      "url": "https://github.com/example/billing/pull/31",
+                      "source": "branch",
+                      "linkedAt": "2026-12-03T17:00:00Z",
+                      "snapshot": {
+                        "title": "Add the invoice PDF header",
+                        "state": "merged",
+                        "isDraft": false,
+                        "author": {
+                          "login": "mira",
+                          "avatarUrl": "https://avatars.example/mira"
+                        },
+                        "headBranch": "round-totals",
+                        "baseBranch": "main",
+                        "checksState": "passing",
+                        "reviewDecision": "approved",
+                        "mergeability": "mergeable",
+                        "headSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+                        "changeSize": {
+                          "additions": 64,
+                          "deletions": 4,
+                          "changedFiles": 3
+                        },
+                        "merge": {
+                          "status": "clean",
+                          "allowedMergeMethods": ["merge", "squash", "rebase"],
+                          "defaultMergeMethod": "squash",
+                          "viewerPermissions": ["merge", "ready", "close", "reopen"],
+                          "autoMergeAllowed": true
+                        },
+                        "updatedAt": "2026-11-30T17:00:00Z",
+                        "closedAt": "2026-11-30T17:00:00Z",
+                        "syncedAt": "2026-11-30T17:00:00Z"
+                      }
+                    },
+                    "forge": {
+                      "forgeName": "GitHub",
+                      "capabilities": {
+                        "actions": ["merge", "ready", "close", "reopen", "revert"],
+                        "mergeMethods": ["merge", "squash", "rebase"]
+                      }
+                    }
+                  }
+                ],
+                "current": {
+                  "pullRequest": {
+                    "host": "github.com",
+                    "repository": "example/billing",
+                    "number": 42
+                  },
+                  "otherOpenCount": 1
+                },
+                "signIn": []
+              }
+            }
+          },
+          {
+            "operation": "prCockpit.threads.pullRequestBadges",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Snapshot",
+                "badges": [
+                  {
+                    "threadId": "thread-1",
+                    "badge": {
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "title": "Round invoice totals once, on the invoice",
+                      "state": "open",
+                      "isDraft": false,
+                      "checksState": "passing",
+                      "otherOpenCount": 1
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-badge",
+        "label": "A thread list row badge for its current pull request",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "prCockpit.threads.pullRequestBadges",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Snapshot",
+                "badges": [
+                  {
+                    "threadId": "thread-1",
+                    "badge": {
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "title": "Round invoice totals once, on the invoice",
+                      "state": "open",
+                      "isDraft": false,
+                      "checksState": "passing",
+                      "otherOpenCount": 1
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pr-cockpit-badge-phone",
+        "label": "The thread list row badge on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "prCockpit.threads.pullRequestBadges",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Snapshot",
+                "badges": [
+                  {
+                    "threadId": "thread-1",
+                    "badge": {
+                      "pullRequest": {
+                        "host": "github.com",
+                        "repository": "example/billing",
+                        "number": 42
+                      },
+                      "title": "Round invoice totals once, on the invoice",
+                      "state": "open",
+                      "isDraft": false,
+                      "checksState": "passing",
+                      "otherOpenCount": 1
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "pr-steward",
     "file": "plugins/pr-steward/ui/scenes.ts",
     "scenes": [

@@ -654,6 +654,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 211. ◐ In Settings > Health I see Run doctor start and get its answer above the failures. I can start a thread from a failure or warning, edit the suggested message before sending it and return to the same thread. missing: final checks on the thread flow, clearer failure groups and a distinction between current failures and those last seen before a restart.
 212. ◐ On my phone, Search opens a grid of views and keeps the filters and best result near my thumb. On desktop I keep the list. missing: review of the phone changes and a tap with the keyboard open on a real phone.
 
+211. ◐ The pr-cockpit plugin adds a pull request cockpit beside the built-in Pull requests page: every pull request in the repositories of the NOTREcode projects in one list grouped by involvement, with filters, saved views and merge-readiness sorting, one pull request in full with its discussion, changed files, checks, reviewers and next action, each thread's linked pull requests with a row badge, and starting a thread on a pull request's branch. It is off by default, reads GitHub through the person's `gh` login with its own reader, and sends only what a person presses. missing: only GitHub on github.com through `gh` is served; unsubmitted review comments, saved views and the last filters live in one browser.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
