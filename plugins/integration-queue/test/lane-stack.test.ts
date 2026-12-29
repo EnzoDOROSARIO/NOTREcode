@@ -113,11 +113,15 @@ describe('LANDQ_STACK_LINES through the queue host', () => {
         Effect.gen(function* () {
           const t = yield* fixture
           yield* t.repositories
-          const env: Record<string, string> = { LANDQ_DIR: t.queue, LANDQ_STACK_LINES: limit, LANDQ_GUARD: '0' }
+          const env = new Map([
+            ['LANDQ_DIR', t.queue],
+            ['LANDQ_STACK_LINES', limit],
+            ['LANDQ_GUARD', '0'],
+          ])
           const config = QueueConfigRules.decode(
             t.path.join(t.root, 'landq.conf'),
             `fleet=${t.root}\norigin=${t.origin}\nhost host-a,ssh=local,cmd=gate`,
-            name => Option.fromNullishOr(env[name]),
+            name => Option.fromNullishOr(env.get(name)),
           )
           if (QueueConfigRules.problem(config)) throw new Error(config.message)
           const { ports } = yield* makeLandingHostSteps({ config, ledger: t.ledger, pid: consumerPid, hostname: 'host', gates: t.detached })
@@ -139,6 +143,7 @@ describe('LANDQ_STACK_LINES through the queue host', () => {
               }
               // Only the launch matters here. Neither gate asks for a push.
               yield* Effect.forEach(gate.branches, branch => verdict.red(gate, branch))
+
               return 0
             }),
           )
