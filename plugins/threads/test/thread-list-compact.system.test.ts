@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Compact rows with subagents at work, in the real app at 1280 and 390 px (owner 2026-12-26: "our compact rows used to be
@@ -130,9 +130,12 @@ describe('web: compact rows with subagents at work', () => {
           const fs = yield* FileSystem.FileSystem
           const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compact-rows-' })
           const gate = path.join(gates, 'all.open')
+          const resume = 'Check the return times'
+          const extra = 'Find a picnic spot'
+          const release = (task: string) => (task === tasks[1] || task === tasks[2] ? path.join(gates, String(tasks.indexOf(task))) : gate)
           const script = JSON.stringify(
             // Keep each turn active through all three viewports, even past the shell’s automatic background cutoff.
-            tasks.flatMap(task => [
+            [...tasks, resume, extra].flatMap(task => [
               {
                 match: task,
                 toolCalls: [
@@ -141,7 +144,7 @@ describe('web: compact rows with subagents at work', () => {
                     params: {
                       onTimeout: 'kill',
                       timeoutMs: 180_000,
-                      command: `while [ ! -e ${gate} ] && [ -d ${path.dirname(gate)} ]; do sleep 0.05; done; echo released`,
+                      command: `while [ ! -e ${release(task)} ] && [ -d ${gates} ]; do sleep 0.05; done; echo released`,
                     },
                   },
                 ],
@@ -149,18 +152,16 @@ describe('web: compact rows with subagents at work', () => {
               { match: task, text: ['Done.'] },
             ]),
           )
-          const { open, paths, pageErrors, home, invoke } = yield* openSession(script, {
+          const { open, paths, pageErrors, invoke } = yield* openSession(script, {
             devArgs: ['--project', path.resolve(import.meta.dirname, '..')],
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'], model: 'scripted/default' }] })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           const thread = Effect.fn('test thread create')(function* (title: string, parent?: string) {
-            const { id } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title }))
-            yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: title }] })
-            // A page may not link threads, so this goes through the CLI.
-            if (parent !== undefined)
-              yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: id, parentId: parent, kind: 'delegation' })])
+            const { id } = yield* Schema.decodeUnknownEffect(Created)(
+              yield* invoke('threads.create', { title, message: title, ...(parent === undefined ? {} : { parent }) }),
+            )
 
             return id
           })
@@ -207,6 +208,53 @@ describe('web: compact rows with subagents at work', () => {
             for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`, 30_000)
             yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-opened.png`)
+            const ferry = row(running[1]!).locator('[data-part="row-title"]')
+            assert.ok(yield* Effect.promise(() => ferry.evaluate(el => el.scrollWidth <= el.clientWidth)), `${viewport.name} clips the ferry title`)
+            // A write to the oldest child used to send it above its siblings. Sample every frame until
+            // its live title has changed and come back, including the frame that shows each new title.
+            if (viewport.name !== 'panel') {
+              const oldest = running[0]!
+              const target = row(oldest).locator('[data-part="row-title"]')
+              if (viewport.touch) yield* Effect.promise(() => target.dispatchEvent('touchstart'))
+              else yield* Effect.promise(() => target.hover())
+              const tracking = yield* Effect.promise(() =>
+                page.evaluateHandle(parent => {
+                  const frames: number[][] = []
+                  let frame = 0
+                  const sample = () => {
+                    const rows = [...document.querySelectorAll<HTMLElement>(`#threads [data-child-of="${parent}"]`)]
+                    const ids = new Set(rows.map(row => row.getAttribute('data-thread')))
+                    frames.push([
+                      ids.size,
+                      document.querySelectorAll('[data-row-children-loading]').length,
+                      ...rows
+                        .sort((a, b) => (a.getAttribute('data-thread') ?? '').localeCompare(b.getAttribute('data-thread') ?? ''))
+                        .map(row => row.getBoundingClientRect().top),
+                    ])
+                  }
+                  const tick = () => {
+                    sample()
+                    frame = requestAnimationFrame(tick)
+                  }
+                  tick()
+                  return () => {
+                    cancelAnimationFrame(frame)
+                    sample()
+                    return frames
+                  }
+                }, lead),
+              )
+              for (const title of ['Pack the spare tent', tasks[0]!]) {
+                yield* invoke('threads.rename', { thread: oldest, title })
+                yield* seeText(page, `#threads [data-thread="${oldest}"] [data-part="row-title"]`, title)
+              }
+              const frames = yield* Effect.promise(() => tracking.evaluate(stop => stop()))
+              assert.deepStrictEqual(frames[0]?.slice(0, 2), [running.length, 0])
+              assert.strictEqual(frames[0]?.length, running.length + 2)
+              for (const frame of frames) assert.deepStrictEqual(frame, frames[0], viewport.name)
+              if (viewport.touch) yield* Effect.promise(() => target.dispatchEvent('touchend'))
+              else yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
+            }
             const opened = yield* Effect.forEach(running, id => Effect.promise(async () => (await row(id).boundingBox())?.height ?? Number.NaN))
             const finished = yield* Effect.promise(() => page.locator(`[data-row-children-finished="${running[0]}"]`).count())
             yield* Effect.promise(() => toggle.click())
@@ -349,6 +397,76 @@ describe('web: compact rows with subagents at work', () => {
           })
           const desktop = viewports[0]!
           const phone = viewports.find(({ name }) => name === 'phone')!
+
+          // Watch the same turns on both screens. A new sibling may insert one row, once.
+          const screens = yield* Effect.forEach([desktop, phone], viewport =>
+            Effect.gen(function* () {
+              const page = yield* open(viewport)
+              yield* openThreads(page, viewport)
+              for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`)
+              const tracking = yield* Effect.promise(() =>
+                page.evaluateHandle(parent => {
+                  const sample = () => ({
+                    roots: [...document.querySelectorAll<HTMLElement>('#threads [data-thread]:not([data-child-of])')].map(row => row.dataset.thread),
+                    loading: document.querySelectorAll('[data-row-children-loading]').length,
+                    rows: [...document.querySelectorAll<HTMLElement>(`#threads [data-child-of="${parent}"]`)].map(row => ({
+                      id: row.dataset.thread,
+                      top: row.getBoundingClientRect().top,
+                    })),
+                  })
+                  const frames = [sample()]
+                  let frame = 0
+                  const tick = () => {
+                    frames.push(sample())
+                    frame = requestAnimationFrame(tick)
+                  }
+                  frame = requestAnimationFrame(tick)
+                  return () => {
+                    cancelAnimationFrame(frame)
+                    return [...frames, sample()]
+                  }
+                }, lead),
+              )
+
+              return { page, tracking, viewport }
+            }),
+          )
+          const seeTurn = (id: string, active: boolean) =>
+            Effect.forEach(screens, ({ page }) =>
+              seeVisible(
+                page,
+                `#threads [data-child-of="${lead}"][data-thread="${id}"] ${active ? ':is([data-state="running"],[data-state="working"])' : '[data-part="row-glyph"]:not([data-state="working"])'}`,
+              ),
+            )
+          yield* fs.writeFileString(release(tasks[1]!), '')
+          yield* seeTurn(running[1]!, false)
+          yield* fs.writeFileString(release(tasks[2]!), '')
+          yield* seeTurn(running[2]!, false)
+          yield* invoke('messages.send', { thread: running[1]!, parts: [{ _tag: 'Text', text: resume }] })
+          yield* invoke('agent.run', { threadId: running[1]!, agent: 'default', wait: false })
+          yield* seeTurn(running[1]!, true)
+          const added = yield* thread(extra, lead)
+          yield* invoke('agent.run', { threadId: added, agent: 'default', wait: false })
+          yield* seeTurn(added, true)
+          for (const { page, tracking, viewport } of screens) {
+            const frames = yield* Effect.promise(() => tracking.evaluate(stop => stop()))
+            const before = frames[0]!.rows
+            const after = frames.at(-1)!.rows
+            assert.strictEqual(before.length, running.length)
+            assert.deepStrictEqual(
+              after.filter(row => row.id !== added).map(row => row.id),
+              before.map(row => row.id),
+            )
+            assert.strictEqual(after.length, running.length + 1)
+            let appeared = false
+            for (const frame of frames) {
+              appeared ||= frame.rows.some(row => row.id === added)
+              assert.strictEqual(frame.loading, 0)
+              assert.ok(!frame.roots.includes(added), 'a new child never appears above its parent')
+              assert.deepStrictEqual(frame.rows, appeared ? after : before, viewport.name)
+            }
+            yield* Effect.promise(() => page.close())
+          }
 
           const plain = yield* open(desktop)
           yield* openThreads(plain, desktop)
