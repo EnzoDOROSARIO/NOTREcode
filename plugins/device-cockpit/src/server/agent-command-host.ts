@@ -1,4 +1,5 @@
 import { Duration, Effect, Option } from 'effect'
+import { listenerIdentity } from './listener-identity.ts'
 import type { FileSystem, Path } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { ChildProcess } from 'effect/process'
@@ -34,6 +35,7 @@ export interface AgentCommandHost {
   readonly join: (...parts: ReadonlyArray<string>) => string
   readonly dirname: (path: string) => string
   readonly basename: (path: string) => string
+  readonly identity: (pid: number, port: number) => Effect.Effect<string | null>
   readonly isProcessAlive: (pid: number) => boolean
   readonly run: (request: AgentProcessRequest) => Effect.Effect<AgentProcessResult>
   readonly randomId: () => string
@@ -161,6 +163,7 @@ export const makeEffectCommandHost = (options: {
     join: (...parts) => path.join(...parts),
     dirname: target => path.dirname(target),
     basename: target => path.basename(target),
+    identity: listenerIdentity(fs, spawner),
     isProcessAlive: pid => {
       if (!Number.isInteger(pid) || pid <= 0) {
         return false

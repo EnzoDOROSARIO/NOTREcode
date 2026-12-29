@@ -375,11 +375,9 @@ export const makeRealDeviceTools = Effect.fn('real device tools make')(function*
       }
       const bytes = outcome.bytes
       yield* report('Checking the checksum', 80)
-      const digest = yield* sha256Hex(bytes)
+      const digest = yield* sha256Hex(bytes).pipe(Effect.catchCause(() => setFailed('androidPhoneHelper', 'wrong-checksum')))
       const expected = options.helperChecksum ?? deviceToolSpecs.androidPhoneHelper.checksumSha256
       if (expected === undefined || digest !== expected) {
-        const destinationFile = path.join(destination('androidPhoneHelper'), deviceToolSpecs.androidPhoneHelper.entry)
-        yield* fs.remove(destinationFile, { force: true }).pipe(Effect.ignore)
         return yield* setFailed('androidPhoneHelper', 'wrong-checksum')
       }
       yield* ensureToolsDir

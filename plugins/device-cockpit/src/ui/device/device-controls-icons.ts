@@ -1,3 +1,4 @@
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { css } from '@notrecode/design/css'
 
 export const controlIcons = {
@@ -301,18 +302,5 @@ export const controlIcons = {
     maskImage:
       'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.75%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M12 4L4 20M12 4l8 16%27/%3E%3Cpath d=%27M8 20h8%27/%3E%3C/svg%3E")',
   }),
-  spinner: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    width: '16px',
-    height: '16px',
-    borderWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'fg-muted',
-    borderRadius: 'round',
-    backgroundColor: 'transparent',
-    animation: 'spin 0.9s linear infinite',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  }),
+  spinner: statusDot.accent,
 } as const

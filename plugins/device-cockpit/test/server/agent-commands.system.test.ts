@@ -732,7 +732,7 @@ describe('real AgentCommands', () => {
     ),
   )
 
-  it.effect('prunes leftover launchers at start, closes their sessions and leaves a newer generation in charge', () =>
+  it.effect('closes previous sessions on the first authorized device request', () =>
     withDir((dir, logPath, daemon) =>
       Effect.gen(function* () {
         const firstOptions = optionsFor({ dir, logPath, daemon })
@@ -744,6 +744,8 @@ describe('real AgentCommands', () => {
 
         const secondOptions = optionsFor({ dir, logPath, daemon })
         const second = yield* makeAgentCommands(makeNodeCommandHost({ env: secondOptions.env }), secondOptions)
+        expect(daemon.calls.filter(call => call.url === '/rpc')).toHaveLength(rpcBefore)
+        const newBinding = yield* second.create({ threadId: 'thread-new', deviceId: asDeviceId('sim-new'), platform: 'ios' })
         expect(existsSync(dirname(oldBinding.command))).toBe(false)
         const rpcAfterStart = daemon.calls.filter(call => call.url === '/rpc')
         expect(rpcAfterStart.length).toBeGreaterThan(rpcBefore)
@@ -751,7 +753,6 @@ describe('real AgentCommands', () => {
         const lastRpc = Schema.decodeUnknownSync(Schema.fromJsonString(SessionParams))(rpcAfterStart.at(-1)?.body ?? '{}')
         expect(lastRpc.params.session).toBe(oldSession)
 
-        const newBinding = yield* second.create({ threadId: 'thread-new', deviceId: asDeviceId('sim-new'), platform: 'ios' })
         expect(readLog(logPath).filter(entry => entry.kind === 'devices')).toHaveLength(1)
 
         const oldEnded = yield* first.endAll
@@ -767,6 +768,43 @@ describe('real AgentCommands', () => {
         const third = yield* makeAgentCommands(makeNodeCommandHost({ env: secondOptions.env }), secondOptions)
         expect(existsSync(join(dir, 'agent', 'agent-device', 'daemon.json'))).toBe(false)
         yield* third.endAll
+      }),
+    ),
+  )
+
+  it.effect('retires unclaimed targets on shutdown without opening a session', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({ dir, logPath, daemon })
+        const first = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+        const binding = yield* first.create({ threadId: 'old', deviceId: asDeviceId('sim'), platform: 'ios' })
+        const before = daemon.calls.length
+        const second = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+        const denied = Effect.fail(new DeviceOperationFailed({ message: 'Access is off.' }))
+        yield* Effect.flip(second.create({ threadId: 'new', deviceId: asDeviceId('sim'), platform: 'ios' }, denied))
+        yield* second.endAll
+        expect(daemon.calls).toHaveLength(before)
+        expect(existsSync(binding.command)).toBe(false)
+        expect(readLog(logPath).filter(entry => entry.kind === 'daemon-stop')).toHaveLength(1)
+      }),
+    ),
+  )
+
+  it.effect('keeps a replacement listener separate from a previous session', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({ dir, logPath, daemon })
+        const first = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+        yield* first.create({ threadId: 'old', deviceId: asDeviceId('sim'), platform: 'ios' })
+        const file = join(dir, 'agent', 'agent-device', 'daemon.json')
+        writeFileSync(file, JSON.stringify({ pid: process.ppid, httpPort: daemon.port, token: 'previous' }))
+        const before = daemon.calls.length
+        const second = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+        expect(daemon.calls).toHaveLength(before)
+        yield* second.create({ threadId: 'new', deviceId: asDeviceId('sim'), platform: 'ios' })
+        expect(daemon.calls.slice(before).filter(call => call.url === '/rpc')).toHaveLength(0)
+        expect(readLog(logPath).filter(entry => entry.kind === 'devices')).toHaveLength(2)
+        yield* second.endAll
       }),
     ),
   )
@@ -882,6 +920,8 @@ describe('real AgentCommands', () => {
           ...baseOptions,
           http: nonAnsweringHttp(),
         })
+        expect(yield* Ref.get(peak)).toBe(0)
+        yield* next.create({ threadId: 'thread-c', deviceId: asDeviceId('sim-f'), platform: 'ios' })
         expect(yield* Ref.get(peak)).toBe(2)
         expect(existsSync(leftOne.command)).toBe(false)
         expect(existsSync(leftTwo.command)).toBe(false)
@@ -975,6 +1015,13 @@ describe('real AgentCommands', () => {
         expect(receipt.sha256).toBe(received)
         expect(modeOf(receiptPath)).toBe(0o600)
 
+        const shim = readFileSync(shimPath, 'utf8')
+        writeFileSync(shimPath, shim + "\nResponse.prototype.clone = () => ({ arrayBuffer: async () => { throw new Error('read failed') } })")
+        const unreadable = runGuard(received)
+        expect(unreadable.status).toBe(1)
+        expect(unreadable.stdout).toBe('')
+        expect(unreadable.stderr).toContain(agentIosHelperRetryAdvice)
+        writeFileSync(shimPath, shim)
         const changed = runGuard(other)
         expect(changed.status).toBe(1)
         expect(changed.stdout).toBe('')

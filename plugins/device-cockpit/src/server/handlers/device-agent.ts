@@ -245,11 +245,11 @@ const openDevice = Effect.fn('device open')(function* (
       const openedDevice =
         afterOpen.devices.find(device => device.platform === session.platform && device.id === session.deviceId) ??
         (chosen.id === session.deviceId ? chosen : { ...chosen, id: session.deviceId, booted: true })
-      const binding = yield* deviceService.agentCommands.create({
-        threadId,
-        deviceId: session.deviceId,
-        platform: session.platform,
-      })
+      const kernel = yield* Kernel
+      const binding = yield* deviceService.agentCommands.create(
+        { threadId, deviceId: session.deviceId, platform: session.platform },
+        requireAgentCall(deviceService).pipe(Effect.provideService(Kernel, kernel), Effect.asVoid),
+      )
       const afterCreate = yield* deviceService.state
       const sessionStillOpenAfterCreate = afterCreate.sessions.some(
         candidate => candidate.threadId === threadId && candidate.deviceId === session.deviceId && candidate.platform === session.platform,

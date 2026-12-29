@@ -1,3 +1,4 @@
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -47,7 +48,6 @@ const styles = {
     overflow: 'hidden',
     backgroundColor: 'bg',
     color: 'fg',
-    borderRadius: 'inherit',
   }),
   hostRail: css.class({ paddingRight: 6 }),
   frame: css.class({ position: 'relative', flexShrink: 0, overflow: 'hidden', backgroundColor: 'bg-inverse' }),
@@ -93,19 +93,7 @@ const styles = {
   loadingName: css.class({ margin: 0, color: 'fg', fontSize: 'base', fontWeight: 'medium' }),
   loadingDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: '2xs' }),
   loadingMessage: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg-muted', fontSize: 'base' }),
-  spinner: css.class({
-    display: 'inline-block',
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    borderRadius: 'full',
-    borderWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'accent',
-    animation: 'spin 0.8s linear infinite',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  }),
+  spinner: statusDot.accent,
   progress: css.class({ display: 'flex', gap: 0.5, width: '96px', height: '4px' }),
   progressSegment: css.class({ height: '4px', flex: '1 1 0%', borderRadius: 'full', backgroundColor: 'bg-muted' }),
   progressActive: css.class({ backgroundColor: 'accent' }),

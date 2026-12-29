@@ -194,8 +194,10 @@ describe('real DeviceHub', () => {
               expect(launched?.env['EXPO_DEVICE_HUB_STATE_DIR']).toContain(join(dataDir, 'hub', 'state'))
               expect(launched?.env['SERVE_SIM_STATE_DIR']).toContain(join(dataDir, 'hub', 'serve-sim'))
               expect(launched?.env['ARGENT_MCP_LOG']).toContain('argent-empty.log')
-              expect(launched?.env['PATH']).toContain('/opt/homebrew/bin')
-              expect(launched?.env['PATH']).toContain('/usr/local/bin')
+              if (globalThis.process.platform === 'darwin') {
+                expect(launched?.env['PATH']).toContain('/opt/homebrew/bin')
+                expect(launched?.env['PATH']).toContain('/usr/local/bin')
+              }
               expect(launched?.env['PATH']).toContain(platformTools)
               expect(launched?.env['PATH']).toContain(androidEmulatorDir)
               expect(launched?.env['ANDROID_HOME']).toBe(androidHome)

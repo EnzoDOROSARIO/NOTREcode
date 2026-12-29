@@ -1,3 +1,4 @@
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
@@ -171,19 +172,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&:disabled': { opacity: 0.5, cursor: 'not-allowed' },
   }),
-  spinner: css.class({
-    display: 'inline-block',
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    borderRadius: 'full',
-    borderWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderTopColor: 'accent',
-    animation: 'spin 0.8s linear infinite',
-    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-  }),
+  spinner: statusDot.accent,
   footer: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   footerCentered: css.class({ justifyContent: 'center' }),
   loadingHost: css.class({
@@ -215,9 +204,6 @@ const styles = {
   trackSegment: css.class({ flex: 1, borderRadius: 'full', backgroundColor: 'bg-muted' }),
   trackActive: css.class({ flex: 1, borderRadius: 'full', backgroundColor: 'accent' }),
   errorText: css.class({ margin: 0, color: 'danger-ink', fontSize: 'base', maxWidth: '420px' }),
-  emptyText: css.class({ margin: 0, color: 'fg-muted', fontSize: 'base', maxWidth: '420px' }),
-  emptyIcon: css.class({ color: 'fg-muted' }),
-  emptyState: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, textAlign: 'center' }),
   booting: css.class({
     margin: 0,
     paddingBlock: 1,
@@ -291,16 +277,10 @@ const LoadErrorView = (h: Html.H<DevicePanelMessage>, message: string) =>
     )
 
 const EmptyState = (h: Html.H<DevicePanelMessage>, options: { readonly text: string; readonly focusable?: boolean | undefined }) =>
-  h.div
-    .attr('data-device-empty-view', '')
-    .class(styles.emptyState)
-    .children(
-      h.span.attr('aria-hidden', 'true').class(classes(deviceIcons.smartphoneLarge, styles.emptyIcon)),
-      h.p
-        .class(styles.emptyText)
-        .attr('tabindex', options.focusable === true ? '0' : undefined)
-        .children(options.text),
-    )
+  PanelParts.empty(h, { marker: 'data-device-empty-view', title: options.text, icon: deviceIcons.smartphoneLarge }).attr(
+    'tabindex',
+    options.focusable === true ? '0' : undefined,
+  )
 
 const Notice = (
   h: Html.H<DevicePanelMessage>,

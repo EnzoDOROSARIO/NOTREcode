@@ -13,7 +13,10 @@ export interface AgentCommandTarget {
 
 export interface AgentCommandsShape {
   readonly active: Effect.Effect<ReadonlyArray<AgentCommandBinding>>
-  readonly create: (target: AgentCommandTarget) => Effect.Effect<AgentCommandBinding, DeviceCockpitOperationError>
+  readonly create: (
+    target: AgentCommandTarget,
+    authorize?: Effect.Effect<void, DeviceCockpitOperationError>,
+  ) => Effect.Effect<AgentCommandBinding, DeviceCockpitOperationError>
   readonly endForThread: (
     threadId: string,
     condition?: Effect.Effect<boolean>,

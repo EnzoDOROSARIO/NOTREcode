@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host'
 import { Clock, Duration, Effect, Option, Ref, Schema, Semaphore } from 'effect'
 import type { AgentCommandBinding } from '../domain/device-agent.ts'
 import { DeviceOperationFailed } from '../domain/device-errors.ts'
@@ -62,7 +63,7 @@ export const defaultAgentHttp: AgentHttp = request =>
       )
       return yield* Effect.tryPromise({
         try: async signal => {
-          const init: RequestInit = { method: request.method, signal: AbortSignal.any([controller.signal, signal]) }
+          const init: RequestInit = { method: request.method, redirect: 'error', signal: AbortSignal.any([controller.signal, signal]) }
           if (request.headers !== undefined) {
             init.headers = { ...request.headers }
           }
@@ -160,10 +161,11 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
   const refusalPath = host.join(agentRoot, 'ios-helper-refused.txt')
   const ownerPath = host.join(agentRoot, 'owner.json')
   const daemonJsonPath = host.join(stateDir, 'daemon.json')
+  const identityPath = host.join(agentRoot, 'listener.sha256')
   const generationId = host.randomId()
   const lock = yield* Semaphore.make(1)
   const activeRef = yield* Ref.make<ReadonlyArray<ActiveBinding>>([])
-  const daemonRef = yield* Ref.make<DaemonInfo | null>(null)
+  const processes = yield* Host
 
   const baseEnvironment = () => {
     const source = options.env ?? host.env
@@ -211,6 +213,25 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
 
   const readDaemonFromDisk: Effect.Effect<DaemonInfo | null> = Effect.gen(function* () {
     return parseDaemon(yield* host.readFile(daemonJsonPath))
+  })
+
+  const verifiedDaemon = (fresh = false) =>
+    Effect.gen(function* () {
+      const daemon = yield* readDaemonFromDisk
+      if (daemon === null || daemon.pid === null || !host.isProcessAlive(daemon.pid)) return null
+      const identity = yield* host.identity(daemon.pid, daemon.httpPort)
+      if (identity === null) return null
+      if (fresh) {
+        const saved = yield* Effect.result(atomicWrite(identityPath, identity, 0o600))
+        if (saved._tag === 'Failure') return null
+      } else if ((yield* host.readFile(identityPath)) !== identity) return null
+
+      return daemon
+    })
+
+  const forgetDaemon = Effect.gen(function* () {
+    yield* host.remove(daemonJsonPath, false)
+    yield* host.remove(identityPath, false)
   })
 
   const closeSessionRpc = (daemon: DaemonInfo, session: string, timeoutMs: number): Effect.Effect<void> =>
@@ -284,27 +305,32 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
       }
     })
 
-  const readReadyDaemon: Effect.Effect<DaemonInfo | null> = Effect.gen(function* () {
-    const registration = yield* readDaemonFromDisk
+  const readyDaemon = (fresh = false) =>
+    Effect.gen(function* () {
+      const registration = yield* verifiedDaemon(fresh)
 
-    if (registration === null) {
-      return null
-    }
-    if (registration.version !== null && registration.version !== agentDeviceVersion) {
-      return null
-    }
-    return (yield* checkHealthyVersion(registration.httpPort)) ? registration : null
-  })
+      if (registration === null) {
+        return null
+      }
+      if (registration.version !== null && registration.version !== agentDeviceVersion) {
+        return null
+      }
+      return (yield* checkHealthyVersion(registration.httpPort)) ? registration : null
+    })
 
+  const readReadyDaemon = readyDaemon()
   const ensureDaemonLocked: Effect.Effect<{ readonly daemon: DaemonInfo; readonly entryPath: string }, DeviceCockpitOperationError> = Effect.gen(function* () {
     const existing = yield* readReadyDaemon
     if (existing !== null) {
       const entryPath = yield* requireEntryPath
-      yield* Ref.set(daemonRef, existing)
       yield* refreshActiveConfigs(existing)
       return { daemon: existing, entryPath }
     }
     const entryPath = yield* requireEntryPath
+    if (yield* verifiedDaemon()) yield* stopDaemonLocked
+    yield* forgetDaemon
+    if (yield* host.exists(daemonJsonPath))
+      return yield* new DeviceOperationFailed({ message: 'Cannot prepare device state. Check folder permissions and try again.' })
     const startedAt = host.now()
     const result = yield* host.run({
       command: host.nodePath,
@@ -323,9 +349,8 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
       })
     }
     if (result.exitCode !== null && result.exitCode !== 0) {
-      const readyAfterExit = yield* readReadyDaemon
+      const readyAfterExit = yield* readyDaemon(true)
       if (readyAfterExit !== null) {
-        yield* Ref.set(daemonRef, readyAfterExit)
         yield* refreshActiveConfigs(readyAfterExit)
         return { daemon: readyAfterExit, entryPath }
       }
@@ -334,14 +359,13 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
       })
     }
     const deadline = startedAt + timeouts.daemonStartMs
-    let ready = yield* readReadyDaemon
+    let ready = yield* readyDaemon(true)
     while (ready === null && host.now() < deadline) {
       const remaining = deadline - host.now()
       yield* Effect.sleep(Duration.millis(Math.max(1, Math.min(timeouts.pollMs, remaining))))
-      ready = yield* readReadyDaemon
+      ready = yield* readyDaemon(true)
     }
     if (ready !== null) {
-      yield* Ref.set(daemonRef, ready)
       yield* refreshActiveConfigs(ready)
       return { daemon: ready, entryPath }
     }
@@ -351,20 +375,9 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
   })
 
   const stopDaemonLocked: Effect.Effect<void> = Effect.gen(function* () {
-    const text = yield* host.readFile(daemonJsonPath)
-    if (text === null) {
-      yield* Ref.set(daemonRef, null)
-      return
-    }
-    const registration = parseDaemon(text)
+    const registration = yield* verifiedDaemon()
     if (registration === null) {
-      yield* host.remove(daemonJsonPath, false)
-      yield* Ref.set(daemonRef, null)
-      return
-    }
-    if (registration.pid !== null && !host.isProcessAlive(registration.pid)) {
-      yield* host.remove(daemonJsonPath, false)
-      yield* Ref.set(daemonRef, null)
+      yield* forgetDaemon
       return
     }
     const entryPath = yield* options.agentEntryPath.pipe(Effect.orElseSucceed(() => null))
@@ -382,6 +395,15 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
         yield* Effect.logWarning(`agent-device daemon stop could not start: ${result.spawnError}`)
       }
     }
+    // A daemon can survive a failed stop command. Recheck ownership for each signal.
+    const pid = registration.pid
+    if (pid !== null && pid !== host.pid && pid !== processes.pid) {
+      for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+        if ((yield* verifiedDaemon())?.pid !== pid) break
+        yield* processes.signal({ pid, signal }).pipe(Effect.ignore)
+        if (signal === 'SIGTERM') yield* Effect.sleep(Duration.millis(350))
+      }
+    }
     const afterText = yield* host.readFile(daemonJsonPath)
     if (afterText !== null) {
       const after = parseDaemon(afterText)
@@ -389,7 +411,7 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
         yield* host.remove(daemonJsonPath, false)
       }
     }
-    yield* Ref.set(daemonRef, null)
+    if (!(yield* host.exists(daemonJsonPath))) yield* host.remove(identityPath, false)
   })
 
   const endBindingsLocked = (predicate: (binding: AgentCommandBinding) => boolean): Effect.Effect<ReadonlyArray<AgentCommandBinding>> =>
@@ -403,7 +425,7 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
         activeRef,
         current.filter(entry => !matched.includes(entry)),
       )
-      const daemon = yield* readDaemonFromDisk
+      const daemon = yield* verifiedDaemon()
       if (daemon !== null) {
         yield* Effect.forEach(matched, entry => closeSessionRpc(daemon, entry.session, timeouts.rpcMs), {
           concurrency: 'unbounded',
@@ -418,11 +440,12 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
     Effect.gen(function* () {
       const owner = parseOwner(yield* host.readFile(ownerPath))
       const current = yield* Ref.get(activeRef)
-      if (owner !== null && owner.generationId !== generationId) {
+      if (owner?.generationId !== generationId) {
         yield* Ref.set(activeRef, [])
         return current.map(entry => entry.binding)
       }
       const ended = yield* endBindingsLocked(() => true)
+      for (const target of yield* host.listDirectory(targetsDir)) yield* host.remove(host.join(targetsDir, target), true)
       yield* stopDaemonLocked
 
       return ended
@@ -451,18 +474,6 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
     )
     yield* atomicWrite(ownerPath, `${JSON.stringify({ generationId, pid: host.pid })}\n`, 0o600)
 
-    const leftovers = yield* host.listDirectory(targetsDir)
-    if (leftovers.length > 0) {
-      const leftoverDaemon = yield* readDaemonFromDisk
-      if (leftoverDaemon !== null) {
-        yield* Effect.forEach(leftovers, session => closeSessionRpc(leftoverDaemon, session, Math.min(timeouts.rpcMs, timeouts.startupCloseMs)), {
-          concurrency: 'unbounded',
-        })
-      }
-      yield* Effect.forEach(leftovers, leftover => host.remove(host.join(targetsDir, leftover), true), {
-        concurrency: 'unbounded',
-      })
-    }
     const existingDaemonText = yield* host.readFile(daemonJsonPath)
     if (existingDaemonText !== null) {
       const existingDaemon = parseDaemon(existingDaemonText)
@@ -474,9 +485,35 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
     }
   }
 
-  const create = (target: AgentCommandTarget): Effect.Effect<AgentCommandBinding, DeviceCockpitOperationError> =>
+  const recoverTargets = Effect.gen(function* () {
+    const leftovers = yield* host.listDirectory(targetsDir)
+    if (leftovers.length === 0) return
+    const daemon = yield* verifiedDaemon()
+    if (daemon === null) {
+      yield* forgetDaemon
+    } else {
+      yield* Effect.forEach(leftovers, session => closeSessionRpc(daemon, session, Math.min(timeouts.rpcMs, timeouts.startupCloseMs)), {
+        concurrency: 'unbounded',
+      })
+    }
+    yield* Effect.forEach(leftovers, target => host.remove(host.join(targetsDir, target), true), { concurrency: 'unbounded' })
+  })
+  const recovered = yield* Ref.make(false)
+
+  const create = (
+    target: AgentCommandTarget,
+    authorize: Effect.Effect<void, DeviceCockpitOperationError> = Effect.void,
+  ): Effect.Effect<AgentCommandBinding, DeviceCockpitOperationError> =>
     lock.withPermits(1)(
       Effect.gen(function* () {
+        const owner = parseOwner(yield* host.readFile(ownerPath))
+        if (owner?.generationId !== generationId)
+          return yield* new DeviceOperationFailed({ message: 'Another device service owns this session. Reopen the Device panel and try again.' })
+        yield* authorize
+        if (!(yield* Ref.get(recovered))) {
+          yield* recoverTargets
+          yield* Ref.set(recovered, true)
+        }
         const session = yield* Effect.promise(() => agentSessionName(target.threadId, target.deviceId))
         const current = yield* Ref.get(activeRef)
         const previous = current.filter(

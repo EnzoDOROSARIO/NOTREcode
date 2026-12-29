@@ -1,3 +1,4 @@
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { Renderer, View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { classes } from '@notrecode/web-plugin/design'
@@ -496,26 +497,18 @@ const Select = (
     readonly onChange: (value: string) => DeviceWorkspaceMessage
   },
 ) =>
-  h.select
-    .attr('aria-label', input.label)
-    .attr('data-tip', input.label)
-    .value(input.value)
-    .disabled(input.disabled)
-    .class(styles.select)
-    .on('change', ({ value }) => input.onChange(value))
-    .children(
-      h.option
-        .attr('value', '')
-        .selected(input.value === '')
-        .disabled(true)
-        .children(input.placeholder),
-      ...input.options.map(option =>
-        h.option
-          .attr('value', option.value)
-          .selected(input.value === option.value)
-          .children(option.label),
-      ),
-    )
+  SelectField(h, {
+    key: input.label,
+    props: {
+      id: 'device-' + input.label.toLowerCase().replaceAll(' ', '-'),
+      label: input.label,
+      value: input.value,
+      disabled: input.disabled,
+      placeholder: input.placeholder,
+      options: input.options,
+    },
+    onEmit: ({ value }) => input.onChange(value),
+  })
 
 export const DeviceToolsPanelView = (
   h: H,

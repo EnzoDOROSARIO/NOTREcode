@@ -14,6 +14,8 @@ import {
 } from './node-sync.ts'
 import { Effect } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { listenerIdentity } from '../../src/server/listener-identity.ts'
+import { nodeFileSystem, makeNodeSpawner } from './node-platform.ts'
 import type { AgentCommandHost, AgentProcessRequest, AgentProcessResult } from '../../src/server/agent-command-host.ts'
 import type { AgentHttp, AgentHttpRequest } from '../../src/server/agent-commands-real.ts'
 import { DeviceOperationFailed } from '../../src/domain/device-errors.ts'
@@ -91,6 +93,7 @@ export const makeNodeCommandHost = (options: {
   join: (...parts) => join(...parts),
   dirname: target => dirname(target),
   basename: target => basename(target),
+  identity: listenerIdentity(nodeFileSystem, makeNodeSpawner()),
   isProcessAlive: pid => {
     try {
       process.kill(pid, 0)

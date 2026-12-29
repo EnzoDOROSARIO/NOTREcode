@@ -1,3 +1,4 @@
+import { ContentHash } from '@notrecode/kernel/hash'
 /* oxlint-disable antislop/no-export-bag -- the instruction document builders, text and content hash are read together by the instructions contribution and its test; a namespace class would only add a level between the text and the document. */
 import { Effect } from 'effect'
 import { deviceCockpitPluginId, deviceCockpitPluginName } from './device-cockpit-identity.ts'
@@ -56,16 +57,7 @@ export interface AgentInstructionResolveOutput {
   readonly documents: ReadonlyArray<AgentInstructionEntry>
 }
 
-export const shortContentHash = (content: string): string => {
-  let first = 2_166_136_261
-  let second = 2_654_435_761
-  for (let index = 0; index < content.length; index += 1) {
-    const code = content.charCodeAt(index)
-    first = Math.imul(first ^ code, 16_777_619) >>> 0
-    second = Math.imul(second ^ (code + index), 2_246_822_519) >>> 0
-  }
-  return `${first.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}`
-}
+export const shortContentHash = ContentHash.long
 
 export const buildAgentInstructionDocument = (settings: DeviceCockpitSettings, projectId: string | null): AgentInstructionDocument | null => {
   if (!decideAgentAccess(settings, projectId).allowed) {
