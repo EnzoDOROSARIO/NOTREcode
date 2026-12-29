@@ -514,7 +514,11 @@ describe('web: the composer makes room for a request waiting on a person', () =>
           const cases: ReadonlyArray<{ readonly where: string; readonly viewport: Viewport; readonly keyboard: number | null }> = [
             { where: 'at 1280 on a window 600 high', viewport: { name: 'desktop-low', width: 1280, height: 600 }, keyboard: null },
             { where: 'at 390 on a window 600 high', viewport: { name: 'phone-low', width: 390, height: 600, touch: true }, keyboard: null },
-            { where: 'at 390 with the Android keyboard, a window 508 high', viewport: { name: 'android-508', width: 390, height: 508, touch: true }, keyboard: null },
+            {
+              where: 'at 390 with the Android keyboard, a window 508 high',
+              viewport: { name: 'android-508', width: 390, height: 508, touch: true },
+              keyboard: null,
+            },
             { where: 'at 390 with the iPhone keyboard up over 844', viewport: phone, keyboard: keyboardUp },
           ]
           for (const item of cases) {
@@ -551,7 +555,11 @@ describe('web: the composer makes room for a request waiting on a person', () =>
             assert.isAtMost(seen.draft.bottom, visible + 1, `the message box is whole on the glass ${item.where} (${seen.draft.bottom} of ${visible})`)
             assert.isNotNull(seen.composer, `the message box's form is drawn ${item.where}`)
             const floor = Math.min(visible, seen.floor)
-            assert.isAtMost(seen.composer?.bottom ?? 0, floor + 1, `the message box and its buttons end above the tab bar ${item.where} (${seen.composer?.bottom} of ${floor})`)
+            assert.isAtMost(
+              seen.composer?.bottom ?? 0,
+              floor + 1,
+              `the message box and its buttons end above the tab bar ${item.where} (${seen.composer?.bottom} of ${floor})`,
+            )
             assert.isTrue(seen.bodyKeeps, `the card scrolls its own copy ${item.where}`)
             assert.isTrue(seen.cutShown, `the fade says more is under the copy ${item.where}`)
           }
