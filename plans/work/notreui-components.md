@@ -65,3 +65,7 @@ Left for after the owner's review of the two cards (orchestrator, 2026-12-28: "a
 - [ ] Rerun one failed test from its failure. Ours repeats the whole run, after a confirm. ^r3rnf4t7
 - [ ] A running state inside the card while its tests run. Ours only changes the Run again button. ^r5nst8g2
 - [ ] A preview of a file's diff when the pointer rests on its row in the changed files. Ours opens the diff on a press. ^h6vpr9d3
+
+Found on the phone pictures of the checks card (orchestrator, 2026-12-29: "on the phone, the checks card's summary line breaks inside '(exit 1)'. Record it as a work item"):
+
+- [x] The summary line keeps "(exit 1)" whole: the card joins the exit code to its word with a no-break space, like the "· 4.2s" before it. Proof: `plugins/project-checks/test/ui.effect.test.ts` red without the fix (723d3f2fcd5d3953), green with it (3ee3e6e717ec2216). ^ex1nbsp7

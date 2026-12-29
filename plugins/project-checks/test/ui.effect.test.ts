@@ -238,6 +238,8 @@ describe('the checks card on Effect UI', () => {
         }),
       )
       s.expect(Locator.attr('data-checks-summary', '')).toHaveText('1/3 passed · Tests failed (exit 1) · 4.2s')
+      // The exit code stays with its word: the summary is one line on a desktop and wraps on a phone.
+      assert.include(Locator.textOf(s.get(Locator.attr('data-checks-summary', ''))) ?? '', 'Tests failed (exit\u00a01)')
       s.expect(inCheck('test', Locator.attr('data-check-head', ''))).toHaveText(/^Tests · 4\/5\s*3\.3s$/u)
       s.expect(inCheck('lint', Locator.attr('data-check-head', ''))).toHaveText(/^Lint \(exit 2\)\s*900ms$/u)
     }),

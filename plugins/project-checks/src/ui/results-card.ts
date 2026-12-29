@@ -307,9 +307,14 @@ const initial = {
   ui: {},
 } as const
 
-/** What the header says: the summary and how long the run took, or that there is no receipt to show. */
-const summaryText = (model: typeof ChecksCardModel.Type): string =>
-  model.receipt === null ? (model.loading ? 'Checks…' : 'Checks unavailable') : model.receipt.summary
+/**
+ * What the header says: the summary and how long the run took, or that there is no receipt to show. An exit code keeps
+ * its word (a no-break space), so a phone never breaks "(exit 1)" across two lines.
+ */
+const summaryText = (model: typeof ChecksCardModel.Type): string => {
+  if (model.receipt === null) return model.loading ? 'Checks…' : 'Checks unavailable'
+  return model.receipt.summary.replace(/\(exit (-?\d+)\)/gu, '(exit\u00a0$1)')
+}
 
 const ChecksCardDef = Html.component({ name: 'ChecksCard', model: ChecksCardModel, message: ChecksCardMessage, events: IslandEvents })
 

@@ -245,8 +245,10 @@ describe('web: the checks card', () => {
                 assert.isTrue(rerun.label && !rerun.icon, `the desktop keeps its words alone (${viewport.name})`)
               }
             }
-            const headText = yield* Effect.promise(() => page.locator('[data-checks-summary]').first().innerText())
-            const rowText = yield* Effect.promise(() => page.locator('[data-check="test"] [data-check-head]').first().innerText())
+            // The exit code is joined to its word by a no-break space, so the texts are read with every space made plain.
+            const plain = (text: string) => text.replace(/\s+/gu, ' ')
+            const headText = plain(yield* Effect.promise(() => page.locator('[data-checks-summary]').first().innerText()))
+            const rowText = plain(yield* Effect.promise(() => page.locator('[data-check="test"] [data-check-head]').first().innerText()))
             assert.include(headText, '(exit 1)', `the summary head keeps the exit code (${viewport.name})`)
             assert.notInclude(rowText, '(exit 1)', `the test row does not repeat the exit code (${viewport.name})`)
             const outputFold = page
