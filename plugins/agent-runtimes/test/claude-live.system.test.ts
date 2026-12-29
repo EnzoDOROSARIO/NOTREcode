@@ -4794,7 +4794,10 @@ const skillNamesOfMarkers = (thread: string) =>
       part._tag === 'Extension' && part.kind === sessionMarkerKind
         ? [
             Option.getOrElse(
-              Option.map(Schema.decodeUnknownOption(Schema.Struct({ skillNamesOnly: Schema.optional(Schema.Boolean) }))(part.data), marker => marker.skillNamesOnly === true),
+              Option.map(
+                Schema.decodeUnknownOption(Schema.Struct({ skillNamesOnly: Schema.optional(Schema.Boolean) }))(part.data),
+                marker => marker.skillNamesOnly === true,
+              ),
               () => false,
             ),
           ]
