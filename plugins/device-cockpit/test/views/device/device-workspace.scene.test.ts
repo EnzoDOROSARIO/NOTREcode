@@ -3,7 +3,8 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Scene } from '@effect/ui/testing'
 import { describe, expect, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { Effect, Schema } from 'effect'
 import type { DeviceDetail } from '../../../src/domain/device-detail.ts'
 import { asDeviceId } from '../../../src/domain/device-values.ts'
 import { ThreeDCanvasMount } from '../../../src/ui/device/device-3d-mount.ts'
@@ -14,6 +15,9 @@ import { WorkspaceVisibilityMount } from '../../../src/ui/device/device-workspac
 import { LiveScreen, LiveScreenEvents } from '../../../src/ui/device/live-screen.ts'
 import { initialLiveScreenState } from '../../../src/ui/device/live-screen-state.ts'
 
+const selectProps = Schema.decodeUnknownSync(
+  Schema.Struct({ label: Schema.String, value: Schema.String, options: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })) }),
+)
 const iosId = asDeviceId('fake-ios-phone')
 const androidId = asDeviceId('emulator-5554')
 const iosProps: DeviceWorkspaceProps = { threadId: 'thread-1', deviceId: iosId, platform: 'ios', deviceName: 'Fake iPhone 17' }
@@ -139,16 +143,17 @@ describe('DeviceWorkspace scene', () => {
         .toExist()
         .expect(HtmlLocator.placeholder('Bundle ID to launch'))
         .toExist()
-        .expect(HtmlLocator.label('Permission'))
-        .toExist()
-        .expect(HtmlLocator.role('option', { name: 'Face ID' }))
-        .toExist()
-        .expect(HtmlLocator.role('option', { name: 'Physical activity' }))
-        .toBeAbsent()
         .expect(HtmlLocator.role('button', { name: 'Reset' }))
         .toExist()
         .expect(HtmlLocator.role('button', { name: 'Clear' }))
         .toExist()
+      const permission = () => selectProps(Scene.children(s.view, SelectField).find(child => child.key === 'Permission')?.props)
+      expect(permission().label).toBe('Permission')
+      const labels = permission().options.map(option => option.label)
+      expect(labels).toContain('Face ID')
+      expect(labels).not.toContain('Physical activity')
+      s.childEmit(SelectField, 'Permission', SelectFieldEvents.Changed({ value: 'faceid' }))
+      expect(permission().value).toBe('faceid')
     }),
   )
 
@@ -240,8 +245,6 @@ describe('DeviceWorkspace scene', () => {
         .toBeAbsent()
         .expect(Locator.text('Event log'))
         .toBeAbsent()
-        .expect(HtmlLocator.label('Orientation'))
-        .toExist()
         .expect(HtmlLocator.role('switch', { name: 'Network' }))
         .toHaveAttribute('aria-checked', 'true')
         .expect(HtmlLocator.role('button', { name: 'Reset' }))
@@ -250,6 +253,18 @@ describe('DeviceWorkspace scene', () => {
         .toBeAbsent()
         .expect(HtmlLocator.role('button', { name: 'Set' }))
         .toBeDisabled()
+      const orientation = selectProps(Scene.children(s.view, SelectField).find(child => child.key === 'Orientation')?.props)
+      expect(orientation.label).toBe('Orientation')
+      expect(orientation.options).toContainEqual({ value: 'portrait', label: 'Portrait' })
+      s.childEmit(SelectField, 'Orientation', SelectFieldEvents.Changed({ value: 'portrait' }))
+        .expectExact(RunAction)
+        .resolve(
+          RunAction,
+          DeviceWorkspaceMessage.CompletedAction({
+            action: { _tag: 'setOrientation', value: 'portrait' },
+            detail: detailOf('android', { orientation: 'portrait' }),
+          }),
+        )
     }),
   )
 
