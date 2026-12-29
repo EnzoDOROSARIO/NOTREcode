@@ -208,9 +208,12 @@ describe("web: the composer's edge", () => {
           const spoken = (yield* Effect.promise(() => back.getAttribute('aria-label'))) ?? ''
           assert.match(spoken, /^Newest, [1-9]\d* messages? below, 2 new since/u)
           if (phone) {
-            const count = (yield* Effect.promise(() => back.innerText())).trim()
+            // Read in one go: a message still drawn between two reads moved the count from one to the other (3 against 4).
+            const [said, count] = yield* Effect.promise(() =>
+              back.evaluate(button => [button.getAttribute('aria-label') ?? '', button instanceof HTMLElement ? button.innerText.trim() : ''] as const),
+            )
             assert.match(count, /^[1-9]\d*$/u, 'the phone arrow shows how many messages are below')
-            assert.include(spoken, `Newest, ${count} message`)
+            assert.include(said, `Newest, ${count} message`)
           }
           const [drawn, card] = yield* Effect.promise(() =>
             Promise.all([page.locator(edge).boundingBox(), page.locator('[data-part="composer-card"]').boundingBox()]),
