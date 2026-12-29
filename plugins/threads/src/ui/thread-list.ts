@@ -1880,7 +1880,7 @@ type ActiveInput = {
   readonly group: ThreadGroup
   readonly expandedParents: ReadonlyArray<string>
   readonly threads: ReadonlyArray<Thread>
-  readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread>; readonly shown: number }>>
+  readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread>; readonly next: string | null; readonly shown: number }>>
   readonly activeThreads: ReadonlyArray<Thread>
   /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
   readonly activeGone: ReadonlyArray<string>
@@ -2051,9 +2051,15 @@ const childRows = (model: ChildRowsInput) => {
   }
   /** Every subagent a row's chevron opens to: its loaded threads, or as many as the server counts. */
   const countOf = (parent: string) => Math.max(childrenOf(parent).length, model.facts[parent]?.subagents ?? 0)
+  /**
+   * The subagents behind the "N finished" line. Past a page with more to read, the count names finished ones not loaded
+   * yet. A whole page held every subagent when it was read: one the count adds since was just made, and its row comes
+   * with its facts. Counted as finished, it drew the line under the running ones and lifted a phone list.
+   */
   const finishedOf = (parent: string) => {
     const item = drawnByItem(parent)
-    return Math.max(0, countOf(parent) - childrenOf(parent).filter(child => item.has(child.id) || stillDrawn(child.id)).length)
+    const all = model.childPages[parent]?.next === null ? childrenOf(parent).length : countOf(parent)
+    return Math.max(0, all - childrenOf(parent).filter(child => item.has(child.id) || stillDrawn(child.id)).length)
   }
 
   /**

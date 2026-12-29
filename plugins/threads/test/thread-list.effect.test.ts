@@ -5182,6 +5182,43 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  // A parent's facts can count a subagent made a moment ago before its row is read. Taken for a finished one, it drew a
+  // "1 finished" line under the running ones that lifted a phone list, and the line stayed as "0 finished".
+  it.effect('scene: a subagent counted before its row is read is never drawn as a finished line', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('works', 8)], { facts: 'pending' })
+      const facts = (subagents: number, made = false) =>
+        s.subscription(
+          s.subscriptions.findLast(each => each.startsWith('facts:')) ?? '',
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              { ...fact('lead', false), state: 'working', activity: 'Thinking', subagents },
+              { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+              ...(made ? [{ ...fact('fresh', false), state: 'working' as const, activity: 'Thinking', parent: 'lead' }] : []),
+            ],
+          }),
+        )
+      facts(1)
+      s.subscription(
+        s.subscriptions.find(each => each.startsWith('children::lead')) ?? '',
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('works', 8)], next: null }),
+      )
+      s.expect(Locator.attr('data-thread', 'works')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      // The lead's page is whole: the second one its facts count is new, not one of its finished ones.
+      facts(2)
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      const fresh = [thread('fresh', 10), thread('lead', 9), thread('works', 8)]
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Snapshot', threads: fresh } }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: fresh, next: null, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 12_000 }))
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      facts(2, true)
+      s.expect(Locator.attr('data-thread', 'fresh')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+    }),
+  )
+
   // The counts come with their next read, a turn's end at once: an older count must not hold the parent under Running.
   it.effect('scene: a parent leaves Running when its last subagent ends, while the counts still say one works', () =>
     Effect.gen(function* () {
@@ -6273,7 +6310,7 @@ describe('the thread list first paint and subagent toggles', () => {
         ThreadListMessage.ReceivedChildren({
           parent: 'lead',
           threads: [thread('broke', 2)],
-          next: null,
+          next: 'page-2',
           facts: [{ ...fact('broke', false), state: 'failed', parent: 'lead' }],
         }),
       )
