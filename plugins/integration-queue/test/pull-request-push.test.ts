@@ -270,6 +270,29 @@ describe('before the push', () => {
       ),
     )
 
+  it.live('when gh is signed out, pushes an ordinary line and refuses a pull request with a recovery step', () =>
+    live(
+      Effect.gen(function* () {
+        const gh: Answering = () => Effect.succeed({ code: 4, stderr: 'authentication required\n' })
+        const ordinary = yield* pushFixture({ message: 'feat: ordinary change', gh })
+        const sha = yield* ordinary.candidate
+        assert.strictEqual((yield* ordinary.verify(sha)).code, 0)
+        assert.strictEqual(yield* ordinary.originMain, sha)
+        assert.deepStrictEqual(ordinary.calls, [])
+
+        const marked = yield* pushFixture({ message: `feat: copy\n\nPull-Request: #12 at ${oldHead}`, gh })
+        const before = yield* marked.originMain
+        const result = yield* marked.verify(yield* marked.candidate)
+        assert.strictEqual(result.code, 1)
+        assert.deepStrictEqual(result.why, Option.some('pull-request'))
+        if (Option.isNone(result.refusal)) return assert.fail('a signed-out host must explain the refusal')
+        assert.include(result.refusal.value.message, 'gh pr view exited 4: authentication required')
+        assert.strictEqual(result.refusal.value.hint, 'Run `gh pr view 12 --repo acme/widget` on this host until it answers, then enqueue again.')
+        assert.strictEqual(yield* marked.originMain, before)
+      }),
+    ),
+  )
+
   it.live('refuses the no-answer cases at the push: gh missing, non-zero exit and unreadable JSON', () =>
     live(
       Effect.gen(function* () {
