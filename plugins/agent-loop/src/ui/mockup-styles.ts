@@ -104,8 +104,8 @@ export const mockupStyles = {
     listStyle: 'none',
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
     gridAutoRows: 'minmax(min(100%, 420px), 1fr)',
-    $raw: { '--wide': 'max(760px, 100cqw)' },
-    '&[data-narrow="true"]': { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', $raw: { '--wide': '390px' } },
+    $raw: { '--notre-mockup-wide': 'max(760px, 100cqw)' },
+    '&[data-narrow="true"]': { gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', $raw: { '--notre-mockup-wide': '390px' } },
   }),
   /** What one option's page is seen through; at its real size a page wider than this scrolls sideways in it. */
   paneView: css.class({
@@ -119,15 +119,15 @@ export const mockupStyles = {
     borderBlockColor: 'border',
     '&[data-zoomed="true"]': { overflowX: 'auto' },
   }),
-  /** The page's box beside others: pins and the card count from its corner, in lengths of the page scaled by `--k`. */
+  /** The page's box beside others: pins and the card count from its corner, in lengths of the page scaled by `--notre-mockup-k`. */
   paneSheet: css.class({
     position: 'relative',
     height: '100%',
     marginInline: 'auto',
     overflow: 'hidden',
     backgroundColor: 'bg',
-    $raw: { '--k': 'tan(atan2(min(100cqw, var(--wide)), var(--wide)))', width: 'min(100cqw, var(--wide))' },
-    '&[data-zoomed="true"]': { $raw: { '--k': '1', width: 'var(--wide)' } },
+    $raw: { '--notre-mockup-k': 'tan(atan2(min(100cqw, var(--notre-mockup-wide)), var(--notre-mockup-wide)))', width: 'min(100cqw, var(--notre-mockup-wide))' },
+    '&[data-zoomed="true"]': { $raw: { '--notre-mockup-k': '1', width: 'var(--notre-mockup-wide)' } },
   }),
   paneFrame: css.class({
     position: 'absolute',
@@ -136,7 +136,7 @@ export const mockupStyles = {
     display: 'block',
     border: 'none',
     colorScheme: 'normal',
-    $raw: { width: 'var(--wide)', height: 'calc(100% / var(--k))', transformOrigin: '0 0', scale: 'var(--k)' },
+    $raw: { width: 'var(--notre-mockup-wide)', height: 'calc(100% / var(--notre-mockup-k))', transformOrigin: '0 0', scale: 'var(--notre-mockup-k)' },
     '&[data-dropping="true"]': { pointerEvents: 'none' },
   }),
   paneTools: css.class({ flex: 'none', display: 'flex' }),
@@ -251,9 +251,9 @@ export const mockupStyles = {
     padding: 2,
     listStyle: 'none',
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
-    $raw: { '--page': '760', '--tall': '700' },
-    '&[data-narrow="true"]': { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))', $raw: { '--page': '390', '--tall': '640' } },
-    phone: { padding: 1.5, gridTemplateColumns: 'minmax(0, 1fr)', $raw: { '--page': '390', '--tall': '360' } },
+    $raw: { '--notre-mockup-page': '760', '--notre-mockup-tall': '700' },
+    '&[data-narrow="true"]': { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))', $raw: { '--notre-mockup-page': '390', '--notre-mockup-tall': '640' } },
+    phone: { padding: 1.5, gridTemplateColumns: 'minmax(0, 1fr)', $raw: { '--notre-mockup-page': '390', '--notre-mockup-tall': '360' } },
   }),
   tileCard: css.class({
     boxSizing: 'border-box',
@@ -299,7 +299,7 @@ export const mockupStyles = {
     borderBlockWidth: '1px',
     borderBlockStyle: 'solid',
     borderBlockColor: 'border',
-    $raw: { aspectRatio: 'var(--page) / var(--tall)' },
+    $raw: { aspectRatio: 'var(--notre-mockup-page) / var(--notre-mockup-tall)' },
     // The page goes on below: it fades out instead of stopping in the middle of a line.
     '&::after': {
       content: '""',
@@ -317,10 +317,10 @@ export const mockupStyles = {
     display: 'block',
     border: 'none',
     $raw: {
-      width: 'calc(var(--page) * 1px)',
-      height: 'calc(var(--tall) * 1px)',
+      width: 'calc(var(--notre-mockup-page) * 1px)',
+      height: 'calc(var(--notre-mockup-tall) * 1px)',
       transformOrigin: '0 0',
-      scale: 'tan(atan2(100cqw, calc(var(--page) * 1px)))',
+      scale: 'tan(atan2(100cqw, calc(var(--notre-mockup-page) * 1px)))',
     },
   }),
   tileText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, padding: 1.25, fontSize: 'sm' }),

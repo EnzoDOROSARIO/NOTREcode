@@ -938,7 +938,7 @@ export const MockupSetNoDeps = MockupDef.make({
     }
     const pinsOf = (written: ReturnType<typeof writtenOn>) => written.map(each => ({ id: each.id, path: each.spot.path, u: each.spot.u, v: each.spot.v }))
     /** A length of the page where it is drawn: scaled with it when it stands beside others. */
-    const onPage = (length: number) => `calc(${String(length)}px * var(--k, 1))`
+    const onPage = (length: number) => `calc(${String(length)}px * var(--notre-mockup-k, 1))`
     const numberOf = (name: string) => {
       const index = comments.findIndex(each => each.id === name)
 
