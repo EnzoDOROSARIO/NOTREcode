@@ -81,10 +81,13 @@ describe('AccountOrder.sorted', () => {
   it('keeps spent accounts ahead of pending and signed-out accounts in either arrival order', () => {
     const accounts = [account('away', { windows: [] }), account('spent', { windows: [window(100)] }), account('b'), account('a')]
     for (const signedOut of [false, true]) {
-      const reading = accounts.map(each => each.id === 'away' ? { ...each, signedOut } : each)
+      const reading = accounts.map(each => (each.id === 'away' ? { ...each, signedOut } : each))
       for (const arrivals of [reading, reading.toReversed()]) {
         const sorted = AccountOrder.sorted({ accounts: arrivals, prefs: prefs(), now })
-        assert.deepStrictEqual(sorted.map(each => each.id), ['a', 'b', 'spent', 'away'])
+        assert.deepStrictEqual(
+          sorted.map(each => each.id),
+          ['a', 'b', 'spent', 'away'],
+        )
       }
     }
   })

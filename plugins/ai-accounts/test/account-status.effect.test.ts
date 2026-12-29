@@ -1514,8 +1514,10 @@ describe('the status bar account chips', () => {
   it.effect('scene: dropping back in place leaves automatic sorting on', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 0 }).expectNone()
-        .expect(Locator.attr('data-part', 'account-sort')).toHaveText(/Most left first/su)
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 0 })
+        .expectNone()
+        .expect(Locator.attr('data-part', 'account-sort'))
+        .toHaveText(/Most left first/su)
     }),
   )
 
@@ -1526,13 +1528,15 @@ describe('the status bar account chips', () => {
         const s = yield* openedWith(cards(10, 90))
         if (action === 'drag') s.mounted(DragRows, { _tag: 'Over', id: 'codex-a', index: 1 })
         s.subscription(chipsRead(0), loaded(cards(90, 10)))
-          .expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Alpha.*Beta.*Gamma/su)
+          .expect(Locator.attr('data-part', 'account-cards-grid'))
+          .toHaveText(/Alpha.*Beta.*Gamma/su)
         if (action === 'drag') s.mounted(DragRows, { _tag: 'Drop', id: 'codex-a', index: 1 })
         else if (action === 'keys') s.keydown(Locator.attr('data-account-card-menu', 'codex-a'), 'ArrowDown', { alt: true })
         else s.fire(Locator.attr('data-account-card', 'codex-a'), 'contextmenu').childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'later' }))
         s.expectExact(SavePrefs.make({ prefs: minePrefs(['codex-b', 'codex-a', 'codex-c']), restore: beforeDrop }))
           .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
-          .expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha.*Gamma/su)
+          .expect(Locator.attr('data-part', 'account-cards-grid'))
+          .toHaveText(/Beta.*Alpha.*Gamma/su)
       }),
     )
   }

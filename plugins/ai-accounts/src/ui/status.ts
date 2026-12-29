@@ -2100,7 +2100,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     const overflowWords = folded.length === 1 ? '1 more account, no room in the bar' : `${folded.length} more accounts, no room in the bar`
     const mark = (each: Chip) => chipMark(h, each)
     const shortNames = shortNamesOf(model.chips)
-    const chipLabel = (each: Chip) => model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name
+    const chipLabel = (each: Chip) => (model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name)
     const chipKeys = listed.map(each => {
       const { words, reset, metered } = QuotaSummary.segment(quotaOf(each), model.now)
       const key = JSON.stringify([model.prefs.shortNames, chipLabel(each), each.kind, each.inUse, each.working, words, reset, metered])
@@ -2167,9 +2167,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                 )
                 .children(
                   mark(each),
-                  h.span
-                    .class(model.prefs.shortNames ? styles.name : styles.longName)
-                    .children(chipLabel(each)),
+                  h.span.class(model.prefs.shortNames ? styles.name : styles.longName).children(chipLabel(each)),
                   // No known percentage, no meter: a mark and a word, never an empty bar that reads as a spent account.
                   ...(segment.metered
                     ? [

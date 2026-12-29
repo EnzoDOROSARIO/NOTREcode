@@ -560,9 +560,10 @@ describe('web: the account chips in the status bar', () => {
             await page.locator('#account-chip-menu').waitFor({ state: 'hidden' })
             await returning.filter({ hasText: returningName ?? 'Claude 2' }).waitFor({ timeout: 5000 })
             const host = page.locator('[data-gives-way]:has([data-part="account-status"])')
-            const limit = (width: number) => host.evaluate((node, size) => {
-              if (node instanceof HTMLElement) node.style.maxWidth = `${size}px`
-            }, width)
+            const limit = (width: number) =>
+              host.evaluate((node, size) => {
+                if (node instanceof HTMLElement) node.style.maxWidth = `${size}px`
+              }, width)
             const first = await chips.first().evaluate(node => node.getBoundingClientRect().width)
             const second = await returning.evaluate(node => node.getBoundingClientRect().width)
             await limit(first + 44)
