@@ -176,8 +176,13 @@ const hidden = (page: Page, selector: string) =>
         .filter(button => {
           const box = button.getBoundingClientRect()
           const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
-          // Words wider than their button are drawn over what is beside it.
-          const spills = button instanceof HTMLElement && button.innerText.trim() !== '' && button.scrollWidth > button.clientWidth + 1
+          // Words wider than their button are drawn over what is beside it. The words themselves are measured
+          // (a Range over the contents), not scrollWidth: an invisible touch target (`::after`) widens scrollWidth
+          // without any word leaving the button.
+          const words = document.createRange()
+          words.selectNodeContents(button)
+          const spills =
+            button instanceof HTMLElement && button.innerText.trim() !== '' && words.getBoundingClientRect().width > button.clientWidth + 1
           return (
             spills ||
             [
