@@ -27,22 +27,25 @@ const lane = '#messages > [data-part="thread-lane"]'
 
 const conversationBoxes = (page: Page) =>
   Effect.promise(() =>
-    page.evaluate(({ answer, lane }) => {
-      const box = (element: Element | null | undefined) => {
-        const rect = element?.getBoundingClientRect()
-        return rect === undefined ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) }
-      }
-      const scroll = document.querySelector('#thread-scroll')
-      return {
-        scroll: box(scroll),
-        scrollerHeight: scroll === null ? -1 : scroll.clientHeight,
-        column: box(scroll?.querySelector(':scope > div')),
-        newest: box([...document.querySelectorAll(answer)].at(-1)),
-        foot: box(document.querySelector(lane)),
-        composer: box(document.querySelector('[data-part="composer-card"]')),
-        scrollable: scroll === null ? -1 : scroll.scrollHeight - scroll.clientHeight,
-      }
-    }, { answer, lane }),
+    page.evaluate(
+      ({ answer, lane }) => {
+        const box = (element: Element | null | undefined) => {
+          const rect = element?.getBoundingClientRect()
+          return rect === undefined ? null : { top: Math.round(rect.top), bottom: Math.round(rect.bottom), height: Math.round(rect.height) }
+        }
+        const scroll = document.querySelector('#thread-scroll')
+        return {
+          scroll: box(scroll),
+          scrollerHeight: scroll === null ? -1 : scroll.clientHeight,
+          column: box(scroll?.querySelector(':scope > div')),
+          newest: box([...document.querySelectorAll(answer)].at(-1)),
+          foot: box(document.querySelector(lane)),
+          composer: box(document.querySelector('[data-part="composer-card"]')),
+          scrollable: scroll === null ? -1 : scroll.scrollHeight - scroll.clientHeight,
+        }
+      },
+      { answer, lane },
+    ),
   )
 
 const afterAnswer = (page: Page, text: string) =>
