@@ -15,10 +15,10 @@ GLOBAL FLAGS
   --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
 
 SUBCOMMANDS
-  connect, c       Verify and save a shared work connection only when the user asked
-  disconnect, d    Forget this connection only when the user asked
-  hand-in, h       Hand in a positive pull request number for your current claim only when the u…
+  connect, c       Verify and save a shared work connection
+  disconnect, d    Forget this connection
+  hand-in, h       Hand in a positive pull request number for your current claim
   list, l          List shared work and its holders
   preview, p       Review exact public text for selected open work without publishing
-  share, s         Publish the reviewed tasks only when the user asked
-  take, t          Take one task only when the user asked
+  share, s         Publish the reviewed tasks
+  take, t          Take one task

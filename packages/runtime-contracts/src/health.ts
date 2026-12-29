@@ -255,7 +255,7 @@ export const pageStall = defineOperation({
   id: 'health.pageStall',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Save the enabled page recorder’s timing and script attribution on this installation when the page recovers.',
+  description: 'Save the timing and script attribution of a page freeze on this installation. Runs only when the page recorder is on and the page recovered.',
   input: freeze,
   output: Schema.Struct({}),
   error: HealthStoreError,

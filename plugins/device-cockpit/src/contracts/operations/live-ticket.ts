@@ -6,7 +6,7 @@ export const deviceCockpitLiveTicket = defineOperation({
   id: 'deviceCockpit.live.ticket',
   kind: 'mutation',
   exposure: ['ui'],
-  description: 'Ask for a short-lived live video ticket bound to a thread and device.',
+  description: 'Ask for a short-lived live video ticket bound to a thread and device. Runs only when a live screen opens.',
   input: LiveTicketRequest,
   output: LiveTicket,
   error: DeviceCockpitOperationError,
