@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { builtCli, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
@@ -188,59 +188,62 @@ describe('web: the checks card', () => {
             )
             // The mark is an icon now, so the summary element's own text starts at the tally.
             assert.match(summary, /^1\/2 passed · Tests failed \(exit 1\)[ \u00a0]· \d+(?:\.\d+)?m?s$/u, `the summary names the run (${summary})`)
-            const rerun = yield* Effect.promise(() =>
-              page.evaluate(() => {
-                const rect = (selector: string) => {
-                  const node = document.querySelector(selector)
-                  if (node === null) return null
-                  const box = node.getBoundingClientRect()
-                  return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, width: box.width, height: box.height }
-                }
-                const shown = (selector: string) => {
-                  const node = document.querySelector(selector)
-                  return node !== null && getComputedStyle(node).display !== 'none'
-                }
-                const action = document.querySelector('[data-checks-action="rerun"]')
-                return {
-                  summary: rect('[data-checks-summary]'),
-                  button: rect('[data-checks-action="rerun"]'),
-                  card: rect('[data-project-checks="card"]'),
-                  name: action?.getAttribute('aria-label') ?? '',
-                  icon: shown('[data-checks-rerun-icon]'),
-                  label: shown('[data-checks-rerun-label]'),
-                }
-              }),
-            )
-            const summaryBox = rerun.summary
-            const buttonBox = rerun.button
-            const cardBox = rerun.card
-            if (summaryBox === null || buttonBox === null || cardBox === null)
-              return yield* Effect.die(new Error(`the checks card has no summary or Run again layout (${viewport.name})`))
-            assert.isAbove(
-              Math.min(summaryBox.bottom, buttonBox.bottom) - Math.max(summaryBox.top, buttonBox.top),
-              0,
-              `Run again shares the summary's line (${viewport.name})`,
-            )
-            assert.isBelow(
-              Math.abs((summaryBox.top + summaryBox.bottom) / 2 - (buttonBox.top + buttonBox.bottom) / 2),
-              4,
-              `Run again is centred on the summary's line (${viewport.name})`,
-            )
-            assert.isAtMost(buttonBox.right, cardBox.right + 1, `Run again stays inside the card (${viewport.name})`)
-            assert.isAtMost(cardBox.right - buttonBox.right, 48, `Run again sits at the card's right end (${viewport.name})`)
-            assert.strictEqual(rerun.name, 'Run again', `Run again keeps its accessible name (${viewport.name})`)
-            assert.strictEqual(
-              yield* Effect.promise(() => page.getByRole('button', { name: 'Run again' }).count()),
-              1,
-              `one button answers to Run again (${viewport.name})`,
-            )
-            assert.isTrue(rerun.icon !== rerun.label, `Run again draws either the icon or the words (${viewport.name})`)
-            if (viewport.name.startsWith('phone')) {
-              assert.isAtLeast(buttonBox.height, 44, `Run again is 44 px high on a phone (${viewport.name})`)
-              assert.isAtLeast(buttonBox.width, 44, `Run again is 44 px wide on a phone (${viewport.name})`)
-              assert.isTrue(rerun.icon && !rerun.label, `the phone shows the refresh icon alone (${viewport.name})`)
-            } else {
-              assert.isTrue(rerun.label && !rerun.icon, `the desktop keeps its words alone (${viewport.name})`)
+            // Measured only in a real browser (`NOTRECODE_LIVE_IN_BROWSER=1`, or the screenshots' run): the page drawn in the test's process has no layout.
+            if (inBrowser) {
+              const rerun = yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const rect = (selector: string) => {
+                    const node = document.querySelector(selector)
+                    if (node === null) return null
+                    const box = node.getBoundingClientRect()
+                    return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, width: box.width, height: box.height }
+                  }
+                  const shown = (selector: string) => {
+                    const node = document.querySelector(selector)
+                    return node !== null && getComputedStyle(node).display !== 'none'
+                  }
+                  const action = document.querySelector('[data-checks-action="rerun"]')
+                  return {
+                    summary: rect('[data-checks-summary]'),
+                    button: rect('[data-checks-action="rerun"]'),
+                    card: rect('[data-project-checks="card"]'),
+                    name: action?.getAttribute('aria-label') ?? '',
+                    icon: shown('[data-checks-rerun-icon]'),
+                    label: shown('[data-checks-rerun-label]'),
+                  }
+                }),
+              )
+              const summaryBox = rerun.summary
+              const buttonBox = rerun.button
+              const cardBox = rerun.card
+              if (summaryBox === null || buttonBox === null || cardBox === null)
+                return yield* Effect.die(new Error(`the checks card has no summary or Run again layout (${viewport.name})`))
+              assert.isAbove(
+                Math.min(summaryBox.bottom, buttonBox.bottom) - Math.max(summaryBox.top, buttonBox.top),
+                0,
+                `Run again shares the summary's line (${viewport.name})`,
+              )
+              assert.isBelow(
+                Math.abs((summaryBox.top + summaryBox.bottom) / 2 - (buttonBox.top + buttonBox.bottom) / 2),
+                4,
+                `Run again is centred on the summary's line (${viewport.name})`,
+              )
+              assert.isAtMost(buttonBox.right, cardBox.right + 1, `Run again stays inside the card (${viewport.name})`)
+              assert.isAtMost(cardBox.right - buttonBox.right, 48, `Run again sits at the card's right end (${viewport.name})`)
+              assert.strictEqual(rerun.name, 'Run again', `Run again keeps its accessible name (${viewport.name})`)
+              assert.strictEqual(
+                yield* Effect.promise(() => page.getByRole('button', { name: 'Run again' }).count()),
+                1,
+                `one button answers to Run again (${viewport.name})`,
+              )
+              assert.isTrue(rerun.icon !== rerun.label, `Run again draws either the icon or the words (${viewport.name})`)
+              if (viewport.name.startsWith('phone')) {
+                assert.isAtLeast(buttonBox.height, 44, `Run again is 44 px high on a phone (${viewport.name})`)
+                assert.isAtLeast(buttonBox.width, 44, `Run again is 44 px wide on a phone (${viewport.name})`)
+                assert.isTrue(rerun.icon && !rerun.label, `the phone shows the refresh icon alone (${viewport.name})`)
+              } else {
+                assert.isTrue(rerun.label && !rerun.icon, `the desktop keeps its words alone (${viewport.name})`)
+              }
             }
             const headText = yield* Effect.promise(() => page.locator('[data-checks-summary]').first().innerText())
             const rowText = yield* Effect.promise(() => page.locator('[data-check="test"] [data-check-head]').first().innerText())
@@ -282,43 +285,46 @@ describe('web: the checks card', () => {
               '- 420',
               '+ 840',
             ])
-            // The failure's link and its buttons, and the total line's time, measured as a person lays them out. A phone keeps the
-            // link on one line with the buttons below it; a desktop keeps the link and the buttons on one row.
-            const layout = yield* Effect.promise(() =>
-              page.evaluate(() => {
-                const lines = (selector: string) => {
-                  const node = document.querySelector(selector)
-                  if (node === null) return null
-                  const range = document.createRange()
-                  range.selectNodeContents(node)
-                  return new Set([...range.getClientRects()].filter(box => box.width > 0 && box.height > 0).map(box => Math.round(box.top))).size
-                }
-                const box = (selector: string) => {
-                  const node = document.querySelector(selector)
-                  if (node === null) return null
-                  const rect = node.getBoundingClientRect()
-                  return { top: rect.top, bottom: rect.bottom }
-                }
-                return {
-                  linkLines: lines('[data-failure-open]'),
-                  durationLines: lines('[data-checks-duration]'),
-                  link: box('[data-failure-open]'),
-                  actions: box('[data-failure-actions]'),
-                }
-              }),
-            )
-            const { link, actions } = layout
-            if (link === null || actions === null) {
-              return yield* Effect.die(new Error(`the failure link and its buttons are drawn (${viewport.name})`))
-            }
-            if (viewport.name.startsWith('phone')) {
-              assert.strictEqual(layout.linkLines, 1, `the failure link stays on one line (${viewport.name})`)
-              assert.strictEqual(layout.durationLines, 1, `the total line's time stays on one line (${viewport.name})`)
-              assert.isAtLeast(actions.top, link.bottom - 1, `the failure's buttons go below its link (${viewport.name})`)
-            } else {
-              const linkCentre = (link.top + link.bottom) / 2
-              const actionsCentre = (actions.top + actions.bottom) / 2
-              assert.isAtMost(Math.abs(linkCentre - actionsCentre), 2, `the failure link and its buttons share a row (${viewport.name})`)
+            // Laid out only in a real browser (`NOTRECODE_LIVE_IN_BROWSER=1`, or the screenshots' run): the page drawn in the test's process has no layout.
+            if (inBrowser) {
+              // The failure's link and its buttons, and the total line's time, measured as a person lays them out. A phone keeps the
+              // link on one line with the buttons below it; a desktop keeps the link and the buttons on one row.
+              const layout = yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const lines = (selector: string) => {
+                    const node = document.querySelector(selector)
+                    if (node === null) return null
+                    const range = document.createRange()
+                    range.selectNodeContents(node)
+                    return new Set([...range.getClientRects()].filter(box => box.width > 0 && box.height > 0).map(box => Math.round(box.top))).size
+                  }
+                  const box = (selector: string) => {
+                    const node = document.querySelector(selector)
+                    if (node === null) return null
+                    const rect = node.getBoundingClientRect()
+                    return { top: rect.top, bottom: rect.bottom }
+                  }
+                  return {
+                    linkLines: lines('[data-failure-open]'),
+                    durationLines: lines('[data-checks-duration]'),
+                    link: box('[data-failure-open]'),
+                    actions: box('[data-failure-actions]'),
+                  }
+                }),
+              )
+              const { link, actions } = layout
+              if (link === null || actions === null) {
+                return yield* Effect.die(new Error(`the failure link and its buttons are drawn (${viewport.name})`))
+              }
+              if (viewport.name.startsWith('phone')) {
+                assert.strictEqual(layout.linkLines, 1, `the failure link stays on one line (${viewport.name})`)
+                assert.strictEqual(layout.durationLines, 1, `the total line's time stays on one line (${viewport.name})`)
+                assert.isAtLeast(actions.top, link.bottom - 1, `the failure's buttons go below its link (${viewport.name})`)
+              } else {
+                const linkCentre = (link.top + link.bottom) / 2
+                const actionsCentre = (actions.top + actions.bottom) / 2
+                assert.isAtMost(Math.abs(linkCentre - actionsCentre), 2, `the failure link and its buttons share a row (${viewport.name})`)
+              }
             }
             // The output is folded in a closed `details`: its text is there, but not laid out, so `textContent` reads it.
             const output = yield* Effect.promise(() => page.locator('[data-checks-output="test"]').textContent().then(text => text ?? ''))
