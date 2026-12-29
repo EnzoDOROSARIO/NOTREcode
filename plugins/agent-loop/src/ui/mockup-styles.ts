@@ -252,7 +252,10 @@ export const mockupStyles = {
     listStyle: 'none',
     gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
     $raw: { '--notre-mockup-page': '760', '--notre-mockup-tall': '700' },
-    '&[data-narrow="true"]': { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))', $raw: { '--notre-mockup-page': '390', '--notre-mockup-tall': '640' } },
+    '&[data-narrow="true"]': {
+      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))',
+      $raw: { '--notre-mockup-page': '390', '--notre-mockup-tall': '640' },
+    },
     phone: { padding: 1.5, gridTemplateColumns: 'minmax(0, 1fr)', $raw: { '--notre-mockup-page': '390', '--notre-mockup-tall': '360' } },
   }),
   tileCard: css.class({
