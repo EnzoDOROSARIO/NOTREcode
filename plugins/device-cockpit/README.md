@@ -23,7 +23,8 @@ setup, and agents get no device tool until **Agents can use devices** is turned 
 - **Agents that use devices.** Turn on **Allow agent control** in the **Agent access** setup step (off by default), or
   **Agents can use devices** in **Settings › Devices**. Each project gets its own switch under **Per project**, which
   overrides the global one. Agents can list, open, screenshot and close devices, launch apps, tap, type, change settings,
-  snapshot and record the screen. **Agents can use devices** is not a security lock: an agent with a free shell on this
+  snapshot and record the screen. Where the thread's approval mode asks, a person is asked before an agent opens a device
+  and before it powers one off. **Agents can use devices** is not a security lock: an agent with a free shell on this
   computer can get around it.
 
 The device hub runs on this computer only. After the downloads below, the plugin itself sends nothing to other servers;

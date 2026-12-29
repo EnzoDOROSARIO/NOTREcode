@@ -23,6 +23,7 @@ export const deviceList = defineOperation({
 export const deviceOpen = defineOperation({
   id: 'device.open',
   kind: 'mutation',
+  asksAs: 'opens a device this agent can then tap and type on',
   description: 'Open a device for this thread, returning it, the guide and the bound command.',
   input: DeviceOpenInput,
   output: DeviceOpenResult,
@@ -42,6 +43,7 @@ export const deviceScreenshot = defineOperation({
 export const deviceClose = defineOperation({
   id: 'device.close',
   kind: 'mutation',
+  asksAs: { does: 'powers a device off', onlyWith: ['shutdown'] },
   description: 'Remove a device from this thread’s panel, optionally powering it off.',
   input: DeviceAgentCloseInput,
   output: CloseDeviceResult,
