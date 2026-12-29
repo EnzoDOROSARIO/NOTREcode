@@ -22,6 +22,7 @@ import { isToastUndoKey, toasts, type ToastInput } from '@notrecode/web-plugin/t
 import {
   ArchiveSelected,
   ArchiveThread,
+  CheckSelection,
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
@@ -3710,11 +3711,57 @@ describe('the thread list archives a selection', () => {
     )
   })
 
+  it.effect('keeps visible rows picked while their first status read is in flight and when it answers', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2)], { facts: 'pending' })
+      s.expect(Locator.attr('data-part', 'list-checking')).toHaveText('Checking status…')
+      s.click(Locator.attr('id', 'thread-select-start')).click(pick('a')).click(pick('b'))
+      s.expect(count).toHaveText('2 selected')
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false)] }))
+      s.expect(count).toHaveText('2 selected')
+    }),
+  )
+
+  for (const action of ['archive', 'done'] as const) {
+    it.effect(`${action} checks pending rows and sends only the idle one`, () =>
+      Effect.gen(function* () {
+        const threadIds = ['busy', 'waiting', 'missing', 'quiet']
+        const s = yield* loadedScene(threadIds.map((id, index) => thread(id, 4 - index)), { facts: 'pending' })
+        s.click(Locator.attr('id', 'thread-select-start'))
+        for (const id of threadIds) s.click(pick(id))
+        s.click(Locator.attr('id', `${action}-selected`))
+          .expectExact(CheckSelection.make({ action, threadIds, missing: threadIds }))
+          .resolve(
+            CheckSelection,
+            ThreadListMessage.CheckedSelection({
+              action,
+              threadIds,
+              facts: [{ ...fact('busy', false), state: 'working' }, { ...fact('waiting', false), state: 'waiting' }, fact('quiet', false)],
+            }),
+          )
+        s.expect(Locator.attr('id', 'selection-error')).toHaveText('busy is working. waiting is waiting. Could not check status for missing. Left selected. Try again later.')
+        if (action === 'archive') {
+          s.expectExact(ArchiveSelected.make({ threadIds: ['quiet'] })).resolve(
+            ArchiveSelected,
+            ThreadListMessage.ArchivedSelected({ archived: [], refusedThreadId: 'quiet', refusedReason: 'Thread not found' }),
+          )
+        } else {
+          s.expectExact(MarkThread.make({ threadId: 'quiet', mark: 'done', selection: ['quiet'] })).resolve(
+            MarkThread,
+            ThreadListMessage.FinishedSelection({ threads: ['quiet'] }),
+          )
+          s.expect(count).toHaveText('3 selected')
+        }
+      }),
+    )
+  }
+
   it.effect('checks the entire selection once and keeps it on cancellation', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2)])
       s.click(Locator.attr('id', 'thread-select-start')).click(pick('a')).click(pick('b'))
       s.click(Locator.attr('id', 'done-selected'))
+        .resolve(CheckSelection, ThreadListMessage.CheckedSelection({ action: 'done', threadIds: ['a', 'b'], facts: [fact('a', false), fact('b', false)] }))
         .expectExact(MarkThread.make({ threadId: 'a', mark: 'done', selection: ['a', 'b'] }))
         .resolve(MarkThread, ThreadListMessage.RemoteMarked())
       s.expect(count).toHaveText('2 selected')
@@ -3763,6 +3810,7 @@ describe('the thread list archives a selection', () => {
         .toHaveText('2 selected')
         // The explicit action carries the two picked ids, in the order the list drew them, and nothing else.
         .click(Locator.attr('id', 'archive-selected'))
+        .resolve(CheckSelection, ThreadListMessage.CheckedSelection({ action: 'archive', threadIds: ['a', 'c'], facts: [fact('a', false), fact('c', false)] }))
         .expectExact(ArchiveSelected.make({ threadIds: ['a', 'c'] }))
         // `threads.archive` refuses the second row (`ThreadNotFound`): the batch reports it instead of pretending.
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: 'c', refusedReason: 'ThreadNotFound: no thread c' }))
@@ -3813,6 +3861,7 @@ describe('the thread list archives a selection', () => {
       s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('a'))
         .click(Locator.attr('id', 'archive-selected'))
+        .resolve(CheckSelection, ThreadListMessage.CheckedSelection({ action: 'archive', threadIds: ['a'], facts: [fact('a', false)] }))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: [], refusedThreadId: 'a', refusedReason: 'ThreadNotFound: no thread a' }))
         .expectNone()
@@ -3903,18 +3952,18 @@ describe('the thread list archives a selection', () => {
         s.expect(count).toHaveText('3 selected')
         s.expect(row('r1')).toBeAbsent()
         s.expect(Locator.attr('data-pick', 'r1')).toBeAbsent()
-        // Archiving the band asks for exactly those three, in the drawn order.
+        // The two waiting rows stay selected. Only the quiet row can be archived.
         s.click(Locator.attr('id', 'archive-selected'))
-          .expectExact(ArchiveSelected.make({ threadIds: ['n1', 'n2', 'e1'] }))
-          // All three went: they fold into one stack, then the page is read again for the rows that are left.
-          .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['n1', 'n2', 'e1'], refusedThreadId: null, refusedReason: '' }))
+          .expectExact(ArchiveSelected.make({ threadIds: ['e1'] }))
+          // The archived row folds, then the page is read again for the rows that are left.
+          .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['e1'], refusedThreadId: null, refusedReason: '' }))
           .expectExact(FoldRows.make({ millis: DragBand.foldMillis() }))
           .resolve(FoldRows, ThreadListMessage.RowsFolded())
-          .expectExact(LoadThreadsPage.make({ append: false, asked: 3 }))
+          .expectExact(LoadThreadsPage.make({ append: false, asked: 1 }))
           .resolve(
             LoadThreadsPage,
             ThreadListMessage.ReceivedPage({
-              threads: five().filter(each => ['r1', 'e2'].includes(each.id)),
+              threads: five().filter(each => each.id !== 'e1'),
               next: null,
               append: false,
               empty: [],
@@ -4677,7 +4726,7 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
-  it.effect('scene: folding a parent takes its hidden subagent out of the selection, and Done marks only the rows on screen', () =>
+  it.effect('scene: folding a parent takes its hidden subagent out of the selection, and Done leaves the working row selected', () =>
     Effect.gen(function* () {
       const { s, fold } = yield* mixedTree
       // Its subagents work, so lead is open by itself: mid is a row on screen.
@@ -4690,9 +4739,8 @@ describe("a thread's sub-threads in the list", () => {
       fold()
       s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
       s.expect(picked).toHaveText('1 selected')
-      s.click(Locator.attr('id', 'done-selected'))
-        .expectExact(MarkThread.make({ threadId: 'alone', mark: 'done', selection: ['alone'] }))
-        .resolve(MarkThread, ThreadListMessage.RemoteMarked())
+      s.click(Locator.attr('id', 'done-selected')).expectNone()
+      s.expect(Locator.attr('id', 'selection-error')).toHaveText('alone is working. Left selected. Try again later.')
     }),
   )
 
@@ -4736,7 +4784,7 @@ describe("a thread's sub-threads in the list", () => {
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
             { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
             { ...fact('ends', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
-            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+            fact('alone', false),
           ],
         }),
       )
@@ -4765,7 +4813,7 @@ describe("a thread's sub-threads in the list", () => {
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
             { ...fact('works', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
             { ...fact('ends', false), parent: 'lead' },
-            { ...fact('alone', false), state: 'working', activity: 'Thinking' },
+            fact('alone', false),
           ],
         }),
       )

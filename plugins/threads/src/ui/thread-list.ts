@@ -1565,6 +1565,26 @@ const maxSelected = 50
 /** The opened rows this device keeps: ids outlive their threads, so only the most recent ones are remembered. */
 const maxOpenedParents = 200
 
+// A selection fits in one facts read (maxSelected <= factsBatch). A failed read leaves the unknown rows picked.
+export class CheckSelection extends Command.Service<CheckSelection>()('thread-list-island/CheckSelection', {
+  args: { action: Schema.Literals(['archive', 'done']), threadIds: Schema.Array(Schema.String), missing: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ action, threadIds, missing }) =>
+        Effect.gen(function* () {
+          const contracts = yield* pageCode(() => import('../facts-contracts.ts'))
+          const { facts } = yield* client.invoke(contracts.threadsFacts, { threads: missing })
+
+          return ThreadListMessage.CheckedSelection({ action, threadIds, facts })
+        }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.CheckedSelection({ action, threadIds, facts: [] }))))
+    }),
+  )
+}
+
 /**
  * Archives the rows a person picked: the existing `threads.archive`, one call per id and in the order the list drew
  * them, and it stops at the first refusal. A batch that raced ahead would hide rows nobody watched succeed, which is
@@ -2098,16 +2118,15 @@ type DrawnInput = SettleInput &
     readonly activeThreadId: string
     readonly openThreadIds: ReadonlyArray<string>
     readonly factsRead: boolean
+    readonly painted: boolean
+    readonly lastSections: LastSections
     readonly query: string
     readonly hits: ReadonlyArray<ThreadSearchHit>
     readonly quietHead?: boolean
     readonly compact?: boolean
   }
 
-type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now' | 'group' | 'project' | 'layoutProjects'> & {
-  readonly painted: boolean
-  readonly lastSections: LastSections
-}
+type StandingInput = Pick<DrawnInput, 'activity' | 'facts' | 'counts' | 'now' | 'group' | 'project' | 'layoutProjects' | 'painted' | 'lastSections'>
 
 /**
  * Where a row stands before the first reads answered (`painted`), so a page never waits for them to draw its threads
@@ -2127,7 +2146,7 @@ const standingOf = (model: StandingInput, thread: Thread, below: ReturnType<type
 }
 
 /** Where each row whose facts are read stands now, as JSON: what this device keeps for the next first paint. `''` before it. */
-const sectionsToKeep = (model: DrawnInput & { readonly painted: boolean }): string => {
+const sectionsToKeep = (model: DrawnInput): string => {
   if (!model.painted) return ''
   const below = belowOf(model)
   const facts = settledFacts(model)
@@ -2207,6 +2226,17 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
  */
 const drawnRows = (model: DrawnInput, nests: 'loaded' | 'shown' = 'loaded'): ReadonlySet<string> => {
   if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
+  // The first sections already offer checkboxes. Use their actual placement until the facts settle.
+  if (readGroup(model) === 'state' && !model.painted && nests === 'shown') {
+    const below = belowOf(model)
+    const { threads, placeOf } = placesOf(model)
+    return new Set(
+      threads.flatMap(thread => {
+        const section = standingOf(model, thread, below)
+        return section !== 'child' && !sectionFolded(model, section) && placeOf(thread) === 'row' ? [thread.id] : []
+      }),
+    )
+  }
   if (readGroup(model) === 'state' && !model.factsRead) return new Set()
   const { facts, threads, placeOf } = placesOf(model)
   const extras = threads.filter(thread => {
@@ -2278,7 +2308,6 @@ const countsUnloadedChildren = (model: Pick<DrawnInput, 'threads' | 'facts'>, pa
 type PaintInput = DrawnInput & {
   readonly countsReading: boolean
   readonly threadsAsked: string
-  readonly painted: boolean
   readonly listDisplayLoaded: boolean
 }
 
@@ -2327,6 +2356,38 @@ const bandMessage = (step: BandStep) =>
 const selectionLeft = (model: DrawnInput & { readonly selected: ReadonlyArray<string> }) => {
   const drawn = selectableThreads(model)
   return model.selected.filter(id => drawn.has(id))
+}
+
+// Freeze the ids on submit. A late answer may narrow the selection but never add a row.
+const selectionAction = (
+  model: DrawnInput & { readonly selected: ReadonlyArray<string> },
+  action: 'archive' | 'done',
+  checked?: { readonly threadIds: ReadonlyArray<string>; readonly facts: ReadonlyArray<Facts> },
+) => {
+  const threadIds = selectionLeft(model).filter(id => checked === undefined || checked.threadIds.includes(id))
+  const read = new Map(checked?.facts.map(row => [row.thread, row]))
+  const missing = threadIds.filter(id => model.facts[id] === undefined && !read.has(id))
+  if (checked === undefined && missing.length > 0) return { command: CheckSelection.make({ action, threadIds, missing }), error: '' }
+  const busy: Array<string> = []
+  const selection = threadIds.filter(id => {
+    if (missing.includes(id)) return false
+    const state = stateOfModel(model, id)
+    const answer = read.get(id)?.state
+    if (state !== 'working' && state !== 'waiting' && answer !== 'working' && answer !== 'waiting') return true
+    const reason = state === 'waiting' || answer === 'waiting' ? 'waiting' : 'working'
+    busy.push(`${titleOf(model.threads, id)} is ${reason}.`)
+    return false
+  })
+  const names = missing.map(id => titleOf(model.threads, id))
+  const error = [
+    busy.join(' '),
+    names.length > 0 ? `Could not check status for ${names.join(', ')}.` : '',
+    busy.length + names.length > 0 ? 'Left selected. Try again later.' : '',
+  ].filter(Boolean).join(' ')
+  const first = selection[0]
+  if (first === undefined) return { command: undefined, error }
+  const command = action === 'archive' ? ArchiveSelected.make({ threadIds: selection }) : MarkThread.make({ threadId: first, mark: 'done', selection })
+  return { command, error }
 }
 
 /** A change nobody pressed for keeps the rows it leaves on screen selected; nothing selected does no work. */
@@ -3523,17 +3584,18 @@ const styles = {
   selectionBar: css.class({
     display: 'flex',
     alignItems: 'center',
-    gap: 1,
+    gap: 0,
     marginBottom: 1,
-    paddingInline: 1.25,
+    paddingInline: 0.5,
+    $raw: { marginInline: '-6px' },
     minHeight: '32px',
     borderRadius: 'md',
     backgroundColor: 'bg-hover',
     color: 'fg-subtle',
     fontSize: 'sm',
-    phone: { minHeight: '44px' },
+    phone: { minHeight: '44px', gap: 1, paddingInline: 1.25, marginInline: 0 },
   }),
-  selectionCount: css.class({ flex: 1, minWidth: 0 }),
+  selectionCount: css.class({ flex: 1, minWidth: 0, fontSize: 'xs', phone: { fontSize: 'sm' } }),
   /** The label a thumb hits to pick a row: the checkbox inside stays a checkbox, the target around it is 44 px. */
   pickTarget: css.class({
     flex: 'none',
@@ -3940,6 +4002,7 @@ const ThreadListDef = Html.component({
     cursor: Schema.String,
     /** Selection mode: the toggle is on, and the rows a batch would touch, in the order they were picked. */
     selecting: Schema.Boolean,
+    selectionError: Schema.String,
     selected: Schema.Array(Schema.String),
     /**
      * The band a mouse drag draws, while it draws it: the row it began on, and the selection it puts back when the drag is
@@ -4096,6 +4159,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         openThreadIds: shellChannel.current().openThreadIds,
         cursor: '',
         selecting: false,
+        selectionError: '',
         selected: [],
         band: null,
         folding: null,
@@ -4408,19 +4472,25 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         })
         return next.run(LoadThreadsPage.make(pageRequest({ ...$.model, feed }, $.model.project, $.model.layoutProjects)))
       },
-      ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
+      ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selectionError: '', selected: [] }),
       ToggledSelection: ($, { threadId }) => {
         // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row
         // out of reach as surely as it takes it off the screen.
         if (!selectableThreads($.model).has(threadId)) return $.evolve({})
-        if ($.model.selected.includes(threadId)) return $.evolve({ selected: $.model.selected.filter(id => id !== threadId) })
+        if ($.model.selected.includes(threadId)) return $.evolve({ selectionError: '', selected: $.model.selected.filter(id => id !== threadId) })
         if ($.model.selected.length >= maxSelected) return $.evolve({})
-        return $.evolve({ selected: [...$.model.selected, threadId] })
+        return $.evolve({ selectionError: '', selected: [...$.model.selected, threadId] })
       },
       // Frozen at the human's submit: a page that arrives mid-batch cannot widen what the batch touches.
       ArchiveSelected: $ => {
-        const threadIds = [...new Set(selectionLeft($.model))].slice(0, maxSelected)
-        return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds, band: null }).run(ArchiveSelected.make({ threadIds }))
+        const { command, error } = selectionAction($.model, 'archive')
+        const next = $.evolve({ band: null, selectionError: error })
+        return command === undefined ? next : next.run(command)
+      },
+      CheckedSelection: ($, checked) => {
+        const { command, error } = selectionAction($.model, checked.action, checked)
+        const next = $.evolve({ selectionError: error })
+        return command === undefined ? next : next.run(command)
       },
       ArchivedSelected: ($, { archived, refusedThreadId, refusedReason }) => {
         const done = new Set(archived)
@@ -4428,7 +4498,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // The one notice goes up with the answer, not with the fold: a list closed during those 200 ms would otherwise
         // swallow it, though the threads are archived, and its Undo with it.
         toasts.show({
-          message: DragBand.notice({
+          message: $.model.selectionError !== '' && archived.length === 1 && refusedThreadId === null
+            ? `Archived ${titleOf($.model.threads, archived[0] ?? '')}`
+            : DragBand.notice({
             count: archived.length,
             refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
           }),
@@ -4729,7 +4801,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           return $.evolve({ filtersOpen: false, viewSubmenu: '', searchOpen: true }).run(HtmlCommand.Focus.make({ ref: searchFieldRef }).pipe(Command.asNoop))
         if (value === 'add-project')
           return $.evolve({ filtersOpen: false, viewSubmenu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } }))
-        if (value === 'select') return $.evolve({ filtersOpen: false, viewSubmenu: '', selecting: !$.model.selecting, selected: [] })
+        if (value === 'select') return $.evolve({ filtersOpen: false, viewSubmenu: '', selecting: !$.model.selecting, selectionError: '', selected: [] })
         const filter = ListScope.onlyArchived($.model.filter) ? '' : 'archived'
         if (!pinnedMode) {
           ListUrl.pick({ filter })
@@ -5033,9 +5105,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return (drawn === null ? $.evolve({ dragging: '' }) : $.evolve({ dragging: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
       },
       DoneSelected: $ => {
-        const selection = selectionLeft($.model)
-        const first = selection[0]
-        return first === undefined ? $.evolve({}) : $.evolve({}).run(MarkThread.make({ threadId: first, mark: 'done', selection }))
+        const { command, error } = selectionAction($.model, 'done')
+        const next = $.evolve({ selectionError: error })
+        return command === undefined ? next : next.run(command)
       },
       FinishedSelection: ($, { threads }) => {
         const selected = $.model.selected.filter(id => !threads.includes(id))
@@ -8747,6 +8819,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           model.error === ''
             ? h.p.attr('id', domId('thread-list-error')).children('')
             : h.p.attr('id', domId('thread-list-error')).class(inlineError).attr('role', 'alert').children(model.error),
+          model.selected.length > 0 &&
+            model.selectionError !== '' &&
+            h.p.attr('id', domId('selection-error')).class(inlineError).attr('role', 'alert').children(model.selectionError),
           ...selectionBar(),
           filterRowView(),
           summaryView(),
@@ -8826,6 +8901,7 @@ export const threadListCommandLayers = [
   GenerateTitle.layer,
   AskPurge.layer.pipe(Layer.provide(PageDialog.layer)),
   ArchiveSelected.layer,
+  CheckSelection.layer,
   FoldRows.layer,
   RenameThread.layer,
   RemoveProject.layer,

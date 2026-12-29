@@ -331,6 +331,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledSelecting: {},
   ToggledSelection: { threadId: Schema.String },
   ArchiveSelected: {},
+  CheckedSelection: { action: Schema.Literals(['archive', 'done']), threadIds: Schema.Array(Schema.String), facts: Schema.Array(Facts) },
   ArchivedSelected: { archived: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
   /**
    * The band a mouse drag draws (`drag-select.ts`): where it began, then the drawn rows it covers at each pointer position
