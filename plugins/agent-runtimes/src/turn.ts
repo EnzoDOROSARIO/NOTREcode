@@ -1776,6 +1776,30 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Compacting') {
             const now = yield* Ref.get(compacting)
             if (event.active === (now.key !== null)) continue
+            // A summary that had started and ended without failing took the messages the session had read: the marker empties
+            // them, so the next message tells the session the documents again. It keeps the system text, the window and the cap.
+            // A status line that is not a summary's end (`requesting`) never gets here.
+            if (!event.active) {
+              const session = yield* Ref.get(sessionId)
+              const emptied = SessionKept.afterCompaction({
+                state: (yield* Ref.get(sessionInstructions)).state,
+                failed: event.failed === true,
+              })
+              if (session !== null && emptied !== null) {
+                const account = yield* Ref.get(currentAccount)
+                yield* Ref.set(sessionInstructions, { state: emptied, marked: true })
+                yield* effect(
+                  Effect.asVoid(
+                    postKeyed(
+                      [{ _tag: 'Extension', kind: sessionMarkerKind, data: markerData(session, account, emptied) }],
+                      `compacted/${account ?? ''}/${Object.values(emptied.told)
+                        .map(hash => hash.slice(0, 12))
+                        .join('+')}`,
+                    ),
+                  ),
+                )
+              }
+            }
             const key = now.key ?? `${compactionTool}:${String(now.count + 1)}`
             yield* Ref.set(compacting, event.active ? { key, count: now.count + 1 } : { ...now, key: null })
             yield* effect(

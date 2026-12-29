@@ -44,6 +44,18 @@ export class SessionKept {
   }
 
   /**
+   * What the session's record says once a summary of it ended without failing: every path it read in a message is marked
+   * '' in `told`, which never equals a real hash, so the next message tells the session again (a document that still
+   * applies in full, one that no longer applies with its line). Null when the summary failed or nothing is pending, so two
+   * summaries in one turn write once.
+   */
+  static afterCompaction(input: { readonly state: SessionInstructions | null; readonly failed: boolean }): SessionInstructions | null {
+    const said = input.state?.said ?? []
+    if (input.failed || input.state === null || said.length === 0) return null
+    return { system: input.state.system, told: { ...input.state.told, ...Object.fromEntries(said.map(path => [path, ''])) }, said: [] }
+  }
+
+  /**
    * Whether the marker is written again: when the session or its account differs from the one this turn last marked (the
    * latest marker's, until the turn writes one). An account A, B, A within one turn is marked three times.
    */

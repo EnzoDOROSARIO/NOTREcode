@@ -155,6 +155,60 @@ describe.concurrent('the documents plugins contribute, in a thread an external C
   )
 
   live(
+    'a summary of a Claude session tells a document changed in a message again, once, and the message after does not; the system prompt stays the same',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn, launches }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          yield* turn('COMPACTS')
+          const after = yield* turn('fourth')
+          assert.strictEqual(after.split('DRAW-TWO-CARDS').length - 1, 1, 'the next message carries the changed document once')
+          assert.notInclude(yield* turn('fifth'), 'DRAW-TWO-CARDS', 'the message after that does not')
+          assert.strictEqual(new Set(of(launches, 'fake-cli.mjs').map(appendedIn)).size, 1, 'every launch has the same system prompt')
+        }),
+      )
+    },
+    spawns(5),
+  )
+
+  live(
+    'a requesting status line that is not a summary empties nothing: the document told in a message is not told again',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          assert.notInclude(yield* turn('status-requesting'), 'DRAW-TWO-CARDS', 'the turn whose CLI reports requesting is not told it again')
+          assert.notInclude(yield* turn('fourth'), 'DRAW-TWO-CARDS', 'the turn after the requesting line does not tell it again')
+        }),
+      )
+    },
+    spawns(4),
+  )
+
+  live(
+    'after a failed summary, a requesting status line does not make the next message tell the changed document again',
+    () => {
+      const documents = new Map([['cards', 'DRAW-A-CARD']])
+      return withDocuments('claude', documents, ({ turn }) =>
+        Effect.gen(function* () {
+          yield* turn('first')
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          assert.include(yield* turn('second'), 'DRAW-TWO-CARDS', 'the changed document reaches the session in its message')
+          yield* turn('COMPACT-FAILS')
+          assert.notInclude(yield* turn('fourth'), 'DRAW-TWO-CARDS', 'the message after the failed summary does not tell it again')
+        }),
+      )
+    },
+    spawns(4),
+  )
+
+  live(
     'pi gets them in its system prompt and OpenCode at the head of the first message only',
     () =>
       Effect.gen(function* () {
