@@ -71,6 +71,20 @@ const appendedOf = (starts: ReadonlyArray<string>) => {
     })
 }
 
+/** The newest session marker's instructions (what the session was told, and the messages it read since), decoded here. */
+const InstructionsMarker = Schema.Struct({
+  instructions: Schema.optional(Schema.Struct({ told: Schema.Record(Schema.String, Schema.String), said: Schema.optional(Schema.Array(Schema.String)) })),
+})
+
+const instructionsOf = (thread: string) =>
+  Effect.map(messagesOf(thread), messages => {
+    const markers = partsOf(messages).flatMap(part => (part._tag === 'Extension' && part.kind === sessionMarkerKind ? [part.data] : []))
+    const newest = markers[markers.length - 1]
+    return newest === undefined
+      ? undefined
+      : Option.getOrUndefined(Option.flatMap(Schema.decodeUnknownOption(InstructionsMarker)(newest), marker => Option.fromNullishOr(marker.instructions)))
+  })
+
 firstBootInSetup()
 
 live(
@@ -173,6 +187,54 @@ live(
 
           assert.deepStrictEqual(yield* markersOf(thread), opened, 'the wake wrote no marker beyond the fresh turn’s own')
           assert.deepStrictEqual(yield* skillNamesOf(thread), [true], 'the fresh turn’s marker keeps the skill names it was opened with')
+        }),
+      )
+    })
+  },
+  90_000,
+)
+
+live(
+  'a summary in a wake empties the documents the session read, once for two summaries, and the next message tells the changed document once',
+  () => {
+    const documents = new Map([['cards', card]])
+    return Effect.gen(function* () {
+      const home = yield* turnHome
+      yield* session(
+        {
+          ...home.options,
+          plugins: [instructionsPlugin({ home: home.dirs.home }), ...contributors(documents)],
+        },
+        Effect.gen(function* () {
+          const thread = yield* newThread
+          const before = (yield* runsOf(thread)).length
+          // The first turn starts the background task; the wake that its report starts makes two summaries (WAKE-COMPACTS-TWICE).
+          yield* asked(thread, 'start a BACKGROUND task WAKE-COMPACTS-TWICE')
+          // The session reads the changed document in a message: a summary then marks it to be told again.
+          documents.set('cards', 'DRAW-TWO-CARDS')
+          yield* asked(thread, 'the second message')
+          const told = countOf(yield* messagesOf(thread), 'DRAW-TWO-CARDS')
+          assert.lengthOf(yield* markersOf(thread), 2, 'the message that told the changed document wrote its marker')
+
+          yield* home.endTask
+          yield* eventually('the turn and its wake ran', runsOf(thread), runs => runs.length >= before + 3)
+          yield* home.report
+          yield* eventually('the report is posted', messagesOf(thread), messages => countOf(messages, 'noted the background result') === 1)
+          yield* settled(thread)
+
+          // The two summaries of the wake write one marker: the summary that empties has nothing left to empty after it.
+          const afterWake = yield* markersOf(thread)
+          assert.lengthOf(afterWake, 3, 'the wake wrote one marker for its summaries, not one per summary')
+          const newest = yield* instructionsOf(thread)
+          assert.strictEqual(newest?.told['fixture:cards'], '', 'the summary marks the document to be told again')
+          assert.deepStrictEqual(newest?.said ?? [], [], 'the summary leaves nothing said')
+          assert.deepStrictEqual(yield* skillNamesOf(thread), [true, true, true], 'every marker, the summary’s too, keeps the skill names')
+
+          yield* asked(thread, 'the next question')
+          yield* settled(thread)
+          const launches = (yield* home.starts).join('\n').split(/\n(?=\d+ -)/).filter(record => record.includes(card))
+          assert.include(launches[launches.length - 1] ?? '', 'skillOverrides', 'the next launch of the session lists the skills by name')
+          assert.strictEqual(countOf(yield* messagesOf(thread), 'DRAW-TWO-CARDS') - told, 1, 'the next message tells the changed document once')
         }),
       )
     })

@@ -1823,8 +1823,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // A status line that is not a summary's end (`requesting`) never gets here.
             if (!event.active) {
               const session = yield* Ref.get(sessionId)
+              // A wake launches nothing, so the state of this attempt is null there: the session's documents are the ones its
+              // marker keeps (the Session branch reads them the same way), and a summary in a wake empties those.
+              const told = (yield* Ref.get(sessionInstructions)).state
               const emptied = SessionKept.afterCompaction({
-                state: (yield* Ref.get(sessionInstructions)).state,
+                state: session === null ? told : SessionKept.keptInstructions({ kept, session, state: told }),
                 failed: event.failed === true,
               })
               if (session !== null && emptied !== null) {
