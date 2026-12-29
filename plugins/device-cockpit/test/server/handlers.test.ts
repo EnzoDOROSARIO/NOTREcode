@@ -197,6 +197,19 @@ describe('page operation handlers', () => {
     ),
   )
 
+  it.effect('reserves device, agent and project consent for a person', () =>
+    withKernel(({ kernel }) =>
+      Effect.gen(function* () {
+        const before = yield* invokeAs(kernel, personInvocation, deviceCockpitSettingsRead, {})
+        for (const patch of [{ useDevices: true }, { agentAccess: true }, { projectAgentAccess: { '/work/a': true } }]) {
+          const error = yield* Effect.flip(invokeAs(kernel, agentInvocation(), deviceCockpitSettingsSave, patch))
+          expect(parseTagOf(error)).toBe('DeviceCockpitPersonOnly')
+        }
+        expect(yield* invokeAs(kernel, personInvocation, deviceCockpitSettingsRead, {})).toEqual(before)
+      }),
+    ),
+  )
+
   it.effect('reads and saves settings through the kernel', () =>
     withKernel(({ kernel }) =>
       Effect.gen(function* () {

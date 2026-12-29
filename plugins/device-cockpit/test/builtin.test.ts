@@ -48,7 +48,12 @@ describe('the Device Cockpit built-in entry', () => {
           spawns.push(command._tag === 'StandardCommand' ? command.command : 'piped')
         }).pipe(Effect.andThen(Effect.die(new Error('Device Cockpit spawned a process before the person agreed')))),
       )
-      const config = yield* Schema.decodeUnknownEffect(deviceCockpitBuiltin.config)({})
+      // General installation and project config cannot supply the person’s device consent.
+      const config = yield* Schema.decodeUnknownEffect(deviceCockpitBuiltin.config)({
+        useDevices: true,
+        agentAccess: true,
+        projectAgentAccess: { '/work/a': true },
+      })
       const plugins = yield* Effect.promise(() => deviceCockpitBuiltin.load(config))
       const pluginControl = {
         home,
@@ -76,7 +81,7 @@ describe('the Device Cockpit built-in entry', () => {
           Effect.gen(function* () {
             const kernel = yield* makeKernel([mcpSeam, ...plugins]).pipe(Effect.provide(services))
             const settings = yield* kernel.invoke(deviceCockpitSettingsRead, {}).pipe(withInvocation(personInvocation))
-            expect(settings).toMatchObject({ useDevices: false, agentAccess: false, onboardingCompleted: false })
+            expect(settings).toMatchObject({ useDevices: false, agentAccess: false, projectAgentAccess: {}, onboardingCompleted: false })
             const plan = yield* kernel.invoke(deviceCockpitToolsPlan, {}).pipe(withInvocation(personInvocation))
             expect(plan.tools.every(tool => !tool.installed)).toBe(true)
 
