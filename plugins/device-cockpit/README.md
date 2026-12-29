@@ -96,6 +96,9 @@ the logs and the daemon state; nothing else is kept on disk.
 
 ## Limits
 
+The automated checks use fixtures. Real Android hardware, real Linux devices, real simulators, downloads from the
+upstream servers and the single-file binary remain unverified.
+
 - Typing on an iOS Simulator is mapped for French and US keyboard layouts; other layouts send physical key positions, and
   a layout change needs the device opened again.
 - Android emulators need `ffmpeg` with libx264 for live view; Android phones need the Android phone helper for live view and
