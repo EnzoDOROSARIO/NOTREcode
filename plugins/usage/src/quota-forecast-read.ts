@@ -1,7 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Schema } from 'effect'
 import { QuotaCover } from './quota-cover.ts'
-import { type ForecastAccountInput, type ForecastReading, QuotaForecasts, dayMs } from './quota-forecast.ts'
+import { type ForecastAccountInput, type ForecastReading, QuotaForecasts, dayMs, hourMs } from './quota-forecast.ts'
 import type { QuotaForecast } from './usage-forecast-contracts.ts'
 
 const WindowRead = Schema.Struct({
@@ -58,14 +58,17 @@ export const readQuotaForecast = Effect.fn('usage quota forecast read')(function
   )
   if (views === null) return { now, accounts: null, services: [] } satisfies QuotaForecast
 
+  // Keep the full day used for pace plus its boundary. The older history is drawn by the hour.
+  const thin = { every: hourMs, before: now - dayMs - hourMs }
   const inputs = yield* Effect.forEach(
     views,
     ({ account, quota }) =>
-      kernel.invokeEncoded('accounts.quotaHistory', { account: account.id, from: now - longestWindowMs, to: now + 1 }).pipe(
+      kernel.invokeEncoded('accounts.quotaHistory', { account: account.id, from: now - longestWindowMs, to: now + 1, thin }).pipe(
         Effect.flatMap(decodeHistory),
         Effect.map(history => history.readings),
         // The present reading still says how full the account is; only its pace is unknown.
         Effect.orElseSucceed(() => []),
+        Effect.tap(() => Effect.yieldNow),
         Effect.map((readings): ForecastAccountInput => ({
           id: account.id,
           name: account.displayName,
@@ -74,9 +77,10 @@ export const readQuotaForecast = Effect.fn('usage quota forecast read')(function
           readings,
         })),
       ),
-    { concurrency: 4 },
+    { concurrency: 1 },
   )
   const accounts = QuotaForecasts.accounts({ accounts: inputs, now })
+  yield* Effect.yieldNow
   yield* Effect.annotateCurrentSpan({
     'usage.accounts': accounts.length,
     'usage.readings': inputs.reduce((total, input) => total + input.readings.length, 0),

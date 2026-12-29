@@ -94,6 +94,31 @@ const paceOf = (options: {
   return recent
 }
 
+const maxSeriesPoints = 120
+
+const thinSeries = (points: ReadonlyArray<{ readonly at: number; readonly used: number }>) => {
+  if (points.length <= maxSeriesPoints) return points
+  const first = points[0]
+  const last = points[points.length - 1]
+  if (first === undefined || last === undefined) return points
+  const span = last.at - first.at
+  if (span <= 0) return [first, last]
+  const steps = maxSeriesPoints - 1
+  const kept = [first]
+  let candidate: { readonly at: number; readonly used: number } | undefined
+  let candidateStep = -1
+  for (let index = 1; index < points.length; index += 1) {
+    const point = points[index]
+    if (point === undefined) continue
+    const step = Math.min(steps - 1, Math.floor(((point.at - first.at) / span) * steps))
+    if (candidate !== undefined && step !== candidateStep) kept.push(candidate)
+    candidate = point
+    candidateStep = step
+  }
+  if (candidate !== undefined) kept.push(candidate)
+  return kept
+}
+
 const seriesOf = (cycle: ReadonlyArray<Held>, used: number, now: number): WindowForecast['series'] => {
   const points = [
     ...cycle.flatMap(held => [
@@ -103,11 +128,12 @@ const seriesOf = (cycle: ReadonlyArray<Held>, used: number, now: number): Window
     { at: now, used },
   ]
   // A point level with both its neighbours draws nothing.
-  return points.filter((point, index) => {
+  const drawn = points.filter((point, index) => {
     const before = points[index - 1]
     const after = points[index + 1]
     return before === undefined || after === undefined || before.used !== point.used || after.used !== point.used
   })
+  return thinSeries(drawn)
 }
 
 const forecastWindow = (options: {
@@ -181,7 +207,7 @@ const forecastAccount = (account: ForecastAccountInput, now: number): AccountFor
     state: 'known',
     window,
     spent: spentWindow(account.windows, now),
-    others: windows.flatMap(({ forecast }) => (forecast === window ? [] : [forecast])),
+    others: windows.flatMap(({ forecast }) => (forecast === window ? [] : [{ ...forecast, series: [] }])),
   }
 }
 

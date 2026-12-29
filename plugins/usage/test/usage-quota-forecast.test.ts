@@ -4,6 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { QuotaCover } from '../src/quota-cover.ts'
@@ -51,6 +52,15 @@ const plansAt = (time: number, ...accounts: ReadonlyArray<ForecastAccountInput>)
   QuotaCover.plans({ accounts: QuotaForecasts.accounts({ accounts, now: time }), inputs: accounts, now: time })
 
 describe('when an account runs out', () => {
+  it('bounds a dense chart without changing the pace or losing the latest reading', () => {
+    const reset = now + 96 * hour
+    const readings = Array.from({ length: 240 }, (_, index) => at(now - (240 - index) * (hour / 10), weekly(36 + index / 10, reset)))
+    const [found] = forecast(account('a', [weekly(60, reset)], readings))
+    assert.strictEqual(found?.window?.pacePerHour, 1)
+    assert.isAtMost(found?.window?.series.length ?? Infinity, 120)
+    assert.deepStrictEqual(found?.window?.series.at(-1), { at: now, used: 60 })
+  })
+
   it('runs out before the reset at the pace of the last day', () => {
     const reset = now + 96 * hour
     const [found] = forecast(account('a', [weekly(60, reset)], [at(now - 24 * hour, weekly(36, reset)), at(now, weekly(60, reset))]))
@@ -268,6 +278,12 @@ const accountsStub = definePlugin({
 const store = sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' })))
 
 describe('usage.quotaForecast', () => {
+  it('uses the same audience as account readings', () => {
+    const expand = (group: string) => exposureOf({ expose: [group], operations: usagePlugin.operations ?? [] })
+    assert.include(expand('@ui'), 'usage.quotaForecast')
+    for (const group of ['@default', '@guest']) assert.notInclude(expand(group), 'usage.quotaForecast')
+  })
+
   it.effect('forecasts the enabled accounts from their recorded readings', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now)

@@ -83,7 +83,7 @@ export type QuotaForecast = typeof QuotaForecast.Type
 export const usageQuotaForecast = defineOperation({
   id: 'usage.quotaForecast',
   kind: 'query',
-  exposure: ['default'],
+  exposure: ['ui'],
   description:
     'How long the quota of each AI service lasts at the pace it was used lately, and which account to work on. For every service its accounts as one pool over the coming seven days (each account is 100%, so two are 200%): how much is used, the pace of all together, the resets, the account to use hour by hour and the hours in which nothing is left. For every enabled account the window that binds it, when it resets and when it would run out alone. An estimate from recorded readings; no CLI runs. `accounts` is null when no accounts plugin answers. Read-only.',
   input: Schema.Struct({}),

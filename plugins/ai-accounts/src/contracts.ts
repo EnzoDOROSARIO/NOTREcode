@@ -530,6 +530,10 @@ export const accountsQuotaHistory = defineOperation({
     account: AccountId,
     from: Millis.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
     to: Millis.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+    thin: Schema.optionalKey(Schema.Struct({ every: Schema.Int.check(Schema.isGreaterThanOrEqualTo(60_000)), before: Millis })).annotate({
+      description:
+        'Of the readings begun before `before`, keep only the last one begun in each step of `every` milliseconds (steps counted from 1 January 1970 UTC); later ones all stay.',
+    }),
   }),
   output: Schema.Struct({ readings: Schema.Array(QuotaReadingSpan) }),
   error: AccountsError,
