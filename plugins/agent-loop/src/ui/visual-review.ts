@@ -947,26 +947,42 @@ const styles = {
     fontSize: 'sm',
     phone: { fontSize: 'field' },
   }),
+  /**
+   * Two groups on one line while both fit, at any width: where they do not, the answers take the next line instead of
+   * running under the tools (the owner, 29 December: "overlapping text"), and a tool that still finds no room wraps too.
+   */
   tools: css.class({
     flex: 'none',
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 1,
     paddingInline: 2,
     paddingBlock: 1,
-    phone: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.75, gap: 0.5 },
-    paneTable: { flexWrap: 'wrap', gap: 0.5 },
+    phone: { paddingInline: 1, paddingBlock: 0.75, gap: 0.5 },
+    paneTable: { gap: 0.5 },
   }),
+  /**
+   * Never narrower than its widest tool, so nothing in it is drawn over the answers. A phone keeps it on one line, where
+   * "Shown at N %" gives way a little instead of taking a line of its own.
+   */
   look: css.class({
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 1,
     flex: '1 1 auto',
-    minWidth: 0,
+    phone: { flex: '1 0 100%', flexWrap: 'nowrap', minWidth: 0, gap: 0.5 },
+    paneTable: { flex: '1 0 100%' },
+  }),
+  answers: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginInlineStart: 'auto',
     phone: { flex: '1 0 100%', gap: 0.5 },
     paneTable: { flex: '1 0 100%' },
   }),
-  answers: css.class({ display: 'flex', alignItems: 'center', gap: 1, phone: { flex: '1 0 100%', gap: 0.5 }, paneTable: { flex: '1 0 100%' } }),
   answer: css.class({
     phone: { flex: '1 1 0' },
     paneTable: { flex: '1 1 0' },
@@ -1596,9 +1612,10 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
       // In a tab this bar owns the panel's bottom: a phone's New button would stand on "Good".
       return h.div
         .class(styles.tools)
+        .attr('data-review-tools', '')
         .attr('data-panel-bottom-bar', h.props.shell === 'tab' ? '' : undefined)
         .children(
-          h.div.class(styles.look).children(
+          h.div.class(styles.look).attr('data-review-look', '').children(
             pair !== undefined &&
               pair.before !== null &&
               PanelParts.segmented(h, {
@@ -1633,7 +1650,7 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
                 .children(`Shown at ${String(model.drawn)} %`),
             pair !== undefined && diffWords[pair.diff] !== '' && h.span.class(styles.says).attr('data-review-diff', pair.diff).children(diffWords[pair.diff]),
           ),
-          h.div.class(styles.answers).children(
+          h.div.class(styles.answers).attr('data-review-answers', '').children(
             press('icon', VisualReviewMessage.Stepped({ by: -1 }))
               .attr('aria-label', 'Previous change')
               .attr('data-tip', 'Previous change (↑)')
