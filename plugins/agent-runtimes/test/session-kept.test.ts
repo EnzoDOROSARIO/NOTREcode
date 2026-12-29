@@ -78,3 +78,41 @@ describe('whether a session marker is written again', () => {
     assert.isFalse(SessionKept.markerChanged({ session: 'session-1', account: 'work', marked: { session: 'session-1', account: 'work' } }))
   })
 })
+
+describe('the output cap a session keeps', () => {
+  const capped: KeptSession = { ...latest, outputCap: 4000 }
+  const capOf = (input: {
+    kept: KeptSession | null
+    session: string | null
+    sessionId: string | null
+    sessionCap?: number | undefined
+    opened?: number | undefined
+  }) =>
+    SessionKept.capFor({ kept: input.kept, session: input.session, sessionId: input.sessionId, sessionCap: input.sessionCap, opened: input.opened })
+
+  it('a wake keeps the cap its session was opened with, and so does a replay', () => {
+    // A wake names no session: the session is the marker's, and the turn's input has no cap for it.
+    assert.strictEqual(capOf({ kept: capped, session: 'session-1', sessionId: null }), 4000)
+    assert.strictEqual(capOf({ kept: capped, session: 'session-1', sessionId: null, opened: undefined }), 4000)
+  })
+
+  it('a session the turn names keeps the cap the turn was given, over the marker’s', () => {
+    assert.strictEqual(capOf({ kept: capped, session: 'session-1', sessionId: 'session-1', sessionCap: 8000 }), 8000)
+  })
+
+  it('a new session id inherits nothing from the marker of another session', () => {
+    assert.isUndefined(capOf({ kept: capped, session: 'session-2', sessionId: null }))
+    assert.strictEqual(capOf({ kept: capped, session: 'session-2', sessionId: null, opened: 8000 }), 8000, 'the cap drawn for a session this turn opens')
+  })
+
+  it('a marker that keeps no cap gives none to its session', () => {
+    assert.isUndefined(capOf({ kept: { ...latest, outputCap: null }, session: 'session-1', sessionId: null }))
+  })
+
+  it('a wake of a session carried to another account keeps the cap: its marker’s account wins and no second marker is written', () => {
+    const start = SessionKept.startOf({ kept: capped, sessionId: null, sessionAccount: 'home' })
+    assert.strictEqual(start.account, 'work')
+    assert.strictEqual(capOf({ kept: capped, session: start.session, sessionId: null }), 4000)
+    assert.isFalse(SessionKept.markerChanged({ session: 'session-1', account: start.account, marked: start }))
+  })
+})

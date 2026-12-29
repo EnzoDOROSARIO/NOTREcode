@@ -32,6 +32,23 @@ export class SessionKept {
   }
 
   /**
+   * The output cap a session's launch runs with: the turn's own for the session the input names, else the one the latest
+   * marker keeps for that same session (a wake or a replay), else the one drawn for a session this turn opens. A session the
+   * marker does not name inherits nothing, so a new session id never takes another session's cap.
+   */
+  static capFor(input: {
+    readonly kept: KeptSession | null
+    readonly session: string | null
+    readonly sessionId: string | null
+    readonly sessionCap: number | undefined
+    readonly opened: number | undefined
+  }): number | undefined {
+    if (input.session !== null && input.session === input.sessionId) return input.sessionCap
+    const match = SessionKept.keptFor(input.kept, input.session)
+    return match === null ? input.opened : (match.outputCap ?? undefined)
+  }
+
+  /**
    * The documents a session keeps: what this attempt told it, else what the latest marker of that same session says. A
    * session the marker does not name keeps nothing, so a new session id never inherits another session's documents.
    */

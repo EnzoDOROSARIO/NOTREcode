@@ -1110,7 +1110,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // The output cap a session keeps: the one it was opened with (its marker), a new session's is the one drawn for it.
     // SAFETY: a fresh record has no cap yet; `undefined` is the value a session that is not opened in this turn keeps.
     const opened = { cap: undefined as number | undefined, skillNames: undefined as boolean | undefined }
-    const capOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionOutputCap : opened.cap)
+    const capOf = (session: string | null) =>
+      SessionKept.capFor({ kept, session, sessionId: input.sessionId ?? null, sessionCap: input.sessionOutputCap, opened: opened.cap })
     /**
      * Whether a launch lists the claude.ai skills by name: the thread's value for a session this turn opens, else the value
      * the session was opened with (its marker). Changing it on an existing session would write its whole prompt cache again.
@@ -1139,7 +1140,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             ? yield* OutputCapTrials.draw(input.outputCapTrial)
             : undefined
         if (resumed === null) opened.cap = drawn
-        const stored = resumed === null ? undefined : resumed === input.sessionId ? input.sessionOutputCap : opened.cap
+        const stored = resumed === null ? undefined : capOf(resumed)
         const cap = launchOutputCap({ thread: input.outputCap, trial, stored, drawn, installation: input.installationOutputCap })
         if (cap === 0 || !folderAllowed || deps.keeperHome === null) return { cap, folder: undefined }
         const folder = deps.path.join(deps.keeperHome, 'output-cap', input.threadId)
