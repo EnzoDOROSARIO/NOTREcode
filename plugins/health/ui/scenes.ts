@@ -72,7 +72,7 @@ const cacheFell = failure({
   key: 'usage.cache|The cache hit of example-ai/atlas-1 fell',
   source: 'usage.cache',
   problem: 'The cache hit of example-ai/atlas-1 fell',
-  hint: 'Open Usage and look at "Cache hit ratio" and "Cache misses". Change usage.cacheAlert to move or stop this warning.',
+  hint: 'Open Usage and look at "Cache hit ratio" and "Cache misses". Change "Cache alert" in Settings, under Usage, to move or stop this warning.',
   state: 'failing',
   count: 1,
   notifiedAt: now - 60_000,

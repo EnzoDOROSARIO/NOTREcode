@@ -378,6 +378,25 @@ describe('the cache alert', () => {
     ),
   )
 
+  it.effect('the warning names the setting by its title, Cache alert, and never by its key usage.cacheAlert', () =>
+    withStore(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([makeUsagePlugin({ cacheAlert: { enabled: false } }), healthPlugin({ notifyAfter: 1 }), acceptingCenter])
+        for (const november of [9, 10, 11, 12, 13, 14]) {
+          for (const [model, fixtureDay, calls, hit] of fixture) {
+            if (fixtureDay === november) yield* recordDay(kernel, { model, november, calls, hit })
+          }
+        }
+        yield* recordDay(kernel, { model: 'atlas-1', november: 15, calls: 3_000, hit: 86, at: dayOfNovember(15) + 3 * hour })
+        const entry = yield* look(kernel, dayOfNovember(15) + day - 1, cacheProblem('atlas-1'))
+
+        assert.include(entry?.hint ?? '', 'Cache alert')
+        assert.include(entry?.hint ?? '', 'Settings')
+        assert.notInclude(entry?.hint ?? '', 'usage.cacheAlert')
+      }),
+    ),
+  )
+
   describe('the text of an alert', () => {
     const model = (overrides: Partial<CacheFallModel>): CacheFallModel => ({
       provider,

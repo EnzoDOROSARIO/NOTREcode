@@ -24,13 +24,26 @@ interface Seen {
   readonly lines: number
   /** The warning names the model whose hit fell, in the scene's text. */
   readonly warned: boolean
+  /** Each round label's `top`, in label order: where the label sits on the plot. */
+  readonly ticks: ReadonlyArray<string>
+  /** Each grid line's `top`, in line order: a line at each label's height, behind the data. */
+  readonly gridLines: ReadonlyArray<string>
 }
+
+/** The inline `top` of every element the selector finds, in document order. */
+const tops = (page: Page, selector: string): Promise<ReadonlyArray<string>> =>
+  page.locator(selector).evaluateAll(elements => elements.map(element => (element instanceof HTMLElement ? element.style.top : '')))
 
 const seenOf = (page: Page, area: string): Effect.Effect<Seen> =>
   Effect.promise(async () => ({
     lines: await page.locator(`${area} [data-part="chart-legend"] > li`).count(),
     warned: (await page.locator('#scene-frame').innerText()).includes('The cache hit of example-ai/atlas-1 fell'),
+    ticks: await tops(page, `${area} [data-part="chart-ticks"] > span`),
+    gridLines: await tops(page, `${area} [data-part="chart-grid"]`),
   }))
+
+/** The scale of the card's scene: a floor of 75, so the labels are 75 to 100 in steps of five, at these heights from the top. */
+const cardTops = ['100%', '80%', '60%', '40%', '20%', '0%']
 
 describe('web: the cache hit card and its warning', () => {
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
@@ -60,7 +73,10 @@ describe('web: the cache hit card and its warning', () => {
               return opened
             })
             found[card.scene] = yield* seenOf(page, card.area)
-            wanted[card.scene] = card.area === '#usage-cache' ? { lines: 3, warned: false } : { lines: 0, warned: true }
+            wanted[card.scene] =
+              card.area === '#usage-cache'
+                ? { lines: 3, warned: false, ticks: cardTops, gridLines: cardTops }
+                : { lines: 0, warned: true, ticks: [], gridLines: [] }
             yield* shoot(page, card.file, card.area)
             yield* Effect.promise(() => page.close())
           }
