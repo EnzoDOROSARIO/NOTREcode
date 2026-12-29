@@ -191,7 +191,9 @@ const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uu
 /** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
 const ledger = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }
 const sized =
-  process.env.FAKE_WARM_PROMPT === undefined ? {} : { usage: { input_tokens: 0, cache_read_input_tokens: Number(process.env.FAKE_WARM_PROMPT), output_tokens: 1 } }
+  process.env.FAKE_WARM_PROMPT === undefined
+    ? {}
+    : { usage: { input_tokens: 0, cache_read_input_tokens: Number(process.env.FAKE_WARM_PROMPT), output_tokens: 1 } }
 const totals = process.env.FAKE_WARM_TOTALS
 if (totals !== undefined && resumed >= 0 && existsSync(totals)) Object.assign(ledger, JSON.parse(readFileSync(totals, 'utf8')))
 
@@ -212,7 +214,8 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   const refused = text.includes('REFUSED') && (process.env.CLAUDE_CONFIG_DIR ?? '').endsWith('/spent')
-  if (!refused) write({ type: 'assistant', uuid: `reply-${line.uuid}`, session_id: session, message: { ...sized, content: [{ type: 'text', text: `echo: ${text}` }] } })
+  if (!refused)
+    write({ type: 'assistant', uuid: `reply-${line.uuid}`, session_id: session, message: { ...sized, content: [{ type: 'text', text: `echo: ${text}` }] } })
   const subagent = text.includes('SUBAGENT')
   if (subagent) {
     const input = { description: 'helper', prompt: 'look around', run_in_background: true }
