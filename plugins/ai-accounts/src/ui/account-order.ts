@@ -119,6 +119,7 @@ const moved = <P extends OrderPrefs>(options: {
   }
   const base = prefs.sort === 'mine' ? [...prefs.order.filter(id => existing.has(id)), ...displayed.filter(id => !prefs.order.includes(id))] : displayed
   const order = DragPreviews.placed({ order: base, dragged: account, target, edge })
+  if (order.every((id, index) => id === base[index])) return prefs
   return { ...prefs, order: [...order], sort: 'mine' }
 }
 

@@ -323,6 +323,13 @@ describe('web: the usage popover account menu', () => {
           const dragged = beforeDrag[0] ?? ''
           const over = beforeDrag[1] ?? ''
           assert.notStrictEqual(dragged, over)
+          const stored = () => notreCli(home, ['config', 'get', 'web.statusChips', '--json'])
+          const beforeTap = yield* stored()
+          yield* Effect.promise(() => page.locator(`[data-account-grip="${dragged}"]`).click())
+          yield* waitFor(page, '[data-account-card][data-dragging]', 'detached')
+          yield* seeText(page, '[data-part="account-sort"]', 'Most left first')
+          assert.strictEqual(yield* stored(), beforeTap, 'a grip click writes no manual order')
+          assert.deepStrictEqual(yield* cardIds(page), beforeDrag)
           const gripBox = yield* boxOf(page, `[data-account-card="${dragged}"] [data-account-grip="${dragged}"]`)
           const overBox = yield* boxOf(page, `[data-account-card="${over}"]`)
           yield* Effect.promise(async () => {
@@ -396,6 +403,7 @@ describe('web: the usage popover account menu', () => {
           yield* seeText(page, '[data-part="account-sort"]', 'Most left first')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="account-sort"]').getAttribute('aria-live')), 'polite')
           const prefs = yield* savedChips(home, `"order":["${over}","${dragged}"`)
+          assert.include(prefs.replace(/\s+/gu, ''), `"order":${JSON.stringify([over, dragged, ...beforeDrag.slice(2)])}`)
           assert.include(prefs.replace(/\s+/gu, ''), '"sort":"mine"', 'the drag switches the stored order to My order')
           const nextAfter = yield* nextAccountOf(invoke, thread)
           assert.strictEqual(nextAfter, nextBefore, 'the drag does not change which account the next turn uses')

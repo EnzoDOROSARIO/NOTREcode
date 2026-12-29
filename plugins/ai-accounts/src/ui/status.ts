@@ -809,7 +809,7 @@ const activeProviderOf = (model: typeof Model.Type) => {
 /** The cards the popover draws, in their order: the accounts its provider filter keeps and the person has not hidden. */
 const drawnCardsOf = (model: typeof Model.Type): ReadonlyArray<Chip> => {
   const provider = activeProviderOf(model)
-  return keepHeldOrder(AccountOrder.sorted({ accounts: model.chips, prefs: model.prefs, now: model.now }), model.heldCards)
+  return barOrder(model.chips, model.prefs, model.now, model.heldCards)
     .filter(chip => provider === 'all' || chip.kind === provider)
     .filter(chip => !model.prefs.hidden.includes(chip.id) && !model.usageHidden.includes(chip.id))
 }
@@ -865,7 +865,7 @@ const cardMoveOf = (model: typeof Model.Type, account: string, landing: { readon
     prefs: model.prefs,
     now: model.now,
     // The drag counts the cards drawn; handing the order of every account keeps the ones it does not draw in place.
-    shown: orderIds(model.chips, model.prefs, model.now),
+    shown: barOrder(model.chips, model.prefs, model.now, model.heldCards).map(chip => chip.id),
     account,
     target: landing.target.id,
     edge: landing.edge,
@@ -1885,7 +1885,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         heldBar: $.model.pointerOnBar ? held : [],
         prefsEdits: $.model.prefsEdits + 1,
         prefsSaving: $.model.prefsSaving + 1,
-      }).run(SavePrefs.make({ prefs }))
+      }).run(SavePrefs.make({ prefs, restore: $.model.prefs }))
     },
     EnteredBar: $ => {
       if ($.model.barTouch) return $.evolve({})
@@ -1931,6 +1931,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       }).run(
         SavePrefs.make({
           prefs: pending,
+          ...(pending.order !== $.model.prefs.order || pending.sort !== $.model.prefs.sort ? { restore: $.model.prefs } : {}),
           ...($.model.pendingToast ? { notice: moveOrderNotice } : {}),
         }),
       )

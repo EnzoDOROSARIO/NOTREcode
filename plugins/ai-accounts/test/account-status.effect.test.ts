@@ -1250,6 +1250,7 @@ describe('the status bar account chips', () => {
         .expectHas(
           SavePrefs.make({
             prefs: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
+            restore: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'most-left' },
           }),
         )
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
@@ -1259,6 +1260,7 @@ describe('the status bar account chips', () => {
         .expectHas(
           SavePrefs.make({
             prefs: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'most-left' },
+            restore: { order: ['claude-work', 'codex-default'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
           }),
         )
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
@@ -1310,6 +1312,7 @@ describe('the status bar account chips', () => {
         .expectHas(
           SavePrefs.make({
             prefs: { order: ['codex-default', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort: 'most-left' },
+            restore: { order: ['codex-default', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
           }),
         )
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
@@ -1332,6 +1335,7 @@ describe('the status bar account chips', () => {
           SavePrefs.make({
             prefs: { order: ['claude-work', 'codex-work'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
             notice: moveNotice,
+            restore: beforeDrop,
           }),
         )
       assert.deepStrictEqual(s.model.heldCards, [])
@@ -1342,9 +1346,31 @@ describe('the status bar account chips', () => {
         .expectHas(
           SavePrefs.make({
             prefs: { order: ['codex-work', 'claude-work'], pinned: [], hidden: [], shortNames: true, sort: 'mine' },
+            restore: minePrefs(['claude-work', 'codex-work']),
           }),
         )
       s.resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+    }),
+  )
+
+  it.effect('story: refused chip moves and sort switches restore the previous order immediately', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.subscription(chipsRead(0), loaded([claude, mine]))
+        .resolve(RefreshAccounts, loaded([claude, mine]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      const restore = s.model.prefs
+      s.send(AccountStatusMessage.OpenedChipMenu({ account: 'codex-work' }))
+        .send(AccountStatusMessage.PickedChipAction({ value: 'right' }))
+        .send(AccountStatusMessage.SettledChipMenu({ open: false }))
+        .expectHas(SavePrefs.make({ prefs: minePrefs(['claude-work', 'codex-work']), notice: moveNotice, restore }))
+        .resolve(SavePrefs, AccountStatusMessage.OrderRefused({ prefs: restore }))
+      assert.deepStrictEqual(s.model.prefs, restore)
+      s.send(AccountStatusMessage.ChangedSort({ sort: 'mine' }))
+        .expectHas(SavePrefs.make({ prefs: { ...restore, sort: 'mine' }, restore }))
+        .resolve(SavePrefs, AccountStatusMessage.OrderRefused({ prefs: restore }))
+      assert.deepStrictEqual(s.model.prefs, restore)
+      assert.strictEqual(s.model.prefsSaving, 0)
     }),
   )
 
@@ -1367,11 +1393,14 @@ describe('the status bar account chips', () => {
       })
       const save = yield* SavePrefs.pipe(Effect.provide(SavePrefs.layer), Effect.provideService(KernelClient, client))
       const prefs = { order: [], pinned: [], hidden: [], shortNames: true }
-      const failed = yield* save({ prefs, notice: moveNotice })
-      assert.strictEqual(failed._tag, 'SavedPrefs')
-      assert.deepStrictEqual(heard, [])
+      const move = { prefs: minePrefs(['claude-work', 'codex-work']), notice: moveNotice, restore: prefs }
+      const failed = yield* save(move)
+      assert.deepStrictEqual(failed, AccountStatusMessage.OrderRefused({ prefs }))
+      assert.match(heard[0] ?? '', /Could not save the order.*Try again/u)
+      assert.lengthOf(heard, 1)
+      heard.length = 0
       refuse = false
-      yield* save({ prefs, notice: moveNotice })
+      yield* save(move)
       assert.deepStrictEqual(heard, [moveNotice])
       yield* save({ prefs })
       assert.deepStrictEqual(heard, [moveNotice])
@@ -1481,6 +1510,32 @@ describe('the status bar account chips', () => {
         .toHaveAttribute('data-dragging', '')
     }),
   )
+
+  it.effect('scene: dropping back in place leaves automatic sorting on', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.mounted(DragRows, { _tag: 'Drop', id: 'codex-work', index: 0 }).expectNone()
+        .expect(Locator.attr('data-part', 'account-sort')).toHaveText(/Most left first/su)
+    }),
+  )
+
+  for (const action of ['keys', 'menu', 'drag']) {
+    it.effect(`scene: ${action} saves the visible order after a quota reversal`, () =>
+      Effect.gen(function* () {
+        const cards = (a: number, c: number) => [spent('codex-a', 'Alpha', a), spent('codex-b', 'Beta', 50), spent('codex-c', 'Gamma', c)]
+        const s = yield* openedWith(cards(10, 90))
+        if (action === 'drag') s.mounted(DragRows, { _tag: 'Over', id: 'codex-a', index: 1 })
+        s.subscription(chipsRead(0), loaded(cards(90, 10)))
+          .expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Alpha.*Beta.*Gamma/su)
+        if (action === 'drag') s.mounted(DragRows, { _tag: 'Drop', id: 'codex-a', index: 1 })
+        else if (action === 'keys') s.keydown(Locator.attr('data-account-card-menu', 'codex-a'), 'ArrowDown', { alt: true })
+        else s.fire(Locator.attr('data-account-card', 'codex-a'), 'contextmenu').childEmit(Menu, 'account-card-menu', MenuEvents.Picked({ value: 'later' }))
+        s.expectExact(SavePrefs.make({ prefs: minePrefs(['codex-b', 'codex-a', 'codex-c']), restore: beforeDrop }))
+          .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
+          .expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Beta.*Alpha.*Gamma/su)
+      }),
+    )
+  }
 
   it.effect('scene: a cancelled drag saves nothing', () =>
     Effect.gen(function* () {
