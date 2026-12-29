@@ -535,11 +535,7 @@ describe('web: a reader who scrolled away is left where they are', () => {
           yield* attachedOrReport(page, 'First arrival, line 30.', 'after')
           yield* settled(page, 'after: after the held answer came in')
           const after = yield* placeOf(page, row)
-          assert.isBelow(
-            Math.abs(after - before),
-            3,
-            `after: the row ${row} moved ${(after - before).toFixed(1)} px, the reader wheeled 0 px`,
-          )
+          assert.isBelow(Math.abs(after - before), 3, `after: the row ${row} moved ${(after - before).toFixed(1)} px, the reader wheeled 0 px`)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Boots the dev server and a browser, then opens a 400-message thread.

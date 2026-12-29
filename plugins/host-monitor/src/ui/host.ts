@@ -1182,8 +1182,12 @@ export const HostNoDeps = HostDef.make({
                     : 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
-        model.error !== '' && model.metrics !== null &&
-          h.p.attr('id', 'host-last-reading').class(panelClasses.note).children(`Last reading at ${new Date(model.metrics.at).toLocaleTimeString()}`),
+        model.error !== '' &&
+          model.metrics !== null &&
+          h.p
+            .attr('id', 'host-last-reading')
+            .class(panelClasses.note)
+            .children(`Last reading at ${new Date(model.metrics.at).toLocaleTimeString()}`),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.metrics === null
           ? model.error === ''

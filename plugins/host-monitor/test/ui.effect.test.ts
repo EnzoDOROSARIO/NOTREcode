@@ -127,9 +127,11 @@ const stopped = (failure: typeof HostMessage.Type) =>
 it.effect('Host access recovery describes pairing', () =>
   Effect.gen(function* () {
     const scene = yield* stopped(HostMessage.AccessChanged())
-    scene.expect(Locator.attr('id', 'host-error')).toHaveText(
-      "This device can no longer read this machine's numbers.Ask for a new pairing link with access to Host. Open the link, pair this device, then reopen the Host panel.",
-    )
+    scene
+      .expect(Locator.attr('id', 'host-error'))
+      .toHaveText(
+        "This device can no longer read this machine's numbers.Ask for a new pairing link with access to Host. Open the link, pair this device, then reopen the Host panel.",
+      )
   }),
 )
 
@@ -143,10 +145,13 @@ it.effect('Host connection recovery describes the server check', () =>
 it.effect('a stopped Host feed dates the retained reading and hides Pause', () =>
   Effect.gen(function* () {
     const scene = yield* stopped(HostMessage.Failed({ message: 'Connection lost.' }))
-    scene.expect(Locator.attr('id', 'host-last-reading'))
+    scene
+      .expect(Locator.attr('id', 'host-last-reading'))
       .toHaveText(`Last reading at ${new Date(metrics.at).toLocaleTimeString()}`)
-      .expect(Locator.attr('data-host-pause')).toBeAbsent()
-      .expect(Locator.attr('data-host-tile', 'cpu')).toExist()
+      .expect(Locator.attr('data-host-pause'))
+      .toBeAbsent()
+      .expect(Locator.attr('data-host-tile', 'cpu'))
+      .toExist()
   }),
 )
 
