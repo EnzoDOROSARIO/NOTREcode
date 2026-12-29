@@ -16,7 +16,9 @@ pinned to the commits of the diff on screen: when new commits are pushed, that d
 commits**. Comments not submitted yet stay in this browser. Everything you send goes to the forge under your `gh` login.
 
 The built-in Pull requests page stays where it is: this plugin stands beside it with its own reader and its own panels.
-Off by default, because it reads GitHub on its own with the person's `gh` login.
+PR Cockpit is off by default because it uses your `gh` sign-in to read GitHub. While it is off, the server runs no
+cockpit work, the browser loads no cockpit islands, and the plugin makes no `gh` calls and starts no timers or polls.
+The distribution still includes the plugin and its assets, so they take up space on disk.
 
 ## Turn it on
 
