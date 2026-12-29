@@ -27,8 +27,9 @@ import { QuestionCall } from './question-call.ts'
 import { questionChanges } from './question-changes.ts'
 import { QuestionCallRow } from './question-row.ts'
 import { ReviewGroup } from './review-group.ts'
+import { MockupSet, mockupProps } from './mockup.ts'
+import { OverWindow, reviewUrl } from './review-open.ts'
 import { ReviewSent } from './review-sent.ts'
-import { openReview, reviewUrl } from './review-open.ts'
 import { onPhone, reviewProps, VisualReview } from './visual-review.ts'
 
 /**
@@ -268,8 +269,8 @@ const backOnThread = (model: {
   readonly thread: string
 }) => {
   const question = findQuestion(model, model.looking)
-  if (question !== undefined && openReview(question)) {
-    const folded = model.questions.filter(openReview).length > 1 && !model.reviewsOpen
+  if (question !== undefined && OverWindow.any(question)) {
+    const folded = OverWindow.review(question) && model.questions.filter(OverWindow.review).length > 1 && !model.reviewsOpen
     return [HtmlCommand.focus(folded ? reviewsFold : reviewLook(question.id), () => QuestionCardMessage.Focused())]
   }
   // A sent review opened from its line in the messages goes back to that line.
@@ -510,16 +511,16 @@ const draftOf = (model: { readonly drafts: Readonly<Record<string, Draft>> }, id
  * same window: the one asked after it, else the oldest. Never another thread's, which is opened where it was asked.
  */
 export const nextReview = (questions: ReadonlyArray<Question>, question: Question): string => {
-  const waiting = questions.filter(each => each.id !== question.id && openReview(each) && each.threadId === question.threadId)
+  const waiting = questions.filter(each => each.id !== question.id && OverWindow.review(each) && each.threadId === question.threadId)
   return (waiting.find(each => each.createdAt > question.createdAt) ?? waiting[0])?.id ?? ''
 }
 
 /** The questions this card's form answers, oldest ask first. The timeline card of a thread answers none (`answerPlace`). */
 const formOf = (model: { readonly questions: ReadonlyArray<Question>; readonly thread: string; readonly place: typeof Place.Type }) =>
-  model.place === 'timeline' && model.thread !== '' ? [] : model.questions.filter(question => answerPlace(question) !== null && !openReview(question))
+  model.place === 'timeline' && model.thread !== '' ? [] : model.questions.filter(question => answerPlace(question) !== null && !OverWindow.any(question))
 
-/** One question to draw or answer on its own, beside any visual review the card points at. */
-const alone = (model: { readonly questions: ReadonlyArray<Question> }) => model.questions.filter(question => !openReview(question)).length === 1
+/** One question to draw or answer on its own, beside any visual review or mockup the card points at. */
+const alone = (model: { readonly questions: ReadonlyArray<Question> }) => model.questions.filter(question => !OverWindow.any(question)).length === 1
 
 const findQuestion = (model: { readonly questions: ReadonlyArray<Question> }, id: string) => model.questions.find(each => each.id === id)
 
@@ -908,12 +909,12 @@ export const QuestionCardNoDeps = Def.make({
     Looked: ($, { id }) => {
       const question = findQuestion($.model, id)
       // A review the person sent from this thread opens too, from its line in the messages, as it was sent.
-      if (question === undefined || !(openReview(question) || ($.model.place === 'timeline' && ReviewSent.is(question, $.model.thread)))) return $
+      if (question === undefined || !(OverWindow.any(question) || ($.model.place === 'timeline' && ReviewSent.is(question, $.model.thread)))) return $
       // The address keeps it, so Back closes the review and stays in the thread instead of leaving it. A name a reload or
       // a link left behind goes first: pressing Look opens one review with one step back, never a walk back through them.
       reviewUrl.writeShared({ review: '' })
       reviewUrl.writeShared({ review: id }, 'push')
-      return $.evolve({ looking: id, lookingSent: !openReview(question) })
+      return $.evolve({ looking: id, lookingSent: !OverWindow.any(question) })
     },
     ToggledReviews: $ => {
       ReviewGroup.remember($.model.thread, !$.model.reviewsOpen)
@@ -937,7 +938,7 @@ export const QuestionCardNoDeps = Def.make({
     ReviewUrl: ($, { review, restored }) => {
       if (review === $.model.looking) return $
       const asked = review === '' || $.model.looking !== '' ? undefined : findQuestion($.model, review)
-      if (asked !== undefined && openReview(asked)) return $.evolve({ looking: review })
+      if (asked !== undefined && OverWindow.any(asked)) return $.evolve({ looking: review })
       if ($.model.looking === '') return $
       if (restored) {
         reviewUrl.writeShared({ review: $.model.looking })
@@ -1015,10 +1016,10 @@ export const QuestionCardNoDeps = Def.make({
   view: (h, model) => {
     const error = model.error ?? model.readError
     const alert = error === null ? [] : [h.p.attr('role', 'alert').class(styles.alert).children(error)]
-    const questions = model.questions.filter(question => !openReview(question))
-    const waiting = model.questions.filter(openReview)
+    const questions = model.questions.filter(question => !OverWindow.any(question))
+    const waiting = model.questions.filter(OverWindow.review)
     const several = waiting.length > 1
-    const looks = (several ? [] : waiting).map(question =>
+    const looks = [...(several ? [] : waiting), ...model.questions.filter(OverWindow.mockup)].map(question =>
       h.div
         .key(`review:${question.id}`)
         .attr('data-question-review', question.id)
@@ -1026,7 +1027,11 @@ export const QuestionCardNoDeps = Def.make({
         .children(
           h.span
             .class(styles.reviewLine)
-            .children(h.span.class(styles.header).children('Visual review'), ' ', ...InlineMarkdown(h, QuestionLine.of(question.question))),
+            .children(
+              h.span.class(styles.header).children(question.mockup === undefined ? 'Visual review' : 'Mockup'),
+              ' ',
+              ...InlineMarkdown(h, QuestionLine.of(question.question)),
+            ),
           h.button
             .attr('type', 'button')
             .class(styles.action)
@@ -1043,6 +1048,19 @@ export const QuestionCardNoDeps = Def.make({
      */
     const review = () => {
       const question = model.looking === '' ? undefined : findQuestion(model, model.looking)
+      if (question?.mockup !== undefined)
+        return MockupSet(h, {
+          key: `mockup:${question.id}`,
+          props: mockupProps({
+            id: question.id,
+            title: QuestionLine.of(question.question),
+            threadId: question.threadId ?? null,
+            callId: model.callId === '' ? null : model.callId,
+            mockup: question.mockup,
+            open: question.status === 'open',
+          }),
+          onEmit: { Closed: () => QuestionCardMessage.ReviewClosed(), Changed: () => QuestionCardMessage.ReviewChanged() },
+        })
       if (question?.review === undefined) return null
       return VisualReview(h, {
         key: `visual-review:${question.id}`,
@@ -1055,7 +1073,7 @@ export const QuestionCardNoDeps = Def.make({
           open: question.status === 'open',
           next: nextReview(model.questions, question),
           // Sent, it is no longer one of those that wait, and its last screen says what comes next.
-          place: several && openReview(question) ? { at: waiting.indexOf(question) + 1, of: waiting.length } : null,
+          place: several && OverWindow.review(question) ? { at: waiting.indexOf(question) + 1, of: waiting.length } : null,
         }),
         onEmit: {
           Closed: () => QuestionCardMessage.ReviewClosed(),

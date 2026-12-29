@@ -1,5 +1,6 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Question, QuestionBoard, QuestionBoardCounts, QuestionBoardGroups, QuestionRow, WorkLink } from './question-contracts.ts'
+import { Mockups } from './mockup-contracts.ts'
 import { Refusal } from './refusal.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Base64Url } from 'effect/encoding'
@@ -151,6 +152,9 @@ export const questionRowOf = (question: Question): QuestionRow => {
             ...(question.review.refused === undefined ? {} : { refused: question.review.refused }),
           },
         }),
+    ...(question.mockup === undefined
+      ? {}
+      : { mockup: { decisions: question.mockup.decisions.length, progress: Mockups.progress(question.mockup.decisions) } }),
     detail: questionDetail(question),
     cardDetail: '',
     cardText: '',
@@ -392,6 +396,7 @@ const boardRowOf = (row: QuestionRow, options: { readonly now: number; readonly 
     text: textOf(row),
     ...(row.about === undefined ? {} : { about: row.about }),
     ...(row.review === undefined ? {} : { review: row.review }),
+    ...(row.mockup === undefined ? {} : { mockup: row.mockup }),
     detail: row.detail,
     cardDetail: cardDetailOf(row),
     cardText: QuestionLine.of(row.text),

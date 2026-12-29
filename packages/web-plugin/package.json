@@ -154,6 +154,7 @@
     "./markdown": "./src/markdown.ts",
     "./markdown-blocks": "./src/markdown-blocks.ts",
     "./shared-panel": "./src/shared-panel.ts",
+    "./page-bridge": "./src/page-bridge.ts",
     "./sandboxed-page": "./src/sandboxed-page.ts",
     "./highlight": "./src/highlight.ts",
     "./highlight-tones": "./src/highlight-tones.ts",
