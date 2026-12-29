@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { platform, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
@@ -52,6 +52,20 @@ describe('the phone landing', () => {
           yield* Effect.promise(() => calm.locator('[data-thread-empty="true"] #message-draft').waitFor({ state: 'visible' }))
           yield* Effect.promise(() => calm.locator('#phone-nav-threads').waitFor({ state: 'visible' }))
           assert.strictEqual(yield* Effect.promise(() => calm.locator('[data-landing-threads] #thread-list-island').count()), 0, 'no thread above the composer')
+          if (inBrowser) {
+            const top = () => Effect.promise(() => calm.locator('#message-draft').evaluate(node => node.getBoundingClientRect().top))
+            const settled = () => Effect.promise(() => calm.locator('#composer-more').waitFor({ state: 'visible' }))
+            yield* settled()
+            const before = yield* top()
+            assert.isAbove(before, phone.height / 2, 'the field starts near the bottom')
+            yield* Effect.promise(() => calm.reload())
+            yield* ready(calm)
+            yield* Effect.promise(() => calm.locator('#phone-nav-threads').waitFor({ state: 'visible' }))
+            assert.closeTo(yield* top(), before, 1, 'the composer holds its position across reload')
+            yield* settled()
+            yield* Effect.promise(() => calm.locator('#model-chip').waitFor({ state: 'visible' }))
+            assert.closeTo(yield* top(), before, 1, 'loading the chips does not move the composer')
+          }
           yield* paths.shoot(calm, 'phone-landing-03-composer.png')
           yield* Effect.promise(() => calm.locator('#phone-nav-threads').click())
           yield* Effect.promise(() => calm.locator('#thread-list [data-thread]', { hasText: title }).first().waitFor({ state: 'visible' }))

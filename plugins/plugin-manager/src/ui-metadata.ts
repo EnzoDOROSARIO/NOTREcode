@@ -244,7 +244,7 @@ export const shareThreadCommand = {
   palette: [{ label: 'Share this thread', icon: 'users', keywords: 'share invite people collaborate sharing solo', input: {}, tone: 'thread' }],
 } satisfies UiContribution
 
-/** Share as a row of a thread's ⋯ and of its tab's menu: the way in on a phone, whose bar draws no Share button. */
+/** Share in a phone thread's ⋯. The wide header keeps its Share button. */
 export const shareThreadMenuItem = {
   _tag: 'MenuItem',
   plugin: 'plugin-manager',
@@ -254,7 +254,7 @@ export const shareThreadMenuItem = {
   icon: 'users',
   group: 'open',
   command: 'page.pluginmanager.share',
-  input: { threadId: '{threadId}' },
+  input: { threadId: '{phoneThreadId}' },
 } satisfies UiContribution
 
 /**

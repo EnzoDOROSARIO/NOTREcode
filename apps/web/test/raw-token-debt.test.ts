@@ -426,20 +426,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '64px',
     count: 1,
   },
-  {
-    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.composerColumn.phoneLayout',
-    property: 'anchorName',
-    value: '--notre-composer',
-    count: 1,
-  },
-  {
-    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.rail.phoneLayout',
-    property: 'bottom',
-    value: 'calc(anchor(--notre-composer top) + 12px)',
-    count: 1,
-  },
   // The More sheet's head clears the status bar viewport-fit=cover draws it under.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebarHead.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },

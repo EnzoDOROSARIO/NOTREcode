@@ -84,7 +84,7 @@ const WebConfig = Schema.Struct({
   threadMarks: Schema.optionalKey(
     Schema.Literals(['rail', 'list', 'both']).annotate({
       description:
-        'How a thread shows its messages at a glance: the marks beside it, a Your messages button above the message box that lists what you wrote, or both. Left alone it is the marks on a wide page and the button on a phone. G then M opens the list in each. Every open page follows a change.',
+        'How a thread shows its messages at a glance: the marks beside it, a Your messages button above the message box that lists what you wrote, or both. A wide page defaults to the marks. A phone always uses the list. G then M opens the list in each. Every open page follows a change.',
     }),
   ),
   threadMarksPlace: Schema.optionalKey(

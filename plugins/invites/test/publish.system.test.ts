@@ -70,6 +70,8 @@ describe('web: Publish a range of a thread as a public page', () => {
           yield* connected(sam)
           yield* openThread(sam, desktop, title, thread)
           const message = sam.locator(`[data-message-id="${first.id}"]`)
+          // Share listens for the message menu's page event once its header island has mounted.
+          yield* Effect.promise(() => sam.locator('[data-share="open"]').waitFor({ state: 'visible' }))
           yield* Effect.promise(() => message.hover())
           yield* Effect.promise(() => message.locator('[data-message-menu]').click())
           yield* Effect.promise(() => sam.locator('[data-message-menu-item]', { hasText: 'Share from here' }).click())

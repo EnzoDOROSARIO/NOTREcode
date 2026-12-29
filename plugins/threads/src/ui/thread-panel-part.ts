@@ -1340,9 +1340,6 @@ const styles = {
     // composer's own controls (a narrow pane hides the rail and keeps the width).
     paddingInlineEnd: '40px',
     '@container (inline-size < 768px)': { paddingInlineEnd: 0 },
-    // A phone keeps 44 px for the rail's marks instead of hiding it: the jump back to an old turn is what a thumb
-    // reaches for, and a finger's target is 44 px (`turn-rail-component.ts`). The rail sits in that gutter.
-    phoneLayout: { paddingInlineEnd: '44px' },
   }),
   /**
    * The column: 320 px (the council's width, t3code's ~300), drawn while the conversation keeps its reading measure beside
@@ -1446,23 +1443,6 @@ const styles = {
     // A narrow pane on a desk gives its room to the conversation. A row of its own there was one line per turn: 18 turns
     // made it 792 px tall in a 614 px pane, and the messages and the composer left the window (owner, 2026-12-26).
     '@container (inline-size < 768px)': { display: 'none' },
-    // A phone keeps the rail's marks in the conversation's own 44 px gutter (`conversation`): under the thumb, above the
-    // composer and the back-to-newest pill, never over a word. The strip is always there — at the newest message is
-    // exactly when a reader wants the turn twelve hours back (owner, 2026-12-22) — and scrolls when a day holds more
-    // marks than fit. The composer's column anchors its foot, since its top moves with the draft.
-    phoneLayout: {
-      display: 'block',
-      // A band with both ends named; the inner track is the single scroller (never nested overflow) so touch scrolling
-      // stays contained inside it. The composer column holds the edge buttons now, so only a small 12 px gap is needed.
-      top: '20px',
-      height: 'auto',
-      right: '0',
-      width: '44px',
-      overflowY: 'hidden',
-      zIndex: 6,
-      '&[data-find-open]': { top: '100px' },
-      $raw: { bottom: 'calc(anchor(--notre-composer top) + 12px)' },
-    },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
@@ -1729,8 +1709,7 @@ const styles = {
     pointerEvents: 'none',
     '& > :not([data-part="jumps"])': { pointerEvents: 'auto' },
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
-    // The anchor the phone's marks end on (`rail`): the composer's top moves with the draft and the dock.
-    phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
+    phoneLayout: { paddingBottom: 1.5 },
     // The phone bar folds over the page on an open thread (`phone-nav.ts`, `data-phone-bar-over`): its layout row stays
     // folded and the open bar draws 24 px up, so the composer rides up 24 px with it (transform only) and returns as it
     // folds. The keyboard hides the bar: no lift then, the composer takes the whole bottom as before.
@@ -1742,7 +1721,7 @@ const styles = {
     '@media (prefers-reduced-motion: reduce)': { transitionProperty: 'none' },
     // The room under a new thread's composer is `startRoom`'s.
     '[data-thread-empty="true"] &': { marginBottom: 'auto', paddingBottom: 0 },
-    '[data-phone] [data-thread-empty="true"] &': { marginBottom: 0, $raw: { paddingBottom: '12px' } },
+    '[data-phone] [data-thread-empty="true"] &': { marginBottom: 0, paddingBottom: 1.5 },
   }),
   /** The empty room under a new thread's chips: the start line comes and goes in it, the composer stays. */
   startRoom: css.class({
@@ -1750,8 +1729,6 @@ const styles = {
     // A phone's composer stands lower: there the line lies over the free room below, and only one taller than this moves it.
     phoneLayout: { $raw: { marginBottom: '-12dvh' } },
   }),
-  /** The rail's marks end above the composer, so it takes their 44 px gutter back (`gutter`): its busy row needs them. */
-  overGutter: css.class({ phoneLayout: { width: 'calc(100% + 44px)', marginInlineEnd: '-44px' } }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
   host: css.class({ display: 'contents' }),
   /** Everything in it starts at the chips' own left edge: its buttons at rest have no padding there, or a face that begins on it. */
@@ -2609,7 +2586,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                   scrub !== null
                     ? h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marks.rail && styles.overGutter))
+                        .class(styles.composerColumn)
                         .style(columnStyle(model))
                         .attr('data-replay-at', scrub.at)
                         .children(
@@ -2619,7 +2596,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         )
                     : h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marks.rail && styles.overGutter))
+                        .class(styles.composerColumn)
                         .style(columnStyle(model))
                         .children(
                           // Always there, its buttons inside it: one coming or going with a scroll must not shift the composer and the
@@ -3266,7 +3243,7 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
 
 /**
  * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left
- * alone it is the marks on a wide page and the list on a phone. A side chat (`label`) is a few turns in
+ * alone it is the marks on a wide page. Phones always use the list. A side chat (`label`) is a few turns in
  * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
  *
  * `place` is where that button stands (`web.threadMarksPlace`), whether or not `web.threadMarks` draws it: it is also what
@@ -3274,7 +3251,7 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
  * whole row kinda annoys me").
  */
 const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null; readonly phone: boolean }) => {
-  const shown = model.threadView.threadMarks ?? (inputs.phone ? 'list' : 'rail')
+  const shown = inputs.phone ? 'list' : (model.threadView.threadMarks ?? 'rail')
   return {
     rail: shown !== 'list' && (inputs.label === null || turnsOf(model).length >= sideMarksFrom),
     button: shown !== 'rail',

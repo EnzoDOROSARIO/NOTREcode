@@ -8,12 +8,13 @@ describe('Share in the thread’s ⋯', () => {
   it.effect('is a row on a thread, and none on a tab that shows no thread', () =>
     Effect.sync(() => {
       const items = [shareThreadMenuItem]
-      const onThread = menuEntries({ items, menu: 'tab', facts: { panel: 'p1', threadId: 't1' } })
+      assert.deepStrictEqual(menuEntries({ items, menu: 'tab', facts: { panel: 'p1', threadId: 't1', phoneThreadId: '' } }), [])
+      const onThread = menuEntries({ items, menu: 'tab', facts: { panel: 'p1', threadId: 't1', phoneThreadId: 't1' } })
       assert.deepStrictEqual(
         onThread.map(entry => [entry.label, entry.command, entry.input]),
         [['Share…', 'page.pluginmanager.share', { threadId: 't1' }]],
       )
-      assert.deepStrictEqual(menuEntries({ items, menu: 'tab', facts: { panel: 'p1', threadId: '' } }), [])
+      assert.deepStrictEqual(menuEntries({ items, menu: 'tab', facts: { panel: 'p1', threadId: '', phoneThreadId: '' } }), [])
     }),
   )
 })

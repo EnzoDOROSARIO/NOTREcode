@@ -84,7 +84,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
     binding: bindingOf(panel),
     placeKind: panel.kind === shellKinds.thread ? '' : panel.kind,
-    pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
+    pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId, phoneThreadId: model.panels.phone ? threadId : '' } }),
     threadViews:
       threadId === ''
         ? []
