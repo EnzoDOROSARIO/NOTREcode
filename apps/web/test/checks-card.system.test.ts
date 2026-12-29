@@ -187,7 +187,7 @@ describe('web: the checks card', () => {
                 .then(text => text.replace(/\s+/gu, ' ').trim()),
             )
             // The mark is an icon now, so the summary element's own text starts at the tally.
-            assert.match(summary, /^1\/2 passed · Tests failed \(exit 1\) · \d+(?:\.\d+)?m?s$/u, `the summary names the run (${summary})`)
+            assert.match(summary, /^1\/2 passed · Tests failed \(exit 1\)[ \u00a0]· \d+(?:\.\d+)?m?s$/u, `the summary names the run (${summary})`)
             const rerun = yield* Effect.promise(() =>
               page.evaluate(() => {
                 const rect = (selector: string) => {

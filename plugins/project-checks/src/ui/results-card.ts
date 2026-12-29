@@ -95,7 +95,8 @@ const styles = {
   }),
   label: css.class({ flex: '1 1 0px', minWidth: 0, overflowWrap: 'anywhere' }),
   duration: css.class({ flex: '0 0 auto', fontFamily: 'mono', fontSize: '2xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  // The total line's time keeps its dot: when the line wraps, "· 4.2s" moves to the next line as one piece.
+  // The total line's time keeps its dot and the word before it (a no-break space): when the line wraps, "(exit 1) · 4.2s"
+  // moves to the next line as one piece, so the time never stands alone on a phone.
   durationTime: css.class({ whiteSpace: 'nowrap' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingBlock: 0.5, paddingInline: 0.5 }),
   /** The report's own output tail, folded: the summary is the target a person presses to read it. */
@@ -481,7 +482,7 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
               summaryText(model),
               receipt === null
                 ? []
-                : [' ', h.span.attr('data-checks-duration', '').class(classes(styles.duration, styles.durationTime)).children(`· ${seconds(receipt.durationMs)}`)],
+                : ['\u00a0', h.span.attr('data-checks-duration', '').class(classes(styles.duration, styles.durationTime)).children(`· ${seconds(receipt.durationMs)}`)],
             ),
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ChecksCardMessage.RerunAsked() })
             .attr('data-checks-action', 'rerun')
