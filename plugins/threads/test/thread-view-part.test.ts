@@ -1043,7 +1043,10 @@ describe('thread view author names', () => {
       const first = named()
       const opened = second(first)
       const same = snapshot(opened, ['alice'])
-      assert.isUndefined(same.commands.find(command => command.name === 'ResolveNames'), 'a known name is not asked again')
+      assert.isUndefined(
+        same.commands.find(command => command.name === 'ResolveNames'),
+        'a known name is not asked again',
+      )
       assert.deepStrictEqual(faces(first)?.deps, ['alice'])
       assert.strictEqual(faces(opened)?.key, faces(first)?.key)
       assert.strictEqual(faces(same.model)?.key, faces(first)?.key)

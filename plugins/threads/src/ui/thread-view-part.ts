@@ -2866,9 +2866,7 @@ const authorIds = (message: ThreadMessage) => [message.author.id, ...DraftCoauth
 
 /** Author ids the timeline would draw that this page has neither resolved nor asked for. */
 const missingNames = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>) =>
-  [...new Set(messages.flatMap(authorIds))]
-    .filter(id => !(id in model.names) && !model.askedNames.includes(id))
-    .slice(0, profileLimit)
+  [...new Set(messages.flatMap(authorIds))].filter(id => !(id in model.names) && !model.askedNames.includes(id)).slice(0, profileLimit)
 
 /** Leave behind old picture versions and the pictures of authors this view no longer names. */
 const profilesWithPictures = (model: ThreadViewModel, names: ThreadViewModel['names']) => {
@@ -4061,7 +4059,12 @@ const joinedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadVie
     {
       ...model,
       messages,
-      ...(needed === undefined ? undefined : profilesWithPictures(model, Record.filter(model.names, (_, id) => needed.has(id)))),
+      ...(needed === undefined
+        ? undefined
+        : profilesWithPictures(
+            model,
+            Record.filter(model.names, (_, id) => needed.has(id)),
+          )),
       queued,
       unposted: unpostedAfter(model.unposted, event),
       earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
