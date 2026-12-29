@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { threadsTitles } from '@notrecode/threads/contracts'
+import { projectsList } from '@notrecode/threads/projects'
 import { threadsSeenMany } from '@notrecode/threads/seen'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
@@ -64,6 +65,8 @@ const questionsUrlFields = {
   status: Group,
   direction: DirectionSchema,
   q: Schema.String,
+  /** One project's rows across threads, by its folder; '' for every project. A panel pinned to a thread ignores it. */
+  project: Schema.String,
   /** The visual review open over the window, by row id; '' for none. */
   review: Schema.String,
 }
@@ -72,7 +75,7 @@ const QuestionsUrlValues = Schema.Struct(questionsUrlFields)
 export const questionsUrl = PanelUrl.make({
   plugin: 'questions',
   fields: questionsUrlFields,
-  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '', review: '' },
+  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '', project: '', review: '' },
 })
 
 /** One open row's draft: the choices pressed and the words typed, kept per row so two rows never share a draft. */
@@ -99,7 +102,7 @@ type PageRead = Page & { readonly threads: ReadonlyArray<ThreadRef> }
 
 export const QuestionsMessage = UiSchema.TaggedEnum({
   /** The panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String, review: Schema.String },
+  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String, project: Schema.String, review: Schema.String },
   /** The params the panel was opened with: what the thread card pressed. */
   Opened: { thread: Schema.String, item: Schema.String, review: Schema.String },
   /** A read's page. `filter` is the key of the tab, direction and search it was read for: another one is dropped. */
@@ -142,6 +145,10 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   Searched: { value: Schema.String },
   Filtered: { status: Group },
   Directed: { direction: DirectionSchema },
+  /** The project menu: one project's rows across threads, '' for every project. */
+  Projected: { project: Schema.String },
+  /** The projects the menu offers, by folder and name. */
+  ProjectsRead: { projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })) },
   Cleared: {},
   /** The scope chip's ×: the panel lists every thread again. */
   Unscoped: {},
@@ -170,14 +177,20 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
  * The key of one read's filters: the thread, the tab, the direction and the settled search. A page is kept only for the
  * key it was read for, so a late page of a tab the person left never lands on the tab they are on.
  */
-const filterKeyOf = (filter: { readonly thread: string; readonly status: string; readonly direction: string; readonly search: string }): string =>
-  JSON.stringify([filter.thread, filter.status, filter.direction, filter.search])
+const filterKeyOf = (filter: {
+  readonly thread: string
+  readonly status: string
+  readonly direction: string
+  readonly search: string
+  readonly project: string
+}): string => JSON.stringify([filter.thread, filter.status, filter.direction, filter.search, filter.thread === '' ? filter.project : ''])
 
 /** The `questions.board` input of one page, on top of the panel's scope: the tab, the direction, the search, the cursor after and the size. */
 type PageInput = {
   readonly group?: Group
   readonly direction?: Direction
   readonly search?: string
+  readonly project?: string
   readonly after?: string
   readonly limit?: number
   readonly row?: string
@@ -219,7 +232,9 @@ const titlesOf = (client: KernelClient['Service'], board: typeof QuestionBoardSc
  * whole list were, and a row asked in an older thread had no name.
  */
 const pageRead = (client: KernelClient['Service'], thread: string, page: PageInput) => {
-  const input = { ...boardInput(thread), ...page }
+  // A project narrows the list across threads only: a panel pinned to a thread reads that thread whole.
+  const { project, ...rest } = page
+  const input = { ...boardInput(thread), ...rest, ...(thread !== '' || project === undefined || project === '' ? {} : { project }) }
   return AnswerOverlay.readPair(client, questionsBoard, input).pipe(
     Effect.flatMap(({ board, drawn }) =>
       Effect.map(titlesOf(client, board, thread), threads => ({ key: AnswerOverlay.keyOf(questionsBoard, input), board, drawn, threads })),
@@ -234,9 +249,9 @@ export const readBoard = (client: KernelClient['Service'], thread: string, page:
   )
 
 /** The first page of one tab, direction and search of a scope, read again as questions change (`readBoard`). */
-const followBoard = ([thread, , status, direction, search]: readonly [string, number, Group, Direction, string]) => {
-  const page = { group: status, direction, ...(search === '' ? {} : { search }) }
-  const filter = filterKeyOf({ thread, status, direction, search })
+const followBoard = ([thread, , status, direction, search, project]: readonly [string, number, Group, Direction, string, string]) => {
+  const page = { group: status, direction, ...(search === '' ? {} : { search }), project }
+  const filter = filterKeyOf({ thread, status, direction, search, project })
   return LiveRead.follow({
     changes: questionChanges(thread, { asks: true }),
     read: KernelClient.use(client => readBoard(client, thread, page, filter)),
@@ -351,6 +366,7 @@ export class ReadPage extends Command.Service<ReadPage>()('questions-island/Read
     group: Group,
     direction: DirectionSchema,
     search: Schema.String,
+    project: Schema.String,
     after: Schema.String,
     filter: Schema.String,
   },
@@ -360,8 +376,8 @@ export class ReadPage extends Command.Service<ReadPage>()('questions-island/Read
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, group, direction, search, after, filter }) =>
-        pageRead(client, threadId, { group, direction, ...(search === '' ? {} : { search }), after }).pipe(
+      return ({ threadId, group, direction, search, project, after, filter }) =>
+        pageRead(client, threadId, { group, direction, ...(search === '' ? {} : { search }), project, after }).pipe(
           Effect.map(read => QuestionsMessage.PageAdded({ ...read, after, filter })),
           Effect.orElseSucceed(() => QuestionsMessage.PageFailed({ message: 'The next questions could not be read.', after, filter })),
         )
@@ -382,6 +398,7 @@ export class ReloadPages extends Command.Service<ReloadPages>()('questions-islan
     group: Group,
     direction: DirectionSchema,
     search: Schema.String,
+    project: Schema.String,
     count: Schema.Number,
     filter: Schema.String,
   },
@@ -391,12 +408,13 @@ export class ReloadPages extends Command.Service<ReloadPages>()('questions-islan
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, group, direction, search, count, filter }) => {
+      return ({ threadId, group, direction, search, project, count, filter }) => {
         const chain = (after: string | undefined, pages: ReadonlyArray<PageRead>): Effect.Effect<ReadonlyArray<PageRead>, unknown> =>
           pageRead(client, threadId, {
             group,
             direction,
             ...(search === '' ? {} : { search }),
+            project,
             limit: reloadPageSize,
             ...(after === undefined ? {} : { after }),
           }).pipe(
@@ -446,6 +464,15 @@ export class ReadThreadsSeen extends Command.Service<ReadThreadsSeen>()('questio
     }),
   )
 }
+
+/** The projects the menu offers (`projects.list`, without pictures), read once: none when the threads plugin does not answer. */
+const readProjects = () =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invoke(projectsList, { images: false })).pipe(
+      Effect.map(listed => QuestionsMessage.ProjectsRead({ projects: listed.projects.map(project => ({ path: project.path, name: project.name })) })),
+      Effect.orElseSucceed(() => QuestionsMessage.ProjectsRead({ projects: [] })),
+    ),
+  )
 
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minHeight: 0, height: '100%', padding: 2 }),
@@ -836,6 +863,8 @@ const QuestionsModel = Schema.Struct({
   openedKey: Schema.String,
   /** The search the list reads: the URL's `q` once it has been still for 200 ms. */
   query: Schema.String,
+  /** The projects the project menu offers, read once. */
+  projects: Schema.Array(Schema.Struct({ path: Schema.String, name: Schema.String })),
 })
 type QuestionsModel = typeof QuestionsModel.Type
 
@@ -966,7 +995,10 @@ const seenRead = (model: QuestionsModel, threadIds: ReadonlyArray<string | null>
 
 /** The filter key the list shows now: the thread, the tab, the direction and the settled search. */
 const keyOfModel = (model: QuestionsModel): string =>
-  filterKeyOf({ thread: model.url.thread, status: model.url.status, direction: model.url.direction, search: model.query })
+  filterKeyOf({ thread: model.url.thread, status: model.url.status, direction: model.url.direction, search: model.query, project: model.url.project })
+
+/** The project the list is narrowed to: none on a panel pinned to a thread. */
+const projectOf = (model: QuestionsModel): string => (model.url.thread === '' ? model.url.project : '')
 
 /** Who the viewer is, as the loaded board names them (the first page is read for the same person as the rest). */
 const viewerOf = (model: QuestionsModel): string => model.pages[0]?.board.viewer ?? ''
@@ -1007,7 +1039,7 @@ const listRowsOf = (model: QuestionsModel): ReadonlyArray<QuestionRow> => {
   const loaded = loadedRowsOf(model).map(each => each.row)
   const opened = openedOf(model)
   if (opened === null || loaded.some(row => row.id === opened.id)) return loaded
-  if (model.query !== '' || model.url.direction !== 'all' || QuestionBoardRows.groupOf(opened) !== model.loadedStatus) return loaded
+  if (model.query !== '' || model.url.direction !== 'all' || projectOf(model) !== '' || QuestionBoardRows.groupOf(opened) !== model.loadedStatus) return loaded
   const at = loaded.findIndex(row => QuestionBoardRows.compareKeys(QuestionBoardRows.keyOf(opened), QuestionBoardRows.keyOf(row)) < 0)
   return at === -1 ? [...loaded, opened] : [...loaded.slice(0, at), opened, ...loaded.slice(at)]
 }
@@ -1046,6 +1078,16 @@ const knownThreads = (existing: ReadonlyArray<ThreadRef>, incoming: ReadonlyArra
 const scoped = (rows: ReadonlyArray<QuestionRow>, thread: string): ReadonlyArray<QuestionRow> =>
   thread === '' ? rows : rows.filter(row => row.threadId === null || row.threadId === thread)
 
+/**
+ * The project menu's rows: each project by its folder's name, with its folder where two share a name; a project the URL
+ * names that the list does not hold (a link from another machine) stays pickable under its folder.
+ */
+const projectOptions = (projects: ReadonlyArray<{ readonly path: string; readonly name: string }>, picked: string) => {
+  const shared = (name: string) => projects.filter(each => each.name === name).length > 1
+  const listed = projects.map(each => ({ value: each.path, label: shared(each.name) ? `${each.name} (${each.path})` : each.name, title: each.path }))
+  return picked === '' || projects.some(each => each.path === picked) ? listed : [...listed, { value: picked, label: picked }]
+}
+
 export const QuestionsNoDeps = QuestionsDef.make({
   init: $ =>
     $.set({
@@ -1070,6 +1112,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       opened: null,
       openedKey: '',
       query: '',
+      projects: [],
     }).run(
       questionsUrl.load(values => QuestionsMessage.ReadUrl(values)),
       ReadOpening.make(),
@@ -1113,6 +1156,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
             group: $.model.url.status,
             direction: $.model.url.direction,
             search: $.model.query,
+            project: $.model.url.project,
             count: loadedRowsOf($.model).length,
             filter: current,
           }),
@@ -1172,6 +1216,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
           group: $.model.url.status,
           direction: $.model.url.direction,
           search: $.model.query,
+          project: $.model.url.project,
           after: next,
           filter: keyOfModel($.model),
         }),
@@ -1216,8 +1261,10 @@ export const QuestionsNoDeps = QuestionsDef.make({
       $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value }), SettleSearch.make({ value })),
     Filtered: ($, { status }) => $.evolve({ url: { ...$.model.url, status } }).run(questionsUrl.save({ ...$.model.url, status })),
     Directed: ($, { direction }) => $.evolve({ url: { ...$.model.url, direction } }).run(questionsUrl.save({ ...$.model.url, direction })),
+    Projected: ($, { project }) => $.evolve({ url: { ...$.model.url, project } }).run(questionsUrl.save({ ...$.model.url, project })),
+    ProjectsRead: ($, { projects }) => $.evolve({ projects }),
     Cleared: ($, _) => {
-      const url = { ...$.model.url, q: '', direction: 'all' as const }
+      const url = { ...$.model.url, q: '', direction: 'all' as const, project: '' }
       return $.evolve({ url, query: '' }).run(questionsUrl.save(url))
     },
     ToggledRow: ($, { id }) => {
@@ -1271,11 +1318,17 @@ export const QuestionsNoDeps = QuestionsDef.make({
     Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
     // A new tab, direction or search (settled 200 ms after the last key, `SettleSearch`) reads its first page; a change
     // the person made reads it again (`asked`).
-    Subscription.make('boardRead', [$.model.url.thread, $.model.asked, $.model.url.status, $.model.url.direction, $.model.query] as const, followBoard),
+    Subscription.make(
+      'boardRead',
+      [$.model.url.thread, $.model.asked, $.model.url.status, $.model.url.direction, $.model.query, projectOf($.model)] as const,
+      followBoard,
+    ),
     // Every loaded page is watched under its own input, so a pressed answer settles its row on that page at once.
     ...$.model.pages.map(page => Subscription.make('boardWatch', [page.key] as const, watchPage)),
     ...($.model.openedKey === '' || wantedRowOf($.model) === '' ? [] : [Subscription.make('openedWatch', [$.model.openedKey] as const, watchPage)]),
     Subscription.make('openedRead', [$.model.url.thread, wantedRowOf($.model), $.model.asked] as const, openedRead),
+    // Only a panel across threads offers the project menu.
+    ...($.model.url.thread === '' ? [Subscription.make('projectsRead', readProjects())] : []),
   ],
   view: (h, model) => {
     const error = model.error === '' ? model.readError : model.error
@@ -1516,7 +1569,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       // The tally is the scrolling list's last line, under every body state: an empty or loading state scrolls too, so it
       // is drawn in the frame after its notice.
       if (!model.loaded) return h.div.class(styles.frame).children(h.p.class(styles.notice).children('Reading the questions…'), tally)
-      const filtered = model.url.q !== '' || model.url.direction !== 'all'
+      const filtered = model.url.q !== '' || model.url.direction !== 'all' || projectOf(model) !== ''
       // "Nothing asked yet" only when the server counts nothing at all and no filter is set.
       if (rows.length === 0 && !filtered && counts.open + counts.answered + counts.history === 0)
         return h.div
@@ -1711,6 +1764,29 @@ export const QuestionsNoDeps = QuestionsDef.make({
                   onEmit: ({ value }) => QuestionsMessage.Directed({ direction: directionOf(value) }),
                 }),
               ),
+            // Across threads, one project's rows (owner, 29 December: "there should be a way to only show a project question"),
+            // the thread list's project choice as the same small dropdown; a panel pinned to a thread has no use for it.
+            model.url.thread === '' &&
+              model.projects.length > 0 &&
+              h.span
+                .class(styles.direction)
+                .attr('data-questions-project', model.url.project)
+                .children(
+                  h.span.class(`${styles.directionIcon} ${iconMasks.folder}`).attr('aria-hidden', 'true'),
+                  SelectField(h, {
+                    key: 'project',
+                    props: {
+                      id: 'questions-project',
+                      label: 'Project',
+                      value: model.url.project,
+                      options: [
+                        { value: '', label: 'Every project' },
+                        ...projectOptions(model.projects, model.url.project),
+                      ],
+                    },
+                    onEmit: ({ value }) => QuestionsMessage.Projected({ project: value }),
+                  }),
+                ),
           ),
           error === '' ? [] : h.p.attr('role', 'alert').attr('data-questions-error', '').class(`${styles.error} ${styles.errorArea}`).children(error),
           h.div.class(styles.bodyArea).children(body()),

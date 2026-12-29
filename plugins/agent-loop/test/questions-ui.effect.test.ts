@@ -36,8 +36,8 @@ import { VisualReview, VisualReviewEvents } from '../src/ui/visual-review.ts'
  * The panel's live first-page read of a scope, as a scene feeds it: the thread, `asked` (the answers given in the panel),
  * then the tab, the direction and the settled search the page was asked for.
  */
-const boardRead = (thread: string, asked = 0, status: 'open' | 'answered' | 'history' = 'open', direction = 'all', search = '') =>
-  Subscription.keyOf('boardRead', [thread, asked, status, direction, search])
+const boardRead = (thread: string, asked = 0, status: 'open' | 'answered' | 'history' = 'open', direction = 'all', search = '', project = '') =>
+  Subscription.keyOf('boardRead', [thread, asked, status, direction, search, project])
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): one list of "Asked you" and "You asked",
@@ -332,7 +332,7 @@ const pageKey = (input: { readonly after?: string; readonly limit?: number } = {
   AnswerOverlay.keyOf(questionsBoard, { group: 'open', direction: 'all', ...input })
 
 // The key the panel writes for its filters, as `[thread, status, direction, search]` JSON: pinned here as the fixture it is.
-const scopeKey = (status: 'open' | 'answered' | 'history' = 'open', direction = 'all', search = '') => JSON.stringify(['', status, direction, search])
+const scopeKey = (status: 'open' | 'answered' | 'history' = 'open', direction = 'all', search = '') => JSON.stringify(['', status, direction, search, ''])
 
 // A page as the panel is sent it: its key is the input the tab reads, and what it draws first is the board read itself.
 const loadedPage = (fields: Omit<Parameters<typeof QuestionsMessage.Loaded>[0], 'key' | 'drawn'>) =>
@@ -359,7 +359,7 @@ describe('the Questions list corrections of part 3', () => {
   const first = { ...board, rows: [rows[0]!], next: 'cursor-1' }
   const late = { ...rows[0]!, id: 'q:eeeeeeee', text: 'Late?' }
   const next = { ...rows[0]!, id: 'q:dddddddd', text: 'Second?' }
-  const readAfter = (after: string) => ({ threadId: '', group: 'open' as const, direction: 'all' as const, search: '', after, filter: scopeKey('open') })
+  const readAfter = (after: string) => ({ threadId: '', group: 'open' as const, direction: 'all' as const, search: '', project: '', after, filter: scopeKey('open') })
 
   // A1: Back, Forward or a link that changes the search shows the search the URL names, in the list and in the read.
   it.effect('a URL that changes the search reads that search, and the list follows it', () =>
@@ -1070,7 +1070,7 @@ describe('the Questions panel counts its tabs from the server', () => {
 describe('the Questions list reads the page after its last row (part 2, step B)', () => {
   const next = { ...rows[0]!, id: 'q:dddddddd', text: 'Second?' }
   const firstPage = { ...board, rows: [rows[0]!], next: 'cursor-1' }
-  const readNext = { threadId: '', group: 'open' as const, direction: 'all' as const, search: '', after: 'cursor-1', filter: scopeKey('open') }
+  const readNext = { threadId: '', group: 'open' as const, direction: 'all' as const, search: '', project: '', after: 'cursor-1', filter: scopeKey('open') }
 
   // Point 3: reaching the end reads the page after the last `next` once; its rows append, and no sentinel is left at the end.
   it.effect('reaching the end reads the next page once, and appends its rows', () =>
@@ -1113,7 +1113,7 @@ describe('the Questions list reads the page after its last row (part 2, step B)'
         .resolve(ReadPage, addedPage({ board: { ...board, rows: [next], next: null }, after: 'cursor-1', filter: scopeKey('open') }))
       s.subscription(boardRead('', 0, 'open'), loadedPage({ board: { ...firstPage, groups: { ...firstPage.groups, open: 3 } }, filter: scopeKey('open') }))
       s.expect(Locator.attr('data-question-row', 'q:dddddddd')).toExist()
-      s.expectExact(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', count: 2, filter: scopeKey('open') })).resolve(
+      s.expectExact(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', project: '', count: 2, filter: scopeKey('open') })).resolve(
         ReloadPages,
         QuestionsMessage.PagesReloaded({
           pages: [
@@ -1144,7 +1144,7 @@ describe('the Questions list reads the page after its last row (part 2, step B)'
         .expectExact(ReadPage.make(readNext))
         .resolve(ReadPage, addedPage({ board: { ...board, rows: [next], next: null }, after: 'cursor-1', filter: scopeKey('open') }))
       s.subscription(boardRead('', 0, 'open'), loadedPage({ board: { ...firstPage, groups: { ...firstPage.groups, open: 3 } }, filter: scopeKey('open') }))
-      s.expectExact(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', count: 2, filter: scopeKey('open') })).resolve(
+      s.expectExact(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', project: '', count: 2, filter: scopeKey('open') })).resolve(
         ReloadPages,
         QuestionsMessage.PagesReloaded({
           pages: [
@@ -1159,8 +1159,8 @@ describe('the Questions list reads the page after its last row (part 2, step B)'
       )
       s.expect(Locator.attr('data-question-row', 'q:dddddddd')).toExist()
       s.subscription(boardRead('', 0, 'open'), loadedPage({ board: { ...firstPage, groups: { ...firstPage.groups, open: 3 } }, filter: scopeKey('open') }))
-      s.expectHas(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', count: 2, filter: scopeKey('open') })).resolve(
-        ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', count: 2, filter: scopeKey('open') }),
+      s.expectHas(ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', project: '', count: 2, filter: scopeKey('open') })).resolve(
+        ReloadPages.make({ threadId: '', group: 'open', direction: 'all', search: '', project: '', count: 2, filter: scopeKey('open') }),
         QuestionsMessage.PagesReloaded({
           pages: [
             {
@@ -1180,7 +1180,7 @@ describe('the Questions list reads the page after its last row (part 2, step B)'
 describe('the Questions list corrections of part 2b', () => {
   const next = { ...rows[0]!, id: 'q:dddddddd', text: 'Second?' }
   const firstPage = { ...board, rows: [rows[0]!], next: 'cursor-1', groups: { open: 2, answered: 0, history: 0, needs: 1 } }
-  const readNext = { threadId: '', group: 'open' as const, direction: 'all' as const, search: '', after: 'cursor-1', filter: scopeKey('open') }
+  const readNext = { threadId: '', group: 'open' as const, direction: 'all' as const, search: '', project: '', after: 'cursor-1', filter: scopeKey('open') }
   const settled = (row: QuestionRow): QuestionRow => ({ ...row, status: 'answered', needsPerson: false, mark: 'done' })
 
   // Number 1: a pressed answer on a loaded page reaches the list through that page's own watch, not a read nobody makes.

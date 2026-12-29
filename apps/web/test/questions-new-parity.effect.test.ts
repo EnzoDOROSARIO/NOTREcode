@@ -14,7 +14,7 @@ import { Effect } from 'effect'
 import { ContextColumnMessage, ContextColumnNoDeps } from '../src/web/views/context-column-component.ts'
 
 /** The panel's live read of a scope, as a scene feeds it; `asked` counts the answers given in the panel. */
-const boardRead = (thread: string, asked = 0, status = 'open') => Subscription.keyOf('boardRead', [thread, asked, status, 'all', ''])
+const boardRead = (thread: string, asked = 0, status = 'open') => Subscription.keyOf('boardRead', [thread, asked, status, 'all', '', ''])
 
 // The key of the page the panel reads first; only a watch of the page reads it, and this test sends none.
 const firstPageKey = (threadId: string, group = 'open') => JSON.stringify({ threadId, group, direction: 'all' })

@@ -87,7 +87,7 @@ import { partKinds } from './history.ts'
 import { QuestionAnswers } from './question-answers.ts'
 import { SubagentQuestions } from './subagent-question.ts'
 import { historyStatuses, QuestionBoardRows, questionBoardOf, questionRowOf } from './question-board.ts'
-import { unreadableThreadsOf } from './question-readable.ts'
+import { threadsInProject, unreadableThreadsOf } from './question-readable.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -2760,6 +2760,19 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return [...(yield* unreadableThreadsOf(found.map(row => row.threadId)))]
     })
 
+  /** The threads of the given rows that belong to `project`; none without the threads plugin. */
+  const projectThreads = (where: string, params: ReadonlyArray<string | number>, project: string) =>
+    Effect.gen(function* () {
+      const found = yield* sql
+        .unsafe<{ readonly threadId: string }>(`SELECT DISTINCT thread_id AS threadId FROM inbox_questions WHERE ${where} AND thread_id IS NOT NULL`, params)
+        .pipe(Effect.mapError(storageFailure))
+
+      return yield* threadsInProject(
+        found.map(row => row.threadId),
+        project,
+      )
+    })
+
   /**
    * The one list (`plugins/agent-loop/README.md` op 7): this plugin's questions only, because the
    * workstream plugin appends its ask rows through `contribute(questions.board)` — its own ledger, one place to read,
@@ -2789,10 +2802,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
       // the `readable-threads` finalize keeps the same rule for the rows other plugins add.
       const unreadable = yield* unreadableThreads(threadScope.join(' AND '), threadParams)
       const hidden = unreadable.length === 0 ? [] : [`(thread_id IS NULL OR thread_id NOT IN (${unreadable.map(() => '?').join(', ')}))`]
+      // One project's rows, across threads: those asked in its threads (`threads.titles` says whose a thread is).
+      const project = threadId === null && input.project !== undefined && input.project !== '' ? input.project : null
+      const inProject = project === null ? [] : [...(yield* projectThreads(threadScope.join(' AND '), threadParams, project))]
+      const projectScope = project === null ? [] : [inProject.length === 0 ? '0' : `thread_id IN (${inProject.map(() => '?').join(', ')})`]
 
       // The rows the thread, the recipient and the direction match: the pages, the tab counts and "answered since" share it.
-      const scope: Array<string> = [...threadScope, ...hidden]
-      const params: Array<string | number> = [...threadParams, ...unreadable]
+      const scope: Array<string> = [...threadScope, ...hidden, ...projectScope]
+      const params: Array<string | number> = [...threadParams, ...unreadable, ...inProject]
       // Questions are all asked to the person: `me-asked` is the asks' side, so it matches none here.
       if (direction === 'me-asked') scope.push('0')
       if (direction === 'reviews') scope.push("json_type(question, '$.review') IS NOT NULL")

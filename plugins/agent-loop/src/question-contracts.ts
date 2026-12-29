@@ -822,6 +822,9 @@ export const questionsBoard = defineOperation({
     'Every question and work item of one thread in one list, or the caller’s own across threads: each with its direction (“Asked you” / “You asked”), status, answer, proposed reply, links to the work that resolved it, where it was asked and whether it waits on the person. The workstream plugin appends the work items the person asked for when it is loaded; without it the list is the questions alone. Read-only.',
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String.annotate({ description: 'One thread’s list; without it, the caller’s questions across threads.' })),
+    project: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Only the rows of threads in this project, by its folder (as `threads.list` names it); with `threadId`, it changes nothing.' }),
+    ),
     group: Schema.optionalKey(
       QuestionBoardGroup.annotate({
         description: 'One tab, a page at a time: `open` (what waits on the person first), `answered` or `history`. Without it, the thread card’s short list.',

@@ -1871,7 +1871,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 if (input.direction === 'asked-me' || input.direction === 'reviews') return output
                 const kernel = yield* Kernel
                 const read = yield* kernel
-                  .invoke(workstreamBoard, { kind: 'ask', changelog: false, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) })
+                  .invoke(workstreamBoard, {
+                    kind: 'ask',
+                    changelog: false,
+                    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                    // One project's list across threads: the asks of that project's work files.
+                    ...(input.threadId !== undefined || input.project === undefined || input.project === '' ? {} : { project: input.project }),
+                  })
                   .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], threads: [], counts: WorkstreamBoard.counts([]), since: 0 })))
                 const asks = askRowsOf(
                   read.rows.filter(

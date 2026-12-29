@@ -10,7 +10,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Fiber, type Scope, Stream } from 'effect'
+import { Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
 import { answerRow, QuestionsMessage } from '../src/ui/questions.ts'
 import {
   questionOperations,
@@ -40,7 +40,7 @@ const questionsUnderTest = (options: QuestionsOptions) =>
 
 const agentIn = (thread: string, runId: string): Invocation => agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
-const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope>) =>
+const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernelWithBus([threadsPlugin, questionsUnderTest(options)])
     return yield* body(kernel)
@@ -379,6 +379,35 @@ describe('questions.board: groups, pages, search and the opened row', () => {
         const opened = yield* kernel.invoke(questionsBoard, { threadId: thread.id, group: 'open', row: `q:${older.id}` }).pipe(withInvocation(alice))
         assert.strictEqual(opened.opened?.text, 'codex asked: Ship the notes?', 'the words of the list, not the raw stored text')
         assert.deepStrictEqual(opened.opened, shown, 'the same row its tab shows: age, card words and all')
+      }),
+    ),
+  )
+
+  it.live('across threads, a project keeps the rows of its threads, and counts only them', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        // A thread's absolute project is a folder that exists: two scratch ones, removed with the test.
+        const fs = yield* FileSystem.FileSystem
+        const docsFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'docs-' })
+        const appFolder = yield* fs.makeTempDirectoryScoped({ prefix: 'app-' })
+        const docs = yield* kernel.invoke(threadsCreate, { title: 'Docs', project: docsFolder }).pipe(withInvocation(alice))
+        const app = yield* kernel.invoke(threadsCreate, { title: 'App', project: appFolder }).pipe(withInvocation(alice))
+        yield* asked(kernel, docs.id, 'Publish the guide?', 'run-1')
+        yield* asked(kernel, app.id, 'Ship the build?', 'run-2')
+        const board = yield* kernel.invoke(questionsBoard, { project: docsFolder }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          board.rows.map(row => row.text),
+          ['Publish the guide?'],
+        )
+        assert.strictEqual(board.groups.open, 1, 'the tab counts the project’s rows only')
+        const none = yield* kernel.invoke(questionsBoard, { project: `${docsFolder}-nowhere` }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(none.rows, [], 'a project without threads has no row')
+        const pinned = yield* kernel.invoke(questionsBoard, { threadId: app.id, project: docsFolder }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          pinned.rows.map(row => row.text),
+          ['Ship the build?'],
+          'a thread named outright is read whole',
+        )
       }),
     ),
   )
