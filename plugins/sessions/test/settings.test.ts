@@ -535,8 +535,10 @@ describe('settings import', () => {
             for (const item of adds) assert.include(text, item.name)
             assert.include(text, 'secret:')
           }
-          // One row per server, and one for the secrets they receive.
-          assert.strictEqual(change?.rows.length, adds.length + 1)
+          for (const item of adds) {
+            assert.isTrue(change?.rows.some(row => row.label === `Selected tools · ${item.name}`))
+            assert.isTrue(change?.rows.some(row => row.label === `Resource subscriptions · ${item.name}`))
+          }
           assert.notInclude(JSON.stringify(outcome), fixtureSecret)
 
           const stored = yield* kernel.invokeEncoded('mcp.servers.config', {})
@@ -576,7 +578,7 @@ describe('settings import', () => {
           if (outcome._tag !== 'Failure' || outcome.failure._tag !== 'ApprovalRequired') assert.fail(JSON.stringify(outcome))
           const card = outcome.failure.change
           assert.include(card?.target ?? '', 'sessions.settings.apply')
-          assert.include(card?.rows.find(each => each.label === 'Server staging')?.now ?? '', '(stored key, not shown)')
+          assert.include(card?.rows.find(each => each.label === 'Headers')?.now ?? '', '(stored key, not shown)')
           assert.notInclude(JSON.stringify(outcome), fixtureSecret)
         }),
       ),
@@ -651,11 +653,12 @@ describe('an apply adds only the servers its guard judged (review point 4)', () 
           server: { name: 'local', transport: { _tag: 'Http', url }, tools: ['read'], subscribe: ['private/resource'] },
         })
         const { change, input, grant } = yield* questionAndYes(kernel, issuer, project)
-        const row = change?.rows.find(each => each.label === 'Server local')
-        assert.include(row?.now ?? '', 'Resource subscriptions: 1 (hidden)')
-        assert.include(row?.now ?? '', 'Selected tools: 1 (hidden)')
-        assert.include(row?.after ?? '', 'Resource subscriptions: 0')
-        assert.include(row?.after ?? '', 'All tools of this server')
+        const subscriptions = change?.rows.find(each => each.label === 'Resource subscriptions')
+        const tools = change?.rows.find(each => each.label === 'Selected tools')
+        assert.strictEqual(subscriptions?.now, '1, names not shown here')
+        assert.strictEqual(tools?.now, '1, names not shown here')
+        assert.strictEqual(subscriptions?.after, '0')
+        assert.strictEqual(tools?.after, 'All tools of this server')
         assert.notInclude(JSON.stringify(change), 'private/resource')
         const applied = yield* withInvocation({ participant: agent, scope: {}, correlationId: 'selection' })(
           kernel.invoke(sessionsSettingsApply, input).pipe(withApproval(grant)),

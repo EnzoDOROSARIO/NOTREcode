@@ -39,6 +39,25 @@ describe('approval columns', () => {
             for (const [page, size] of [[desktop, 'desktop'], [small, 'phone']] as const) {
               yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="thread-meter"],[data-meter]{visibility:hidden!important}' }))
               yield* paths.shoot(page, 'mcp-servers/columns-' + action.toLowerCase() + '-after-' + size + '.png')
+              const layout = yield* Effect.promise(() => page.locator('#approval').evaluate(card => {
+                const body = card.querySelector('[data-part="approval-body"]')
+                const cut = card.querySelector('[data-part="approval-cut"]')
+                const address = card.querySelector('#approval-change [role=cell]:last-child')
+                if (!body || !cut || !address) throw new Error('incomplete approval')
+                return {
+                  address: address.textContent,
+                  visible: address.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom - 20 && body.scrollTop === 0,
+                  more: body.scrollHeight > body.clientHeight,
+                  cue: getComputedStyle(cut, '::before').content,
+                  labels: Array.from(card.querySelectorAll('[role=rowheader]'), label => label.textContent),
+                  folded: card.querySelectorAll('[data-long-value]').length,
+                }
+              }))
+              assert.include(layout.address ?? '', url)
+              assert.isTrue(layout.visible, action + ' ' + size)
+              assert.deepStrictEqual(layout.labels, ['Server ' + name, 'Selected tools', 'Resource subscriptions', 'Secrets it receives'])
+              assert.strictEqual(layout.folded, 0)
+              if (layout.more) assert.include(layout.cue, 'Scroll for more')
             }
             const rows = yield* Effect.promise(() =>
               desktop.locator('#approval-change [role=row]').evaluateAll(elements => elements.slice(1).map(row => {

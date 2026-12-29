@@ -475,28 +475,36 @@ const ownerFullAccess = Effect.fn('mcp full access check')(function* (participan
 
 const stampOf = (text: string) => `${(Hash.string(text) >>> 0).toString(16)}${(Hash.string(`mcp-server:${text}`) >>> 0).toString(16)}`
 
-/** One configuration as one line a person reads: every credential-looking value hidden, the rest quoted as they are. */
-const render = (server: McpServerLike) => {
-  const count = (values: ReadonlyArray<string>) => values.length === 0 ? '0' : `${values.length} ${HIDDEN}`
-  const selection = [
-    `Resource subscriptions: ${count(server.subscribe ?? [])}`,
-    server.tools === undefined ? 'All tools of this server' : `Selected tools: ${count(server.tools)}`,
-  ]
-  const transport = displayTransport(server.transport)
-  const pairs = (values: Record.ReadonlyRecord<string, string> | undefined) =>
-    Object.entries(values ?? {})
-      .map(([key, value]) => `${q(key)}=${q(shownPair(key, value))}`)
-      .join(', ')
-  if (transport._tag === 'Stdio') {
-    const args = transport.args ?? []
-    const shownArgs = [transport.command, ...args]
-    return [visible(JSON.stringify(shownArgs)), transport.cwd === undefined ? '' : `folder ${q(transport.cwd)}`, pairs(transport.env), ...selection]
-      .filter(part => part !== '')
-      .join(' · ')
-  }
+const pairsOf = (values: Record.ReadonlyRecord<string, string> | undefined) =>
+  Object.entries(values ?? {})
+    .map(([key, value]) => `${q(key)}=${q(shownPair(key, value))}`)
+    .join(', ')
 
-  return [q(transport.url), pairs(transport.headers), ...selection].filter(part => part !== '').join(' · ')
+const headersOf = (server: McpServerLike) => server.transport._tag === 'Http' ? pairsOf(server.transport.headers) : ''
+
+const targetText = (server: McpServerLike) => {
+  const transport = displayTransport(server.transport)
+  if (transport._tag === 'Http') return q(transport.url)
+  return [
+    visible(JSON.stringify([transport.command, ...(transport.args ?? [])])),
+    transport.cwd === undefined ? '' : `folder ${q(transport.cwd)}`,
+    pairsOf(transport.env),
+  ].filter(Boolean).join(' · ')
 }
+
+const selections = [
+  { field: 'tools', label: 'Selected tools', different: 'Different tools' },
+  { field: 'subscribe', label: 'Resource subscriptions', different: 'Different subscriptions' },
+] as const
+
+const selectionText = (server: McpServerLike, field: 'tools' | 'subscribe') => {
+  const values = server[field]
+  if (field === 'tools' && values === undefined) return 'All tools of this server'
+  return values?.length ? `${values.length}, names not shown here` : '0'
+}
+
+const render = (server: McpServerLike) =>
+  [targetText(server), ...selections.map(({ field, label }) => `${label}: ${selectionText(server, field)}`), headersOf(server)].filter(Boolean).join(' · ')
 
 const shownPair = (key: string, value: string) => {
   if (value === storedHidden) return '(stored key, not shown)'
@@ -535,18 +543,23 @@ const askedChange = (options: {
   const rows: Array<{ readonly label: string; readonly now: string; readonly after: string }> = []
   const names = options.servers.map(each => visible(each.server.name)).join(', ')
   for (const { server, stored, switching } of options.servers) {
-    if (switching) rows.push({ label: `Switched ${visible(server.name)}`, now: 'off', after: 'on' })
-    const after = [render(server)]
-    if (Option.isSome(stored) && !switching) {
-      for (const field of ['subscribe', 'tools'] as const) {
-        const before = stored.value[field]
-        const next = server[field]
-        if (!before?.length || before.length !== next?.length || before.includes(HIDDEN)) continue
-        if (before.some((value, index) => value !== next[index]))
-          after.push(field === 'subscribe' ? 'Different subscriptions (hidden)' : 'Different tools (hidden)')
-      }
+    const current = Option.getOrUndefined(stored)
+    const suffix = options.servers.length > 1 ? ` · ${visible(server.name)}` : ''
+    rows.push({ label: `Server ${visible(server.name)}`, now: current ? targetText(current) : 'none', after: targetText(server) })
+    for (const { field, label, different } of selections) {
+      const before = current?.[field]
+      const next = server[field]
+      const changed = before?.length && before.length === next?.length && !before.includes(HIDDEN) && before.some((value, i) => value !== next[i])
+      rows.push({
+        label: label + suffix,
+        now: current ? selectionText(current, field) : 'none',
+        after: selectionText(server, field) + (changed ? ` · ${different}` : ''),
+      })
     }
-    rows.push({ label: `Server ${visible(server.name)}`, now: Option.isSome(stored) ? render(stored.value) : 'none', after: after.join(' · ') })
+    const now = current ? headersOf(current) : ''
+    const after = headersOf(server)
+    if (now || after) rows.push({ label: 'Headers' + suffix, now: now || 'none', after: after || 'none' })
+    if (switching) rows.push({ label: `Switched ${visible(server.name)}`, now: 'off', after: 'on' })
   }
   const secretRows = (pick: (each: (typeof options.servers)[number]) => McpServerLike | undefined) =>
     options.servers.flatMap(each => {
@@ -565,6 +578,7 @@ const askedChange = (options: {
     title: options.servers.length === 1 ? `${verb} the MCP server ${names}` : `${verb} ${options.servers.length} MCP servers`,
     target: `${options.operation}:${names}`,
     stamp: stampOf(JSON.stringify({ operation: options.operation, servers: options.servers.map(each => [each.server, Option.getOrNull(each.stored)]) })),
+    preserveRowOrder: true,
     rows,
     notes: [
       'A yes covers exactly the servers shown. Each server runs with the environment and headers above.',

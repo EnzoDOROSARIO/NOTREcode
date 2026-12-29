@@ -147,10 +147,12 @@ describe('an MCP server added or enabled by an agent asks first', () => {
       Effect.gen(function* () {
         const kernel = yield* kernelIn('ask')
         const server = { ...docs, subscribe: ['private/resource'], tools: ['private/tool', 'other'] }
-        const shown = JSON.stringify(asked(yield* refusalOf(kernel, agentOf(local), { server })).change?.rows)
-        assert.include(shown, 'Resource subscriptions: 1 (hidden)')
-        assert.include(shown, 'Selected tools: 2 (hidden)')
-        assert.notInclude(shown, 'private/')
+        const rows = asked(yield* refusalOf(kernel, agentOf(local), { server })).change?.rows
+        assert.deepStrictEqual(rows?.map(row => row.label), ['Server docs', 'Selected tools', 'Resource subscriptions', 'Secrets it receives'])
+        assert.strictEqual(rows?.[0]?.after, JSON.stringify(docsUrl))
+        assert.strictEqual(rows?.[1]?.after, '2, names not shown here')
+        assert.strictEqual(rows?.[2]?.after, '1, names not shown here')
+        assert.notInclude(JSON.stringify(rows), 'private/')
         assert.include(JSON.stringify(asked(yield* refusalOf(kernel, agentOf(local), { server: docs })).change?.rows), 'All tools of this server')
       }),
     ).pipe(Effect.provide(services())),
@@ -414,8 +416,8 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const card = asked(refusal)
         assert.notInclude(JSON.stringify(refusal), value)
         assert.include(JSON.stringify(card.change?.rows), '(hidden)')
-        assert.include(JSON.stringify(card.change?.rows), 'Resource subscriptions: 1 (hidden)')
-        assert.include(JSON.stringify(card.change?.rows), 'Selected tools: 0')
+        assert.strictEqual(card.change?.rows.find(row => row.label === 'Resource subscriptions')?.after, '1, names not shown here')
+        assert.strictEqual(card.change?.rows.find(row => row.label === 'Selected tools')?.after, '0')
         assert.notInclude(JSON.stringify(card), 'private/resource')
       }),
     ).pipe(Effect.provide(services())),
