@@ -102,7 +102,15 @@ type PageRead = Page & { readonly threads: ReadonlyArray<ThreadRef> }
 
 export const QuestionsMessage = UiSchema.TaggedEnum({
   /** The panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String, project: Schema.String, review: Schema.String },
+  ReadUrl: {
+    thread: Schema.String,
+    item: Schema.String,
+    status: Group,
+    direction: DirectionSchema,
+    q: Schema.String,
+    project: Schema.String,
+    review: Schema.String,
+  },
   /** The params the panel was opened with: what the thread card pressed. */
   Opened: { thread: Schema.String, item: Schema.String, review: Schema.String },
   /** A read's page. `filter` is the key of the tab, direction and search it was read for: another one is dropped. */
@@ -1779,10 +1787,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                       id: 'questions-project',
                       label: 'Project',
                       value: model.url.project,
-                      options: [
-                        { value: '', label: 'Every project' },
-                        ...projectOptions(model.projects, model.url.project),
-                      ],
+                      options: [{ value: '', label: 'Every project' }, ...projectOptions(model.projects, model.url.project)],
                     },
                     onEmit: ({ value }) => QuestionsMessage.Projected({ project: value }),
                   }),

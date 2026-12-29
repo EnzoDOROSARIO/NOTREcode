@@ -67,7 +67,11 @@ const panelBody = (instance: string, params: Readonly<Record<string, string>>) =
 const HostMessage = UiSchema.TaggedEnum({ Emitted: {} })
 
 /** A thread with nothing to review. */
-const quiet = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice), Effect.map(thread => thread.id))
+const quiet = (kernel: KernelShape, title: string) =>
+  kernel.invoke(threadsCreate, { title }).pipe(
+    withInvocation(alice),
+    Effect.map(thread => thread.id),
+  )
 
 const twoPanels = (one: string, other: string) => {
   const left = panelBody('p8', { thread: one })

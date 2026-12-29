@@ -359,7 +359,15 @@ describe('the Questions list corrections of part 3', () => {
   const first = { ...board, rows: [rows[0]!], next: 'cursor-1' }
   const late = { ...rows[0]!, id: 'q:eeeeeeee', text: 'Late?' }
   const next = { ...rows[0]!, id: 'q:dddddddd', text: 'Second?' }
-  const readAfter = (after: string) => ({ threadId: '', group: 'open' as const, direction: 'all' as const, search: '', project: '', after, filter: scopeKey('open') })
+  const readAfter = (after: string) => ({
+    threadId: '',
+    group: 'open' as const,
+    direction: 'all' as const,
+    search: '',
+    project: '',
+    after,
+    filter: scopeKey('open'),
+  })
 
   // A1: Back, Forward or a link that changes the search shows the search the URL names, in the list and in the read.
   it.effect('a URL that changes the search reads that search, and the list follows it', () =>

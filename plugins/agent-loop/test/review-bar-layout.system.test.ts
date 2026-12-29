@@ -184,7 +184,14 @@ const walk = Effect.fn('review bar walk')(function* (viewport: Viewport, range: 
   yield* until('[data-review-diff="sizes"]')
   yield* each('two sizes')
   // The note under a small picture's title says it is shown at its real size only while it is: Zoom enlarges it.
-  const note = Effect.promise(() => tab.locator('[data-review-small]').filter({ visible: true }).first().innerText().then(text => text.trim()))
+  const note = Effect.promise(() =>
+    tab
+      .locator('[data-review-small]')
+      .filter({ visible: true })
+      .first()
+      .innerText()
+      .then(text => text.trim()),
+  )
   yield* next('A small card')
   const small = yield* note
   yield* press('[data-review-zoom]')

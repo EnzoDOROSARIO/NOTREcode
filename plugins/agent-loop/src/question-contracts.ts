@@ -823,7 +823,9 @@ export const questionsBoard = defineOperation({
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String.annotate({ description: 'One thread’s list; without it, the caller’s questions across threads.' })),
     project: Schema.optionalKey(
-      Schema.String.annotate({ description: 'Only the rows of threads in this project, by its folder (as `threads.list` names it); with `threadId`, it changes nothing.' }),
+      Schema.String.annotate({
+        description: 'Only the rows of threads in this project, by its folder (as `threads.list` names it); with `threadId`, it changes nothing.',
+      }),
     ),
     group: Schema.optionalKey(
       QuestionBoardGroup.annotate({

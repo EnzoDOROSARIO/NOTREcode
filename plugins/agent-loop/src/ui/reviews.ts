@@ -418,59 +418,62 @@ export const ReviewsNoDeps = ReviewsDef.make({
         .class(styles.end)
         .attr('data-reviews-end', '')
         .children(
-          h.div
-            .class(styles.column)
-            .children(
-              h.div.class(styles.words).attr('role', 'status').children(h.h2.class(styles.title).children(title), h.p.class(styles.note).children(note)),
-              model.reviews.length > 0 && h.div.class(styles.rows).children(...rows()),
-              others.length > 0 &&
-                h.div
-                  .class(styles.words)
-                  .attr('data-reviews-others', '')
-                  .children(
-                    h.h3.class(styles.group).children('In other threads'),
-                    h.div.class(styles.rows).children(
-                      ...others.map(each =>
-                        h.button
-                          .attr('type', 'button')
-                          .key(`other:${each.id}`)
-                          .class(styles.other)
-                          .attr('data-reviews-other', each.id)
-                          .on('click', ReviewsMessage.Visited({ id: each.id }))
-                          .children(
-                            h.span.class(styles.otherTitle).children(each.title),
-                            h.span.class(styles.otherMeta).children(
-                              [each.threadTitle === '' ? 'A thread without a title' : each.threadTitle, TextKit.plural({ count: each.pictures, one: 'picture' })].join(' · '),
+          h.div.class(styles.column).children(
+            h.div.class(styles.words).attr('role', 'status').children(h.h2.class(styles.title).children(title), h.p.class(styles.note).children(note)),
+            model.reviews.length > 0 && h.div.class(styles.rows).children(...rows()),
+            others.length > 0 &&
+              h.div
+                .class(styles.words)
+                .attr('data-reviews-others', '')
+                .children(
+                  h.h3.class(styles.group).children('In other threads'),
+                  h.div.class(styles.rows).children(
+                    ...others.map(each =>
+                      h.button
+                        .attr('type', 'button')
+                        .key(`other:${each.id}`)
+                        .class(styles.other)
+                        .attr('data-reviews-other', each.id)
+                        .on('click', ReviewsMessage.Visited({ id: each.id }))
+                        .children(
+                          h.span.class(styles.otherTitle).children(each.title),
+                          h.span
+                            .class(styles.otherMeta)
+                            .children(
+                              [
+                                each.threadTitle === '' ? 'A thread without a title' : each.threadTitle,
+                                TextKit.plural({ count: each.pictures, one: 'picture' }),
+                              ].join(' · '),
                             ),
-                          ),
-                      ),
+                        ),
                     ),
                   ),
-              (model.thread !== '' || others.length > 0) &&
-                h.div
-                  .class(dialogClasses.actions)
-                  .children(
-                    left > 0 &&
-                      h.button
-                        .key('next')
-                        .attr('type', 'button')
-                        .class(buttonClasses.primary)
-                        .attr('data-reviews-next', '')
-                        .ref(EndPress)
-                        .on('click', ReviewsMessage.WentOn())
-                        .children('Open the next review'),
-                    left === 0 &&
-                      model.thread !== '' &&
-                      h.button
-                        .key('back')
-                        .attr('type', 'button')
-                        .class(buttonClasses.primary)
-                        .attr('data-reviews-back', '')
-                        .ref(EndPress)
-                        .on('click', ReviewsMessage.Left())
-                        .children('Back to the thread', h.span.class(styles.key).attr('aria-hidden', 'true').children('↵')),
-                  ),
-            ),
+                ),
+            (model.thread !== '' || others.length > 0) &&
+              h.div
+                .class(dialogClasses.actions)
+                .children(
+                  left > 0 &&
+                    h.button
+                      .key('next')
+                      .attr('type', 'button')
+                      .class(buttonClasses.primary)
+                      .attr('data-reviews-next', '')
+                      .ref(EndPress)
+                      .on('click', ReviewsMessage.WentOn())
+                      .children('Open the next review'),
+                  left === 0 &&
+                    model.thread !== '' &&
+                    h.button
+                      .key('back')
+                      .attr('type', 'button')
+                      .class(buttonClasses.primary)
+                      .attr('data-reviews-back', '')
+                      .ref(EndPress)
+                      .on('click', ReviewsMessage.Left())
+                      .children('Back to the thread', h.span.class(styles.key).attr('aria-hidden', 'true').children('↵')),
+                ),
+          ),
         )
     }
 
