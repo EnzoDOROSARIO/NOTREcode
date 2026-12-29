@@ -350,6 +350,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     ...fingerReach,
+    // Reserve the overlay's width so neither the viewport nor the name beside it takes part of the tap.
+    phone: { ...fingerReach.phone, width: '44px', marginInlineStart: 0 },
   }),
   chevron: css.class({
     color: 'fg-subtle',
