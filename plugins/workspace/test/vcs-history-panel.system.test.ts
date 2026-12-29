@@ -135,6 +135,8 @@ describe('VCS graph on jj', () => {
               // Match the reference graph's ~630 px dock without resizing the browser viewport.
               const splitter = page.getByRole('separator', { name: 'Resize the left sidebar' })
               for (let step = 0; step < 6; step += 1) yield* Effect.promise(() => splitter.press('Shift+ArrowRight'))
+              // The panel is drawn a press or two after the dock's width changes: read it once the last press is drawn.
+              yield* Effect.promise(() => page.waitForFunction(selector => (document.querySelector(selector)?.getBoundingClientRect().width ?? 0) >= 600, graphPanel, { timeout: 5_000 }))
               assert.isAtLeast(yield* Effect.promise(() => panel.evaluate(node => node.getBoundingClientRect().width)), 600)
             }
 
