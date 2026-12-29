@@ -113,6 +113,11 @@ describe('Settings as a tab', () => {
           const shootPhone = (name: string) => paths.shoot(small, `settings-r13/settings-phone-${name}.png`)
           yield* openSettings(small, phone)
           yield* shootPhone('01-list')
+          // New floats beside Modified on the tab. A tap must still reach the filter.
+          for (const pressed of ['true', 'false']) {
+            yield* Effect.promise(() => small.locator('#config-modified').tap())
+            yield* seeAttached(small, `#config-modified[aria-pressed="${pressed}"]`)
+          }
           yield* Effect.promise(() => small.locator(`${panel} [data-settings-section="general"]`).click())
           yield* seeVisible(small, `${panel} [data-general-topic="Appearance"]`, 20_000)
           yield* shootPhone('02-general')

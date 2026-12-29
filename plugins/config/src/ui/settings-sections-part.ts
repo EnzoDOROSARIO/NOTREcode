@@ -299,7 +299,18 @@ const styles = {
     fontSize: 'xs',
     fontWeight: 'medium',
   }),
-  tools: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  tools: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    // The Settings tab shares this edge with New. The dialog covers it and a dock keeps New in its bar.
+    phone: {
+      'body:has(#phone-nav:not([data-phone-dock]) [data-phone-new]) [data-settings-panel] #settings-sections-island > &': {
+        marginInlineEnd: '72px',
+      },
+    },
+  }),
   // The section's `Open …` row: one line under the settings it shapes, quiet text until the pointer is on it (VS Code's
   // settings editor names the view a setting belongs to, without a button beside every setting).
   openRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingBlock: 0.5 }),
