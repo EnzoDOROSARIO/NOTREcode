@@ -585,10 +585,10 @@ const askedChange = (options: {
     preserveRowOrder: true,
     rows,
     notes: [
-      'A yes covers exactly the servers shown. Each server runs with the environment and headers above.',
+      'Only the servers and settings shown are approved.',
       ...(options.servers.some(({ stored }) => Option.isSome(stored) &&
         (stored.value.subscribe?.includes(HIDDEN) || stored.value.tools?.includes(HIDDEN)))
-        ? ['The card cannot compare hidden subscriptions or tool names. Equal counts can describe different selections.']
+        ? ['We cannot compare hidden names, even at equal counts.']
         : []),
     ],
   }

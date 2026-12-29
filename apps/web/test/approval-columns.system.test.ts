@@ -48,7 +48,7 @@ describe('approval columns', () => {
                   address: address.textContent,
                   visible: address.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom - 20 && body.scrollTop === 0,
                   more: body.scrollHeight > body.clientHeight,
-                  cue: getComputedStyle(cut, '::before').content,
+                  cue: getComputedStyle(cut, '::before').visibility === 'visible' ? getComputedStyle(cut, '::before').content : '',
                   labels: Array.from(card.querySelectorAll('[role=rowheader]'), label => label.textContent),
                   folded: card.querySelectorAll('[data-long-value]').length,
                 }
@@ -61,16 +61,35 @@ describe('approval columns', () => {
               assert.deepStrictEqual(layout.labels, ['Server ' + name, 'Selected tools', 'Resource subscriptions', 'Secrets it receives'])
               assert.strictEqual(layout.folded, 0)
               if (layout.more) assert.include(layout.cue, 'Scroll for more')
-              const reached = yield* Effect.promise(() => page.locator('#approval').evaluate(card => {
+              const scroller = page.locator('#approval [data-part="approval-body"]')
+              yield* Effect.promise(() => scroller.evaluate(body => { body.scrollTop = body.scrollHeight }))
+              const cue = scroller.locator('[data-part="approval-cut"]')
+              yield* Effect.promise(() => cue.waitFor({ state: 'attached' }))
+              yield* Effect.promise(() => page.waitForFunction(() => {
+                const cut = document.querySelector('#approval [data-part="approval-cut"]')
+                return cut && getComputedStyle(cut, '::before').visibility === 'hidden'
+              }, undefined, { timeout: 5000 }))
+              const clipped = yield* Effect.promise(() => page.locator('#approval').evaluate(card => {
                 const body = card.querySelector('[data-part="approval-body"]')
                 const last = card.querySelector('#approval-change [role=row]:last-child')
+                const notes = card.querySelector('#approval-change-notes')
                 const buttons = card.querySelector('#approval-actions')
-                if (!body || !last || !buttons) return false
-                body.scrollTop = body.scrollHeight
-                return last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1 &&
-                  buttons.getBoundingClientRect().bottom <= window.innerHeight
+                if (!body || !last || !notes?.lastElementChild || !buttons) throw new Error('incomplete approval footer')
+                const view = body.getBoundingClientRect()
+                const actions = buttons.getBoundingClientRect()
+                if (actions.bottom > window.innerHeight || actions.height === 0) return ['answers']
+                if (body.scrollHeight - body.scrollTop - body.clientHeight > 1) return ['scroll position']
+                // Desktop rows use display: contents. Measure the actual text fragments on both layouts.
+                return [...last.children, ...notes.children].flatMap(element => {
+                  const range = document.createRange()
+                  range.selectNodeContents(element)
+                  const rects = Array.from(range.getClientRects())
+                  return rects.length && rects.every(rect => rect.top >= view.top - 1 &&
+                    rect.bottom <= Math.min(view.bottom, actions.top) + 1 &&
+                    rect.left >= view.left - 1 && rect.right <= view.right + 1) ? [] : [element.textContent]
+                })
               }))
-              assert.isTrue(reached, action + ' ' + size + ' last row and answers')
+              assert.deepStrictEqual(clipped, [], action + ' ' + size + ' last row and notes above answers')
             }
             const rows = yield* Effect.promise(() =>
               desktop.locator('#approval-change [role=row]').evaluateAll(elements => elements.slice(1).map(row => {
