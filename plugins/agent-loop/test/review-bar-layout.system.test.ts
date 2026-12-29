@@ -183,12 +183,16 @@ const walk = Effect.fn('review bar walk')(function* (viewport: Viewport, range: 
   yield* next('One row less')
   yield* until('[data-review-diff="sizes"]')
   yield* each('two sizes')
+  // The note under a small picture's title says it is shown at its real size only while it is: Zoom enlarges it.
+  const note = Effect.promise(() => tab.locator('[data-review-small]').filter({ visible: true }).first().innerText().then(text => text.trim()))
   yield* next('A small card')
+  const small = yield* note
   yield* press('[data-review-zoom]')
   yield* until('[data-review-drawn]')
+  const zoomed = yield* note
   yield* each('enlarged')
 
-  return { faults, widths: sweep.length, pageErrors }
+  return { faults, widths: sweep.length, pageErrors, notes: { small, zoomed } }
 })
 
 describe('web: the bar under a review picture', () => {
@@ -197,8 +201,12 @@ describe('web: the bar under a review picture', () => {
       'nothing in it overlaps or is cut, in a desktop window from 768 px up',
       () =>
         Effect.gen(function* () {
-          const { faults, widths, pageErrors } = yield* walk(desktop, { from: windowBreak, to: widest })
+          const { faults, widths, pageErrors, notes } = yield* walk(desktop, { from: windowBreak, to: widest })
           assert.deepStrictEqual(faults.slice(0, 20), [], `${String(faults.length)} faults over ${String(widths)} widths`)
+          assert.deepStrictEqual(notes, {
+            small: 'Small picture: 320 × 200 px, shown at its real size.',
+            zoomed: 'Small picture: 320 × 200 px.',
+          })
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // A dev server, its page, seven states measured at about 120 widths each.
@@ -209,8 +217,12 @@ describe('web: the bar under a review picture', () => {
       'nothing in it overlaps or is cut, on a phone from 390 to 767 px',
       () =>
         Effect.gen(function* () {
-          const { faults, widths, pageErrors } = yield* walk(phone, { from: phone.width, to: windowBreak - 1 })
+          const { faults, widths, pageErrors, notes } = yield* walk(phone, { from: phone.width, to: windowBreak - 1 })
           assert.deepStrictEqual(faults.slice(0, 20), [], `${String(faults.length)} faults over ${String(widths)} widths`)
+          assert.deepStrictEqual(notes, {
+            small: 'Small picture: 320 × 200 px, shown at its real size.',
+            zoomed: 'Small picture: 320 × 200 px.',
+          })
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // A dev server, its page, six states measured at about 40 widths each.

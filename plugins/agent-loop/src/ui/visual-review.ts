@@ -1513,7 +1513,10 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
             .attr('data-review-small', '')
             .children(
               icon(`${iconMasks.triangleAlert} ${styles.smallIcon}`),
-              `Small picture: ${String(shown.width)} × ${String(shown.height)} px, shown at its real size.`,
+              // Zoom enlarges it, and the bar then says by how much: the note must not still claim its real size.
+              model.zoom !== null && model.drawn > 100
+                ? `Small picture: ${String(shown.width)} × ${String(shown.height)} px.`
+                : `Small picture: ${String(shown.width)} × ${String(shown.height)} px, shown at its real size.`,
             ),
         again !== null &&
           h.p
