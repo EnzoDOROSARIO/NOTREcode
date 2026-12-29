@@ -1045,3 +1045,8 @@ These were there before the pull request (probe on main `234f285d`, run `6ef9d76
 - [ ] On a 360 px phone with no turn running, Send reaches past the message box's edge, and the model chip is cut by 4 px (mail 45f19c47). ^pr159ph3
 - [ ] On a tablet the plan chip's × is 24 × 24 px, under the 44 px a finger needs (mail 45f19c47). ^pr159px4
 - [ ] The widest row (718 px) with a running tool, the folder, auto-retry and the gauge has no room for the model's name: its mark stands alone (mail 45f19c47). ^pr159nm5
+
+## Left by the Status rows and stored page links (2026-12-29)
+
+- [ ] On a 390 px phone with open questions in Status, the "Questions · 2 waiting" row at the bottom of the box covers the second question's last answer (its radio and "No"). It is on main already (before picture `.tmp/to-answer/2026-12-29/before/phone-status.webp`, run `2abd5247d8e51292`). Waits because the orchestrator asked to record it, not fix it (mail c4b121b9). Starts with the next work on the Status box on a phone ^phqsrwcv
+- [ ] The "To answer" row in Status (`questions.waiting`, `plugins/agent-loop/src/ui/question-waiting.ts`) has no feature entry and no evidence line in the feature map yet; its system test and pictures are in `plugins/agent-loop/artifacts/question-waiting/`. Waits so the change itself stays small. Starts when the feature map is next refreshed for the agent-loop plugin ^qwfeat2x
