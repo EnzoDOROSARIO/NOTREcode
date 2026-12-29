@@ -9233,6 +9233,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -9240,9 +9243,18 @@ importers:
         specifier: 'catalog:'
         version: 4.2.1
     devDependencies:
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../members
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
 
   plugins/pull-requests-github:
     dependencies:

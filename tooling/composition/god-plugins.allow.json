@@ -635,6 +635,12 @@
       "verdict": "keep",
       "concerns": ["the question drawn over the composer", "the ask modes and their setting"],
       "reason": "The drawer reads the same file list for every mode; the three modes only decide when that list is asked and which answers are shown. The setting and the scenes describe that one behaviour. A second composer adapter would swap the drawer alone, so no part needs its own package yet."
+    },
+    {
+      "plugin": "plugins/prompt-stash",
+      "verdict": "keep",
+      "concerns": ["saved prompts and prompt history"],
+      "reason": "Both lists give the message box a text to use again and hand it over the same way. The history keeps nothing: it is one bounded read of the message store and the popover that draws it, so a package of its own would hold no state and no second implementation."
     }
   ]
 }
