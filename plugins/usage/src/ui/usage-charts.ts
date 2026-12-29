@@ -287,7 +287,14 @@ const lineChart = <M>(
   /** A value's `top` on the plot, in percent: the labels and the grid lines of round ticks share it. */
   const tickTop = (value: number) => ((top - value) / (top - bottom)) * 100
   // With round ticks the grid lines sit at the labels' heights; without them the plot keeps its quarter lines.
-  const gridLines = options.ticks?.map(value => h.div.key(String(value)).class(styles.gridLine).attr('data-part', 'chart-grid').style({ top: `${tickTop(value)}%` })) ?? []
+  const gridLines =
+    options.ticks?.map(value =>
+      h.div
+        .key(String(value))
+        .class(styles.gridLine)
+        .attr('data-part', 'chart-grid')
+        .style({ top: `${tickTop(value)}%` }),
+    ) ?? []
   return h.figure
     .attr('id', options.id)
     .attr('role', 'img')
