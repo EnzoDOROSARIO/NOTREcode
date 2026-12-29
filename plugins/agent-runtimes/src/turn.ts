@@ -1094,9 +1094,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // of a session carried to another account is still on the account its marker names).
     const kept: KeptSession | null = yield* ExternalThreadHistory.latestSession({ threadId: input.threadId, read: [], agent: input.agent })
     const starting = SessionKept.startOf({ kept, sessionId: input.sessionId ?? null, sessionAccount: input.sessionAccount ?? null })
-    /** The session and account the turn last marked (its input's, until a marker is written): a change of either is marked again. */
-    const markedSession = yield* Ref.make<string | null>(starting.session)
-    const markedAccount = yield* Ref.make<string | null>(starting.account)
+    /**
+     * The session and account the turn last marked (its input's, until a marker is written): a change of either is marked again.
+     * A turn that opens a new CLI session (a freshness cause) has marked none yet: the session it starts is not the stored one,
+     * even when the CLI names it the same, so its first session line writes its own marker.
+     */
+    const opensFresh = input.freshCause !== undefined
+    const markedSession = yield* Ref.make<string | null>(opensFresh ? null : starting.session)
+    const markedAccount = yield* Ref.make<string | null>(opensFresh ? null : starting.account)
     /**
      * The window a trial gave a session: the stored one's own, or the one drawn for a session this turn opens. The turn's
      * input holds both, so a resume, a wake and a replay after a restart all read the same one.
