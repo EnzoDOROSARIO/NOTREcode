@@ -19,7 +19,7 @@ import {
   WaitRequests,
 } from '@notrecode/runs/authoring'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
-import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
+import { ServerCalls } from './server-calls.ts'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, ModelError, type ModelMessage, type ModelRequest, modelsLimits, routeAttemptSink } from '@notrecode/models/contracts'
 import { CommandHandoff, CommandNotice, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
@@ -826,7 +826,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             ? []
             : answer.toolCalls.map(call => {
                 const operationId = toolset.operationOf.get(call.name)?.id ?? null
-                const refusal = McpServerAsks.beforeRecord(operationId ?? call.name, call.params)
+                const refusal = ServerCalls.beforeRecord(operationId ?? call.name, call.params)
                 return {
                   callId: call.id,
                   toolName: call.name,
@@ -860,7 +860,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })
         for (const call of toolCalls) {
           const tool = call.operationId ?? call.toolName
-          content.push({ _tag: 'ToolCall', callId: call.callId, tool, input: McpServerAsks.historyInput(tool, call.input) })
+          content.push({ _tag: 'ToolCall', callId: call.callId, tool, input: ServerCalls.historyInput(tool, call.input) })
         }
         const change = answer.finish === undefined ? undefined : yield* modelChangeFor(answer.finish)
         if (change !== undefined) content.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
@@ -873,7 +873,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         yield* recorder.record({ name: `step:${step}:model`, prompt, toolset, calls: toolCalls, threadId: input.threadId, params, as })
         for (const call of toolCalls) {
           const operationId = call.operationId ?? call.toolName
-          const shown = McpServerAsks.historyInput(operationId, call.input)
+          const shown = ServerCalls.historyInput(operationId, call.input)
           yield* deps.publish({ _tag: 'ToolCalled', ...base, step, callId: call.callId, operationId, input: shown })
         }
         yield* deps.publish({
@@ -1098,7 +1098,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           const request = {
             tool: operation.id,
             ...(change === undefined ? {} : { untilActivity: `${at}:approved` }),
-            input: change === undefined ? call.input : McpServerAsks.historyInput(operation.id, call.input),
+            input: change === undefined ? call.input : ServerCalls.historyInput(operation.id, call.input),
             alike: alike.map(each => ({ callId: each.callId, input: each.input })),
             cwd: yield* callDirectory(call.input, as),
             agent: agent.id,

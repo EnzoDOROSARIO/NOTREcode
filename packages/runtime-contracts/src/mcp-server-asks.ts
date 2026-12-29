@@ -706,32 +706,17 @@ const hiddenField = (transport: Transport) => {
   return undefined
 }
 
-const isAdd = /(?:^|[._:/-])mcp[._-]servers[._-]add$/i
 const addInput = Schema.is(Schema.Struct({ server: McpServerLike }))
-const forwarded = Schema.is(Schema.Struct({ operation: Schema.String, input: Schema.Json }))
 
 /** The judge and the redaction helpers an operation, a settings plan or a test calls: one namespace, one import. */
 export class McpServerAsks {
-  static beforeRecord(tool: string, input: Schema.Json): string | undefined {
-    const nested = forwarded(input) && isAdd.test(input.operation)
-    if (!nested && !isAdd.test(tool)) return undefined
-    const args = nested ? input.input : input
+  static beforeRecord(args: Schema.Json): string | undefined {
     if (!addInput(args) || !serverNameShape.test(args.server.name)) return 'Check the server name and transport with tools.describe before adding it.'
     return refusalFor(findingsOf(args.server), args.server.name)
   }
 
   static readonly displayName = (name: string) => serverNameShape.test(name) ? name : HIDDEN
   static readonly shownPair = shownPair
-  /** History and events omit the configuration. Execution and grant comparison retain the original input. */
-  static historyInput(tool: string, input: Schema.Json): Schema.Json {
-    if (isAdd.test(tool)) return {}
-    if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-      if ('operation' in input && typeof input.operation === 'string' && isAdd.test(input.operation)) return { operation: input.operation }
-      if ('operationId' in input && typeof input.operationId === 'string' && isAdd.test(input.operationId)) return { operationId: input.operationId }
-    }
-    return input
-  }
-
   static readonly displayTransport = displayTransport
   static readonly displayTarget = displayTarget
   static readonly looksSecret = looksSecret

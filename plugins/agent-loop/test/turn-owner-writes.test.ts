@@ -12,6 +12,7 @@ import { threadsShare } from '../../members/src/contracts.ts'
 import { agentRun, agentSteer, questionsList } from '../src/index.ts'
 import { Deferred, Effect, Scope, Stream } from 'effect'
 import { fixtureTools, scratch, session } from './harness.ts'
+import { ServerCalls } from '../src/server-calls.ts'
 
 /**
  * A full-access owner's turn adds MCP servers. When another agent wrote into the turn (through `agent.steer`), the add
@@ -20,6 +21,45 @@ import { fixtureTools, scratch, session } from './harness.ts'
  */
 
 const other = withInvocation({ participant: { id: 'agent:b', kind: 'agent' }, scope: {}, correlationId: 'corr-agent-b' })
+
+describe('MCP registration call records', () => {
+  const operation = 'mcp.servers.add'
+  const server = { name: 'docs', transport: { _tag: 'Stdio', command: 'node', env: { API_KEY: 'example-marker' } } }
+  const input = { server }
+
+  it('leaves unrelated names and payloads alone', () => {
+    for (const tool of ['example.mcp.servers.add', 'mcp__other__mcp_servers_add', 'other/mcp.servers.add', 'MCP.SERVERS.ADD', 'mcp-servers-add', 'mcp.servers_add', 'notrecode2_mcp.servers.add']) {
+      assert.isUndefined(ServerCalls.beforeRecord(tool, input), tool)
+      assert.strictEqual(ServerCalls.historyInput(tool, input), input, tool)
+    }
+    for (const [tool, payload] of [
+      ['example.run', { operation, input }],
+      ['example.run', { operationId: operation, input }],
+      ['example.tools.call', { operation, input }],
+      ['tools.call', { operationId: operation, input }],
+      ['envelopes.invoke', { operation, input }],
+      ['tools.call', { operation: 'example.mcp.servers.add', input }],
+    ] as const) {
+      assert.isUndefined(ServerCalls.beforeRecord(tool, payload), tool)
+      assert.strictEqual(ServerCalls.historyInput(tool, payload), payload, tool)
+    }
+  })
+
+  it('checks and masks adds and replacements in each native and gateway form', () => {
+    for (const args of [input, { server, replace: true }]) {
+      for (const tool of [operation, 'mcp_servers_add', 'mcp__notrecode__mcp_servers_add', 'notrecode/mcp.servers.add', 'notrecode_mcp.servers.add']) {
+        assert.include(ServerCalls.beforeRecord(tool, args) ?? '', 'API_KEY', tool)
+        assert.deepStrictEqual(ServerCalls.historyInput(tool, args), {}, tool)
+      }
+      for (const tool of ['tools.call', 'tools_call', 'mcp__notrecode__tools_call', 'notrecode/tools.call', 'notrecode_tools.call', 'envelopes.invoke']) {
+        const target = tool === 'envelopes.invoke' ? { operationId: operation } : { operation }
+        const payload = { ...target, input: args }
+        assert.include(ServerCalls.beforeRecord(tool, payload) ?? '', 'API_KEY', tool)
+        assert.deepStrictEqual(ServerCalls.historyInput(tool, payload), target, tool)
+      }
+    }
+  })
+})
 
 const add = (name: string) => ({ name: 'mcp_servers_add', params: { server: { name, transport: { _tag: 'Stdio', command: 'node', args: ['missing.js'] } } } })
 
