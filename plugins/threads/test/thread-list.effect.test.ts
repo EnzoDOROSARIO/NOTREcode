@@ -2961,7 +2961,7 @@ describe('the thread list empty drafts', () => {
   )
 
   // Owner 2026-12-20: a subagent two levels under a folded lead ran and drew nowhere: no Active section, no row.
-  it.effect('a pinned parent shows all twenty workers once, folded, opened and folded again', () =>
+  it.effect('a pinned parent keeps its twenty workers inside a manual fold', () =>
     Effect.gen(function* () {
       const workers = Array.from({ length: 20 }, (_, i) => thread(`worker-${i}`, 20 - i))
       const s = yield* loadedScene([thread('lead', 21), ...workers], { facts: 'pending' })
@@ -2983,19 +2983,18 @@ describe('the thread list empty drafts', () => {
       const header = Locator.attr('id', 'section-running')
       for (const folded of [true, false, true]) {
         s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-        if (folded) s.expect(Locator.inside(header, Locator.attr('data-part', 'section-count'))).toHaveText('20')
-        else s.expect(header).toBeAbsent()
+        s.expect(header).toBeAbsent()
         for (const { id } of workers) {
           const row = Locator.attr('data-thread', id)
-          s.expect(row).toHaveCount(1)
-          s.expect(Locator.inside(Locator.attr('data-section', folded ? 'running' : 'pinned'), row)).toExist()
+          s.expect(row).toHaveCount(folded ? 0 : 1)
+          if (!folded) s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), row)).toExist()
         }
       }
     }),
   )
 
   // Owner 2026-12-26: folding the lead drew it again as a row under Running, with its parents' names on a second line.
-  it.effect('scene: a running subagent at any depth is drawn under its parents, and once in Running when folded', () =>
+  it.effect('scene: a manual fold keeps a running grandchild inside and reopening restores its place', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'lead'))).toExist()
@@ -3032,13 +3031,13 @@ describe('the thread list empty drafts', () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'mid')).toBeAbsent()
       const grand = Locator.attr('data-thread', 'grand')
-      s.expect(Locator.inside(Locator.attr('data-section', 'running'), grand)).toHaveCount(1)
+      s.expect(grand).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(grand).toHaveCount(1)
       s.expect(grand).toHaveAttribute('data-child-of', 'mid')
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      s.expect(grand).toHaveCount(1)
+      s.expect(grand).toBeAbsent()
       s.expect(Locator.inside(lead, Locator.attr('data-part', 'row-detail'))).toHaveText('1 running')
     }),
   )
@@ -4617,7 +4616,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(inRow('orphan', 'row-note')).toHaveText('Archived lead')
 
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      for (const id of works) oneLine(id)
+      for (const id of works) s.expect(Locator.attr('data-thread', id)).toBeAbsent()
       s.expect(inRow('lead', 'row-detail')).toHaveText('2 running')
       // One that asks for the person is never folded away.
       s.expect(Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'asks'))).toExist()
@@ -4670,8 +4669,7 @@ describe("a thread's sub-threads in the list", () => {
         s.expect(mark('lead')).toHaveText('Its subagents are running')
         for (const id of waits) s.expect(Locator.attr('data-thread', id)).toBeAbsent()
         for (const id of works) {
-          s.expect(Locator.attr('data-thread', id)).toHaveCount(1)
-          if (expanded === 'false') s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', id))).toExist()
+          if (expanded === 'false') s.expect(Locator.attr('data-thread', id)).toBeAbsent()
           else {
             s.expect(mark(id)).toHaveAttribute('data-state', 'working')
             s.expect(Locator.attr('data-thread', id)).toHaveAttribute('data-child-of', 'lead')
@@ -4760,7 +4758,7 @@ describe("a thread's sub-threads in the list", () => {
       nested()
       says('3 · 1 in line · 1 on build-box', '3')
       fold()
-      drawn(1)
+      drawn(0)
       says('3 · 1 in line · 1 on build-box', '3')
 
       choose('parents')
@@ -4773,21 +4771,25 @@ describe("a thread's sub-threads in the list", () => {
       choose('subagents')
       says('3 · 1 in line · 1 on build-box', '3')
       fold()
-      drawn(1)
+      drawn(0)
       says('3 · 1 in line · 1 on build-box', '3')
     }),
   )
 
   it.effect('scene: Running shows is kept on this device, and a subagent it takes off the list leaves the selection', () =>
     Effect.gen(function* () {
-      const { s, fold } = yield* mixedTree
-      fold()
+      yield* foldedSubagents
+      const { s, drawn } = yield* mixedTree
+      drawn(1)
       const picked = Locator.attr('id', 'selection-count')
       s.click(Locator.attr('id', 'thread-select-start'))
       for (const id of ['alone', 'works']) s.click(Locator.inside(Locator.attr('data-thread', id), Locator.attr('type', 'checkbox')))
       s.expect(picked).toHaveText('2 selected')
       s.childEmit(Menu, 'view-menu-running', MenuEvents.Picked({ value: 'running:parents' }))
-      s.expectExact(RememberListDisplay.make({ display: { runningShows: 'parents' } })).resolve(RememberListDisplay, Component.noop)
+      s.expectExact(RememberListDisplay.make({ display: { dense: true, modelNames: false, expandSubagents: false, runningShows: 'parents' } })).resolve(
+        RememberListDisplay,
+        Component.noop,
+      )
       s.expect(picked).toHaveText('1 selected')
     }),
   )

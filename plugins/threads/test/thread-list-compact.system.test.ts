@@ -4,8 +4,7 @@ import { fill, openSession, openThreads, platform, press, seeText, seeVisible, t
 
 /**
  * Compact rows with subagents at work, in the real app at 1280 and 390 px (owner 2026-12-26: "our compact rows used to be
- * .. actually compact"): each running subagent is one line under its parent, and folding the parent moves them to Running
- * without duplicating them, or leaves them on the parent's line when Display › Running shows says so.
+ * .. actually compact"): each running subagent is one line under its parent. A manual fold leaves the count on the parent.
  *
  * The head above the list is measured too: "All threads" stays whole from the toolbar's 22 rem threshold up, at every
  * sidebar width from the default down to 224 px (six keyboard presses; narrower is not measured here), and a saved
@@ -123,7 +122,7 @@ const headProblems = (where: string, head: Head, minimum: number, title: 'whole'
 describe('web: compact rows with subagents at work', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws each running subagent on one line under its parent, and once in Running when the parent is folded',
+      'draws each running subagent on one line and keeps it inside a manual fold',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -204,7 +203,7 @@ describe('web: compact rows with subagents at work', () => {
             const head = yield* readHead(page)
             problems.push(...headProblems(`${viewport.name}, default width`, head, viewport.name === 'phone' ? 44 : 28, 'whole'))
             const toggle = page.locator(`[data-row-children="${lead}"]`)
-            if ((yield* Effect.promise(() => toggle.getAttribute('aria-expanded'))) === 'false') yield* Effect.promise(() => toggle.click())
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
             for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`, 30_000)
             yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-opened.png`)
@@ -260,12 +259,9 @@ describe('web: compact rows with subagents at work', () => {
             yield* Effect.promise(() => toggle.click())
             yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="false"]`)
             yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
+            yield* seeText(page, `#threads [data-thread="${lead}"] [data-part="row-detail"]`, '4 running')
+            for (const id of running) yield* Effect.promise(() => row(id).waitFor({ state: 'detached' }))
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-folded.png`)
-            const tide = row(running[3]!).locator('[data-part="row-title"]')
-            assert.ok(
-              yield* Effect.promise(() => tide.evaluate(el => el.scrollWidth <= el.clientWidth)),
-              `${viewport.name} clips the tide title beside its parent`,
-            )
             const alone = yield* Effect.forEach(running, id => Effect.promise(() => row(id).count()))
             measured.push({ at: viewport.name, opened, finished, alone: alone.reduce((sum, count) => sum + count, 0) })
             // Display › Running shows: the list behind the menu changes at the pick, with no reload.
@@ -301,7 +297,9 @@ describe('web: compact rows with subagents at work', () => {
             yield* sameNumber()
             yield* paths.shoot(page, `thread-list-compact-${viewport.name}-parents.png`)
             yield* choose('Every subagent')
-            for (const id of running) yield* seeVisible(page, `#threads [data-thread="${id}"]`)
+            for (const id of running) assert.strictEqual(yield* Effect.promise(() => row(id).count()), 0)
+            yield* Effect.promise(() => toggle.click())
+            for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`)
             yield* sameNumber()
 
             const done = page.locator(`[data-row-done="${lead}"]`)
@@ -402,6 +400,24 @@ describe('web: compact rows with subagents at work', () => {
           })
           const desktop = viewports[0]!
           const phone = viewports.find(({ name }) => name === 'phone')!
+
+          // With automatic opening off, Every subagent still shows each task beside its parent name.
+          for (const viewport of [desktop, phone]) {
+            const page = yield* open(viewport)
+            yield* Effect.promise(() =>
+              page.evaluate(() => globalThis.localStorage.setItem('notrecode.thread-list.display', JSON.stringify({ expandSubagents: false }))),
+            )
+            yield* Effect.promise(() => page.reload())
+            yield* openThreads(page, viewport)
+            const task = `#threads [data-thread="${running[3]}"]`
+            yield* seeVisible(page, `${task} [data-part="row-note"]`)
+            const tide = page.locator(`${task} [data-part="row-title"]`)
+            assert.ok(
+              yield* Effect.promise(() => tide.evaluate(el => el.scrollWidth <= el.clientWidth)),
+              `${viewport.name} clips the tide title beside its parent`,
+            )
+            yield* Effect.promise(() => page.close())
+          }
 
           // Watch the same turns on both screens. A new sibling may insert one row, once.
           const screens = yield* Effect.forEach([desktop, phone], viewport =>
@@ -510,7 +526,7 @@ describe('web: compact rows with subagents at work', () => {
               `each running subagent is one ${line} px line (${at}: ${opened.join(', ')})`,
             )
             assert.strictEqual(finished, 0, `a running subagent draws no line for its finished ones (${at})`)
-            assert.strictEqual(alone, tasks.length, `each running child appears once (${at})`)
+            assert.strictEqual(alone, 0, `the manual fold keeps every working child inside (${at})`)
           }
           assert.deepStrictEqual(problems, [], `the head at every width (${problems.length} problems)`)
           assert.deepStrictEqual(pageErrors, [])

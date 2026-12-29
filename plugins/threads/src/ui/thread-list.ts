@@ -2146,8 +2146,8 @@ const namedThreads = (model: Pick<ActiveInput, 'counts' | 'filter'>): Counts['ac
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
  * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
  * a folded section leaves out, one behind "N finished", or a line of the item under a row (it nests nothing) draws
- * no subagent, so its subagents are here. A folded parent draws no children: its working ones are here too, or stay on
- * its own line (`RunningGroup.draws`). One that asks for the
+ * no subagent, so its subagents are here. A manual fold keeps work on the parent's line. Otherwise
+ * `RunningGroup.draws` follows the display choice. One that asks for the
  * person is never folded away. One that rests is not: its parent's "N waiting" line stands for it. The sections are the state grouping's, under All and Running.
  * The Running filter also draws here, in any grouping, a running thread no loaded page holds.
  */
@@ -2203,7 +2203,13 @@ const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread:
       )
         return []
       const underFolded = entry.ancestors.some(ancestor => folded.has(ancestor))
-      if (!RunningGroup.draws(model.runningShows, { working: stateOfModel(model, thread.id) === 'working' || rows.lingering(thread.id), underFolded }))
+      const manual = underFolded && entry.ancestors.some(id => folded.has(id) && model.foldedParents.includes(id))
+      if (
+        !RunningGroup.draws(manual ? 'parents' : model.runningShows, {
+          working: stateOfModel(model, thread.id) === 'working' || rows.lingering(thread.id),
+          underFolded,
+        })
+      )
         return []
       // Drawn here, it draws its own opened subagents under it.
       covered.add(thread.id)
