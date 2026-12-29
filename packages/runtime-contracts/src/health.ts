@@ -200,13 +200,10 @@ const StartTarget = Schema.Struct({
   ),
 })
 
-/**
- * Asks the same way `threads.create` asks: it declares no `asksAs`, `personOnly` or `changesFiles`, because it does
- * nothing a person has not asked for and writes only the thread it makes; like `threads.create` it runs only when asked.
- */
 export const healthStartThread = defineOperation({
   id: 'health.startThread',
   kind: 'mutation',
+  asksAs: 'starts a thread with an unsent draft about a Health finding',
   exposure: ['default'],
   description:
     'Start a thread for one failing row (`key`) or one warning or failing check (`check`): its message is written, not sent; an open one is returned (`existed`). Runs only when the user asked.',
