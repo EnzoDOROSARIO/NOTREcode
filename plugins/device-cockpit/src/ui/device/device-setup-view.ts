@@ -634,12 +634,7 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
     .class(styles.stepContent)
     .children(
       h.div.class(styles.switchRow).children(
-        h.div
-          .class(styles.switchText)
-          .children(
-            h.h3.class(styles.heading).children('Allow agent control'),
-            h.p.class(styles.text).children(agentAccessNotice),
-          ),
+        h.div.class(styles.switchText).children(h.h3.class(styles.heading).children('Allow agent control'), h.p.class(styles.text).children(agentAccessNotice)),
         switchControl(h, {
           id: 'device-setup-agent',
           label: 'Allow agents to control devices',

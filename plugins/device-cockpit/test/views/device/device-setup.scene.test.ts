@@ -124,7 +124,9 @@ describe('DeviceSetup scene', () => {
       s.click(HtmlLocator.role('button', { name: 'Continue' }))
 
       s.expect(HtmlLocator.role('heading', { level: 3, name: 'Allow agent control' })).toExist()
-      s.expect(Locator.attr('data-setup-step', '2')).toHaveText(/Screenshots go to the agent’s model provider, and the agent can tap, type and change settings on the device\./)
+      s.expect(Locator.attr('data-setup-step', '2')).toHaveText(
+        /Screenshots go to the agent’s model provider, and the agent can tap, type and change settings on the device\./,
+      )
       s.expect(Locator.attr('data-setup-step', '2')).toHaveText(/stops normal agent use.*free shell on this computer can get around it/)
       s.expect(HtmlLocator.role('button', { name: 'Done' })).toBeDisabled(false)
       s.click(HtmlLocator.role('switch', { name: 'Allow agents to control devices' })).expectExact(

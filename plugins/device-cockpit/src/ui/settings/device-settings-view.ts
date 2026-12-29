@@ -267,12 +267,7 @@ export const DeviceSettingsContent = (h: Html.H<DeviceSettingsMessage>, model: D
               h.div.class(styles.titleLine).children(h.p.class(styles.title).children('Agents can use devices')),
               h.p
                 .class(styles.description)
-                .children(
-                  agentAccessNotice,
-                  ' agent-device ',
-                  versionTrigger(h, toolOptions, 'agent'),
-                  ...pendingStatus(h, agentPending),
-                ),
+                .children(agentAccessNotice, ' agent-device ', versionTrigger(h, toolOptions, 'agent'), ...pendingStatus(h, agentPending)),
               h.p
                 .class(styles.description)
                 .children('Not a security lock: it stops normal agent use, but an agent with a free shell on this machine can get around it.'),

@@ -151,8 +151,7 @@ describe('what changes the code that runs here, or runs on another machine', () 
 
       assert.include(yield* tried('device.open', {}), 'ApprovalRequired')
       assert.include(yield* tried('device.close', { shutdown: true }), 'ApprovalRequired')
-      for (const unreadable of [{ shutdown: 'yes' }, { shutdown: 1 }, 'close', null])
-        assert.include(yield* tried('device.close', unreadable), 'InvalidInput')
+      for (const unreadable of [{ shutdown: 'yes' }, { shutdown: 1 }, 'close', null]) assert.include(yield* tried('device.close', unreadable), 'InvalidInput')
       assert.deepStrictEqual(ran, [])
 
       yield* tried('device.close', {})
