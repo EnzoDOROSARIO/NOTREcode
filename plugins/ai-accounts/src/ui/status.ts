@@ -636,8 +636,8 @@ const overflowReserve = 34
 const ChipFit = Schema.Struct({ shown: Schema.Number, of: Schema.Number })
 type ChipFit = typeof ChipFit.Type
 
-/** The ids of every chip the bar lists, folded ones too, as its row carries them (`data-chips`). */
-const decodeChipIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+/** Include folded chips, whose labels can change while there is no box to observe. */
+const decodeChipKeys = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, key: Schema.String }))))
 
 /**
  * How many chips the bar's one line takes, each time that changes: the rest fold into its "+N" chip
@@ -655,7 +655,7 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
         // Each box is observed once: observing reports its size at once, so observing again on every measure would loop.
         const observed = new WeakSet<Element>()
         // Each chip's width when it was last drawn: a folded chip is not in the page, and it still needs its place back.
-        const widths = new Map<string, number>()
+        const widths = new Map<string, { key: string; width: number }>()
         const observe = (target: Element) => {
           if (observed.has(target)) return
           observed.add(target)
@@ -667,17 +667,24 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
           if (row === null) return
           const layout = getComputedStyle(row)
           const gap = Number.parseFloat(layout.columnGap) || 0
+          const listed = decodeChipKeys(row.getAttribute('data-chips'))
+          const keys = new Map(listed.map(each => [each.id, each.key]))
+          for (const [id, cached] of widths) {
+            if (keys.get(id) !== cached.key) widths.delete(id)
+          }
           let overflow = 0
           for (const child of row.children) {
             const chip = child.matches('[data-account-chip]') ? child : child.querySelector('[data-account-chip]')
             if (chip !== null) {
-              widths.set(chip.getAttribute('data-account-chip') ?? '', chip.getBoundingClientRect().width)
+              const id = chip.getAttribute('data-account-chip') ?? ''
+              const key = keys.get(id)
+              if (key !== undefined) widths.set(id, { key, width: chip.getBoundingClientRect().width })
               observe(chip)
               continue
             }
             if (child.getAttribute('data-part') === 'account-overflow') overflow = child.getBoundingClientRect().width
           }
-          const chips = decodeChipIds(row.getAttribute('data-chips')).map(id => ({ width: widths.get(id) ?? overflowReserve }))
+          const chips = listed.map(({ id }) => ({ width: widths.get(id)?.width ?? overflowReserve }))
           const of = chips.length
           const wraps = layout.flexWrap === 'wrap'
           // The bar's element asks for the width of every chip, folded ones too, and shrinks to what the bar has. Sized by
@@ -692,7 +699,7 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
         }
         // A chip that loads, or redraws as other words ("88%" to "9%"), changes the row's boxes.
         const changed = new MutationObserver(() => measure())
-        changed.observe(element, { childList: true, subtree: true, characterData: true })
+        changed.observe(element, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-chips'] })
         measure()
         return () => {
           resized.disconnect()
@@ -2092,6 +2099,12 @@ export const AccountStatusNoDeps = StatusDef.make({
     const overflowWords = folded.length === 1 ? '1 more account, no room in the bar' : `${folded.length} more accounts, no room in the bar`
     const mark = (each: Chip) => chipMark(h, each)
     const shortNames = shortNamesOf(model.chips)
+    const chipLabel = (each: Chip) => model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name
+    const chipKeys = listed.map(each => {
+      const { words, reset, metered } = QuotaSummary.segment(quotaOf(each), model.now)
+      const key = JSON.stringify([model.prefs.shortNames, chipLabel(each), each.kind, each.inUse, each.working, words, reset, metered])
+      return { id: each.id, key }
+    })
     const tipLines = (each: Chip) => [
       h.span.class(styles.tipName).children(each.name),
       ...(each.enabled ? [] : [h.span.children('Off · not used for model routing')]),
@@ -2155,7 +2168,7 @@ export const AccountStatusNoDeps = StatusDef.make({
                   mark(each),
                   h.span
                     .class(model.prefs.shortNames ? styles.name : styles.longName)
-                    .children(model.prefs.shortNames ? (shortNames.get(each.id) ?? '') : each.name),
+                    .children(chipLabel(each)),
                   // No known percentage, no meter: a mark and a word, never an empty bar that reads as a spent account.
                   ...(segment.metered
                     ? [
@@ -2239,7 +2252,7 @@ export const AccountStatusNoDeps = StatusDef.make({
           .class(styles.row)
           .attr('id', rowId)
           .attr('data-part', 'account-status')
-          .attr('data-chips', JSON.stringify(listed.map(each => each.id)))
+          .attr('data-chips', JSON.stringify(chipKeys))
           .on('mouseenter', Message.EnteredBar())
           .on('mouseleave', Message.LeftBar())
           .on('pointerdown', ({ pointerType }) => Message.PressedBar({ touch: pointerType === 'touch' }))

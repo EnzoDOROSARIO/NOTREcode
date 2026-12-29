@@ -427,7 +427,10 @@ describe('web: the account chips in the status bar', () => {
           const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), { artifacts, env: yield* onFixtureClis({}) })
           // Neither account has a reading yet, and by default the bar draws only accounts whose quota it can name.
           yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
-          for (const id of ['claude-mine', 'claude-spare']) yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude' })])
+          for (const id of ['claude-mine', 'claude-spare']) {
+            const displayName = id === 'claude-mine' ? 'Claude 1' : 'Claude Spare Office'
+            yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude', displayName })])
+          }
           yield* notreCli(home, [
             'config',
             'set',
@@ -549,6 +552,33 @@ describe('web: the account chips in the status bar', () => {
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('#account-chip-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
           yield* paths.shoot(page, 'account-status/chips-back-desktop.png')
+          // A folded chip has no box for ResizeObserver. Rename it in the cards and give
+          // the bar enough room for the new label, but less than the old pair needed.
+          yield* Effect.promise(async () => {
+            await chips.first().click({ button: 'right' })
+            await page.locator('#account-chip-menu [data-chip-action="short-names"]').click()
+            await page.locator('#account-chip-menu').waitFor({ state: 'hidden' })
+            await returning.filter({ hasText: returningName ?? 'Claude 2' }).waitFor({ timeout: 5000 })
+            const host = page.locator('[data-gives-way]:has([data-part="account-status"])')
+            const limit = (width: number) => host.evaluate((node, size) => {
+              if (node instanceof HTMLElement) node.style.maxWidth = `${size}px`
+            }, width)
+            const first = await chips.first().evaluate(node => node.getBoundingClientRect().width)
+            const second = await returning.evaluate(node => node.getBoundingClientRect().width)
+            await limit(first + 44)
+            await overflow.filter({ hasText: '+1' }).waitFor({ timeout: 5000 })
+            await chips.first().click()
+            await page.locator('[data-account-card-menu="claude-spare"]').click()
+            await page.locator('[data-account-card-menu-for="claude-spare"] [data-menu-item="rename"]').click()
+            const field = page.locator('[data-rename="claude-spare"]')
+            await field.fill('B')
+            await field.press('Enter')
+            await page.locator('[data-account-card="claude-spare"] [data-part="account-card-name"]').filter({ hasText: /^B$/ }).waitFor()
+            await page.keyboard.press('Escape')
+            await limit(first + second - 20)
+            await returning.waitFor({ timeout: 5_000 })
+            await overflow.waitFor({ state: 'detached', timeout: 5_000 })
+          })
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, a few CLI runs and Chromium.
