@@ -1454,11 +1454,11 @@ describe('the status bar account chips', () => {
         spent('codex-alpha', 'Alpha', 10),
         spent('codex-beta', 'Beta', 20),
         spent('codex-spent', 'Spent', 100),
-        spent('codex-gone', 'Spent too', 100),
+        spent('codex-spent-too', 'Spent too', 100),
       ])
       s.expect(Locator.attr('data-part', 'account-cards-grid')).toHaveText(/Alpha.*Beta.*Spent.*Spent too/su)
       s.mounted(DragRows, { _tag: 'Drop', id: 'codex-alpha', index: 3 })
-        .expectExact(SavePrefs.make({ prefs: minePrefs(['codex-beta', 'codex-alpha', 'codex-spent', 'codex-gone']), restore: beforeDrop }))
+        .expectExact(SavePrefs.make({ prefs: minePrefs(['codex-beta', 'codex-alpha', 'codex-spent', 'codex-spent-too']), restore: beforeDrop }))
         .resolve(SavePrefs, AccountStatusMessage.SavedPrefs())
         .expect(Locator.attr('data-part', 'account-cards-grid'))
         .toHaveText(/Beta.*Alpha.*Spent.*Spent too/su)

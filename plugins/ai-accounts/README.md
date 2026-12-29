@@ -71,8 +71,8 @@ A right click on a card (a long press, the menu key, its ⋯) opens the account 
 (`src/ui/account-menu.ts`), plus Hide from this list and "Move earlier in this list" / "Move later in this list": Hide
 writes `ai-accounts.usageHidden` and leaves the account on, with Undo in its toast; the moves change only the display
 order, never which account routing tries first.
-The bar and the cards share one order (`src/ui/account-order.ts`): pinned, most quota left first, unread, spent by soonest
-reset, signed out, off. `web.statusChips.sort` is `most-left` (default) or `mine`, the order a person arranged; a line
+The bar and the cards share one order (`src/ui/account-order.ts`): pinned, most quota left first, spent by soonest
+reset, unread, signed out, off. Account IDs break ties. `web.statusChips.sort` is `most-left` (default) or `mine`, the order a person arranged; a line
 under the cards says which order is active (Most left first / My order) and switches between them without losing the
 saved order, and a move from a chip or card menu switches to "My order". A card is dragged into place by its grip (shown
 on hover or keyboard focus on desktop, always on a phone), moved with Alt+arrows while focus is on any of its buttons, or

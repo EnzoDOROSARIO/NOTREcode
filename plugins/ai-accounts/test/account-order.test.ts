@@ -41,7 +41,7 @@ describe('AccountOrder.groupOf', () => {
 })
 
 describe('AccountOrder.sorted', () => {
-  it('orders usable 99 before usable 40 before unread, then spent soonest reset first, then signed out before off', () => {
+  it('orders usable 99 before usable 40, then spent soonest reset first, then unread, then signed out before off', () => {
     const sorted = AccountOrder.sorted({
       accounts: [
         account('usable-40', { windows: [window(60, { resetsAt: now + 2 * hour })] }),
@@ -58,7 +58,7 @@ describe('AccountOrder.sorted', () => {
     })
     assert.deepStrictEqual(
       sorted.map(each => each.id),
-      ['usable-99', 'usable-40', 'unread', 'spent-soon', 'spent-late', 'spent-unknown', 'out', 'off'],
+      ['usable-99', 'usable-40', 'spent-soon', 'spent-late', 'spent-unknown', 'unread', 'out', 'off'],
     )
   })
 
@@ -74,8 +74,19 @@ describe('AccountOrder.sorted', () => {
     })
     assert.deepStrictEqual(
       sorted.map(each => each.id),
-      ['on-signed-out', 'off-signed-out', 'off'],
+      ['on-signed-out', 'off', 'off-signed-out'],
     )
+  })
+
+  it('keeps spent accounts ahead of pending and signed-out accounts in either arrival order', () => {
+    const accounts = [account('away', { windows: [] }), account('spent', { windows: [window(100)] }), account('b'), account('a')]
+    for (const signedOut of [false, true]) {
+      const reading = accounts.map(each => each.id === 'away' ? { ...each, signedOut } : each)
+      for (const arrivals of [reading, reading.toReversed()]) {
+        const sorted = AccountOrder.sorted({ accounts: arrivals, prefs: prefs(), now })
+        assert.deepStrictEqual(sorted.map(each => each.id), ['a', 'b', 'spent', 'away'])
+      }
+    }
   })
 
   it('breaks equal usable readings by the sooner reset', () => {

@@ -26,7 +26,7 @@ interface Placement {
   readonly group: Group
 }
 
-const groupRank = { usable: 0, unread: 1, spent: 2, out: 3 } satisfies Record<Group, number>
+const groupRank = { usable: 0, spent: 1, unread: 2, out: 3 } satisfies Record<Group, number>
 
 const bindingWindow = (account: OrderAccount, now: number) => QuotaSummary.bindingWindow(account.windows, now)
 
@@ -59,7 +59,8 @@ const compareWithin = (a: OrderAccount, b: OrderAccount, group: Group, now: numb
 const compareMostLeft = (a: OrderAccount, b: OrderAccount, now: number) => {
   const left = groupOf(a, now)
   const right = groupOf(b, now)
-  return left === right ? compareWithin(a, b, left, now) : groupRank[left] - groupRank[right]
+  if (left !== right) return groupRank[left] - groupRank[right]
+  return compareWithin(a, b, left, now) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
 const compareMine = (a: OrderAccount, b: OrderAccount, now: number, order: ReadonlyArray<string>) => {
@@ -85,11 +86,12 @@ const sorted = <A extends OrderAccount>(options: {
     const aPinned = pinned.has(a.id)
     const bPinned = pinned.has(b.id)
     if (aPinned !== bPinned) return aPinned ? -1 : 1
-    if (aPinned) return mine ? compareMine(a, b, now, prefs.order) : compareMostLeft(a, b, now)
+    if (!mine) return compareMostLeft(a, b, now)
+    if (aPinned) return compareMine(a, b, now, prefs.order)
     const left = groupOf(a, now)
     const right = groupOf(b, now)
     if (left !== right) return groupRank[left] - groupRank[right]
-    return mine && left === 'usable' ? compareMine(a, b, now, prefs.order) : compareWithin(a, b, left, now)
+    return left === 'usable' ? compareMine(a, b, now, prefs.order) : compareMostLeft(a, b, now)
   })
 }
 
