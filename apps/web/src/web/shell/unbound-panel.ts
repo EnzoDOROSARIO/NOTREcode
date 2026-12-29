@@ -21,7 +21,7 @@ const UnboundMessage = UiSchema.TaggedEnum({
 const UnboundEvents = UiSchema.TaggedEnum({ Chosen: { threadId: Schema.String } })
 
 /** The operation that lists the threads, as the plugin that mentions them declares it; `''` when none does. */
-export class FindThreadList extends Command.Service<FindThreadList>()('unbound-panel/FindThreadList', { args: {}, success: UnboundMessage }) {
+class FindThreadList extends Command.Service<FindThreadList>()('unbound-panel/FindThreadList', { args: {}, success: UnboundMessage }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,

@@ -509,6 +509,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebar.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom, 0px)', count: 1 },
   // The picker's phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
+  // The home indicator inset comes from the browser and can exceed the sheet's 12 px minimum.
+  {
+    file: '../../packages/web-plugin/src/design.ts',
+    recipe: 'menuSheet.phone',
+    property: 'paddingBottom',
+    value: 'max(12px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   {
     file: '../../plugins/models/src/ui/picker.ts',
     recipe: 'styles.panel.phone',
