@@ -79788,9 +79788,7 @@
                   "additions": 22,
                   "deletions": 4,
                   "checks": "failing",
-                  "failingChecks": [
-                    "Unit tests"
-                  ],
+                  "failingChecks": ["Unit tests"],
                   "reviewDecision": "REVIEW_REQUIRED",
                   "mergedAt": null,
                   "number": 42,
@@ -79837,9 +79835,7 @@
                 "merge": {
                   "state": "blocked",
                   "reason": "main needs its required checks to pass first.",
-                  "methods": [
-                    "squash"
-                  ]
+                  "methods": ["squash"]
                 },
                 "checks": [
                   {
