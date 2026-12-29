@@ -232,7 +232,10 @@ live(
 
           yield* asked(thread, 'the next question')
           yield* settled(thread)
-          const launches = (yield* home.starts).join('\n').split(/\n(?=\d+ -)/).filter(record => record.includes(card))
+          const launches = (yield* home.starts)
+            .join('\n')
+            .split(/\n(?=\d+ -)/)
+            .filter(record => record.includes(card))
           assert.include(launches[launches.length - 1] ?? '', 'skillOverrides', 'the next launch of the session lists the skills by name')
           assert.strictEqual(countOf(yield* messagesOf(thread), 'DRAW-TWO-CARDS') - told, 1, 'the next message tells the changed document once')
         }),
