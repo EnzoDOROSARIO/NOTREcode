@@ -479,7 +479,7 @@ const titlesOrderOf = (page: Page) =>
 const openTitleModels = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openSettings(page, viewport)
-    yield* seeAttached(page, titlesSection)
+    yield* Effect.promise(() => unfoldSettingsTo(page, page.locator(titlesSection)))
     yield* Effect.promise(() => page.locator(titlesSection).click())
     yield* seeAttached(page, titlesControl)
     yield* Effect.promise(() => page.locator(titleRowOf(0)).scrollIntoViewIfNeeded())
