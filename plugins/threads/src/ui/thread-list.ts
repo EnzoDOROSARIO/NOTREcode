@@ -2621,7 +2621,8 @@ const listBase = {
 /** Under the quiet head everything starts on one edge, 16 px in: the title, the order, the sections and the rows. */
 const quietListBase = {
   ...listBase,
-  phone: { ...listBase.phone, paddingInline: 1, '--list-pad': '8px' },
+  // The rows and the bar bleed to the list's edges by its own 8 px, not the 16 px of a plain list.
+  phone: { ...listBase.phone, paddingInline: 1, '& [data-list-rows], & [data-list-bar]': { marginInline: -1, paddingInline: 1 } },
   '& [data-section] > button': { paddingInline: 1 },
   '& [data-project] > div > button:first-child, & [data-host] > div > button, & [data-started-by] > div > button': { paddingInline: 1 },
   // The needs-you rows sit on one band that bleeds past the list's gutter to both edges, their text still 16 px in.
@@ -2704,7 +2705,8 @@ const styles = {
       '&[data-bottom]': { flexDirection: 'column-reverse' },
       flex: '1 1 0',
       minHeight: 0,
-      $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
+      $raw: { marginInline: '-16px' },
+      paddingInline: 2,
       overflowX: 'hidden',
       overflowY: 'auto',
       overscrollBehaviorY: 'contain',
@@ -2722,7 +2724,8 @@ const styles = {
       flexDirection: 'column',
       flex: 'none',
       minWidth: 0,
-      $raw: { marginInline: 'calc(-1 * var(--list-pad, 16px))', paddingInline: 'var(--list-pad, 16px)' },
+      $raw: { marginInline: '-16px' },
+      paddingInline: 2,
     },
   }),
   barDrawn: css.class({ phone: { marginTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 } }),

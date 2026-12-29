@@ -387,23 +387,21 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: '-16px',
     count: 1,
   },
-  // A phone's bar and rows run to its edges and give their padding back, by the list's own side room (16 px unless set).
+  // The bar and the rows run to the phone's edges the same way and give the 16 px back as padding.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
     recipe: 'styles.bar.phone',
     property: 'marginInline',
-    value: 'calc(-1 * var(--list-pad, 16px))',
+    value: '-16px',
     count: 1,
   },
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.bar.phone', property: 'paddingInline', value: 'var(--list-pad, 16px)', count: 1 },
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
     recipe: 'styles.rows.phone',
     property: 'marginInline',
-    value: 'calc(-1 * var(--list-pad, 16px))',
+    value: '-16px',
     count: 1,
   },
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.rows.phone', property: 'paddingInline', value: 'var(--list-pad, 16px)', count: 1 },
   // Newest at the bottom: each block takes its place from its index, so the newest stands lowest; `order` has no token.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
