@@ -110,7 +110,8 @@ const mounted = Effect.fn('two panels mounted')(function* (kernel: KernelShape, 
   const inPanel = (panel: string, selector: string) => element.querySelector<HTMLElement>(`[data-panel="${panel}"] ${selector}`)
   const others = (panel: string) => [...element.querySelectorAll<HTMLElement>(`[data-panel="${panel}"] [data-reviews-other]`)].map(row => row.textContent ?? '')
   const titleOf = (panel: string) => inPanel(panel, '[data-review-title]')?.textContent ?? ''
-  return { element, inPanel, others, titleOf }
+  const placeOf = (panel: string) => inPanel(panel, '[data-review-all]')?.textContent ?? ''
+  return { element, inPanel, others, titleOf, placeOf }
 })
 
 describe('the end screen of the Visual reviews tab', () => {
@@ -124,7 +125,7 @@ describe('the end screen of the Visual reviews tab', () => {
           const machines = yield* quiet(kernel, 'Machines')
           const docs = yield* quiet(kernel, 'Docs')
           yield* reviewed(kernel, 'Settings')
-          const { element, inPanel, others, titleOf } = yield* mounted(kernel, machines, docs)
+          const { element, inPanel, others, titleOf, placeOf } = yield* mounted(kernel, machines, docs)
           yield* settled(element, () => others('p8').length === 2 && others('p9').length === 2)
           assert.include(inPanel('p8', '[data-reviews-others]')?.textContent ?? '', 'In other threads')
           assert.deepStrictEqual(others('p8'), ['Settings, first?Settings · 1 picture', 'Settings, second?Settings · 1 picture'])
@@ -134,6 +135,7 @@ describe('the end screen of the Visual reviews tab', () => {
           inPanel('p8', '[data-reviews-other]')?.click()
           yield* settled(element, () => titleOf('p8') !== '')
           assert.include(titleOf('p8'), 'Settings first')
+          assert.strictEqual(placeOf('p8'), 'Review 1 of 2', 'its place in the list across threads, not in this sitting of one')
           assert.strictEqual(titleOf('p9'), '')
           assert.strictEqual(others('p9').length, 2)
 
@@ -141,6 +143,41 @@ describe('the end screen of the Visual reviews tab', () => {
           inPanel('p9', '[data-reviews-next]')?.click()
           yield* settled(element, () => titleOf('p9') !== '')
           assert.include(titleOf('p9'), 'Settings first')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('across threads, the tab is named for what it shows, and an opened review says its place among them', () =>
+    Effect.gen(function* () {
+      const { home, workspace } = yield* scratch
+      yield* session(
+        { home, workspace, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* reviewed(kernel, 'Settings')
+          const element = yield* Effect.acquireRelease(
+            Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+            created => Effect.sync(() => created.remove()),
+          )
+          yield* BrowserHost.mountEffect(
+            Html.component({ name: 'OneReviewsPanel', model: Schema.Null, message: HostMessage }).make({
+              init: () => null,
+              update: { Emitted: $ => $ },
+              view: h => h.section.attr('data-panel', 'p7').children(panelBody('p7', {})(h, { key: 'p7', props: {}, onEmit: () => HostMessage.Emitted() })),
+            }),
+            {},
+            element,
+            { head: false },
+          ).pipe(Effect.provideService(KernelClient, connection(kernel)))
+          const inPanel = (selector: string) => element.querySelector<HTMLElement>(`[data-panel="p7"] ${selector}`)
+          yield* settled(element, () => element.querySelectorAll('[data-reviews-other]').length === 2)
+          assert.include(inPanel('[data-reviews-end] h2, [data-reviews-end] h3')?.textContent ?? '', 'Visual reviews', 'not "No thread" over a list of reviews')
+          assert.notInclude(inPanel('[data-reviews-end]')?.textContent ?? '', 'No thread')
+
+          element.querySelectorAll<HTMLElement>('[data-reviews-other]').item(1).click()
+          yield* settled(element, () => (inPanel('[data-review-all]')?.textContent ?? '') !== '')
+          assert.strictEqual(inPanel('[data-review-all]')?.textContent, 'Review 2 of 2')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

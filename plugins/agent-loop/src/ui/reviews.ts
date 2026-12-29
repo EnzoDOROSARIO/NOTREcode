@@ -206,13 +206,23 @@ class ReadSettled extends Command.Service<ReadSettled>()('reviews-panel/ReadSett
   )
 }
 
+/**
+ * Which review this is: of this thread's, in this sitting; of another thread's, in the list across threads it was
+ * opened from (one opened from there is the sitting's only one, and "Review 1 of 1" said nothing).
+ */
+const placeOf = (model: ReviewsModel, question: Question) => {
+  const across = model.elsewhere.filter(each => each.thread !== model.thread)
+  const at = question.threadId === model.thread ? -1 : across.findIndex(each => each.id === question.id)
+  return at === -1 ? { at: model.reviews.indexOf(question) + 1, of: model.reviews.length } : { at: at + 1, of: across.length }
+}
+
 /** What the screen after the last review says. */
 const endWords = (model: ReviewsModel) => {
   const { length } = model.reviews
   const others = othersOf(model).length
   if (model.thread === '')
     return others > 0
-      ? { title: 'No thread', note: 'Other threads wait on the reviews below.' }
+      ? { title: 'Visual reviews', note: 'Other threads wait on the reviews below.' }
       : { title: 'No thread', note: 'Open this from a thread that asks for a visual review.' }
   if (length === 0)
     return others > 0
@@ -372,7 +382,7 @@ export const ReviewsNoDeps = ReviewsDef.make({
           open: waits(question),
           next: '',
           shell: 'tab',
-          place: { at: model.reviews.indexOf(question) + 1, of: model.reviews.length },
+          place: placeOf(model, question),
         }),
         onEmit: {
           Closed: () => ReviewsMessage.Left(),

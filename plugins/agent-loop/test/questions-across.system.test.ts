@@ -78,6 +78,8 @@ describe('web: questions and reviews across threads', () => {
             yield* seeVisible(page, '[data-questions-project]')
             yield* press(page, viewport, '#questions-project')
             yield* seeVisible(page, `[data-value="${docsFolder}"]`)
+            // Visible to Playwright already while transparent: the list shows once the kit has placed it.
+            yield* seeAttached(page, `[style*="--anchor-width"]:has([data-value="${docsFolder}"])`)
             yield* paths.shoot(page, `questions-across/questions-project-menu-${viewport.width}.png`)
             yield* press(page, viewport, `[data-value="${docsFolder}"]`)
             yield* seeAttached(page, `[data-questions-project="${docsFolder}"]`)
