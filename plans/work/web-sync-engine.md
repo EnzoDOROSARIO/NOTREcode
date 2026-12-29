@@ -146,3 +146,4 @@ Counted with `verification/bench/web-traffic/compare.ts repeats` on a scratch se
 
 - **DECIDED** For dqmanbs5, watch a visible page from a worker. After five seconds without a response, record only build, command and view identifiers, counts and long-frame attribution. Keep the latest incident in browser storage, including if the page never recovers. No network reporting.
 - **DECIDED** The page freeze recorder follows web.pageFreezeRecorder from the shared Settings read. Default on during the investigation. Off stops the worker and heartbeat. Recording starts after the first settings response.
+- **DECIDED** After a freeze, reuse the page notice on the next load. View report expands the saved details in place. Keep everything in the browser (2bd8b366). No Health submission.

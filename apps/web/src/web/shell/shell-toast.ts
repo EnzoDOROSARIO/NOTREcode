@@ -87,6 +87,9 @@ const styles = {
     phone: { position: 'static', right: 'auto', bottom: 'auto', maxWidth: 'none', marginBlock: 1, marginInline: 2 },
   }),
   /** A longer message wraps: its last words are often what to do next, and a toast has no other place to read them. */
+  details: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '40vh', overflowY: 'auto', userSelect: 'text' }),
+  notice: css.class({ flexDirection: 'column', alignItems: 'stretch' }),
+  line: css.class({ display: 'flex', alignItems: 'center', gap: 2 }),
   message: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
   /** Undo is what a toast is for: the accent's ink, so it reads before the message (toolbar council 2026-12-18). */
   action: css.class({ flex: 'none', color: 'accent-ink', fontWeight: 'semibold', touch: { minWidth: '44px', minHeight: '44px' } }),
@@ -97,7 +100,26 @@ const styles = {
 /** The page's toast, or nothing: an empty `#toast` box would still take a corner of the window. */
 export const toastView = (h: Html.H<ShellMessage>, model: ShellModel) => {
   const toast = model.toast
-  if (toast === null) return null
+  if (toast === null) {
+    const notice = model.stallNotice
+    if (!notice) return null
+    return h.div
+      .attr('id', 'stall-notice')
+      .class(classes(styles.toast, styles.notice))
+      .children(
+        h.div.class(styles.line).children(
+          h.span.attr('role', 'status').class(styles.message).children('Page freeze recorded.'),
+          h.button
+            .attr('type', 'button')
+            .attr('aria-expanded', String(notice.expanded))
+            .class(classes(buttonClasses.ghostSm, styles.action))
+            .on('click', ShellMessage.ToggledStall())
+            .children(notice.expanded ? 'Hide report' : 'View report'),
+          h.button.attr('type', 'button').class(classes(buttonClasses.ghostSm, styles.dismiss)).on('click', ShellMessage.DismissedStall()).children('Dismiss'),
+        ),
+        notice.expanded && h.div.class(styles.details).children(notice.text),
+      )
+  }
   const action = toast.action
   return (toast.aboveSheet ? h.div.popover('manual', true) : h.div)
     .attr('id', 'toast')

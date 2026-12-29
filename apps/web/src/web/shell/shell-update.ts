@@ -1639,6 +1639,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (message.message !== '') toasts.show({ message: message.message })
         return step({ ...model, asked: null })
       },
+      FoundStall: ({ text }): ShellStep => step({ ...model, stallNotice: { text, expanded: false } }),
+      ToggledStall: (): ShellStep =>
+        step(model.stallNotice === null ? model : { ...model, stallNotice: { ...model.stallNotice, expanded: !model.stallNotice.expanded } }),
+      DismissedStall: (): ShellStep => step({ ...model, stallNotice: null }),
       Toasted: (message): ShellStep => step({ ...model, ...ShellToast.start(model, message) }),
       WalkthroughStarted: (message): ShellStep =>
         step({
@@ -2131,6 +2135,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       asked: null,
       askSeq: 0,
       toast: null,
+      stallNotice: null,
       toastSeq: 0,
       follow: null,
       webmcpRequested: false,

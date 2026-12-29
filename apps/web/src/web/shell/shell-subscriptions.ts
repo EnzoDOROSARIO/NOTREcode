@@ -781,6 +781,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
             ),
         )
       }),
+      Subscription.make(
+        'stall-notice',
+        Stream.fromEffect(pageCode(() => import('../stall-notice.ts')).pipe(Effect.flatMap(module => module.takeStallNotice))).pipe(
+          Stream.filter(text => text !== null),
+          Stream.map(text => ShellMessage.FoundStall({ text })),
+        ),
+      ),
       // The page's one toast (`toasts.show`): the shell draws it, wherever the page is, so a notice raised by a plugin is
       // read on a phone whose drawer (and its list) is closed. The raiser says what happened and, if it wants one, the
       // action it offers; the page runs that action as a page command and learns nothing about who asked.

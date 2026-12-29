@@ -206,6 +206,7 @@ export const ShellModel = Schema.Struct({
     }),
   ),
   /** The next toast's number: an older timer never takes a newer toast away. */
+  stallNotice: Schema.NullOr(Schema.Struct({ text: Schema.String, expanded: Schema.Boolean })),
   toastSeq: Schema.Int,
   /** The page's number for the question an island asked: each answer names the one it settles. */
   askSeq: Schema.Int,
@@ -435,6 +436,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The page could not ask (another question was open): `message` says why, and the question is dropped. */
   AskRefused: { message: Schema.String },
   /** A toast was raised (`toasts.show`): the page's one, drawn by the shell. */
+  FoundStall: { text: Schema.String },
+  ToggledStall: {},
+  DismissedStall: {},
   Toasted: { aboveSheet: Schema.optionalKey(Schema.Boolean), message: Schema.String, action: Schema.NullOr(ToastAction) },
   /** A toast's time ran out: `id` names the toast the timer was started for. */
   ToastExpired: { id: Schema.Int },
