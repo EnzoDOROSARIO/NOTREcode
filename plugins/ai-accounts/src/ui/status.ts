@@ -435,6 +435,9 @@ const overflowReserve = 34
 const ChipFit = Schema.Struct({ shown: Schema.Number, of: Schema.Number })
 type ChipFit = typeof ChipFit.Type
 
+/** The ids of every chip the bar lists, folded ones too, as its row carries them (`data-chips`). */
+const decodeChipIds = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+
 /**
  * How many chips the bar's one line takes, each time that changes: the rest fold into its "+N" chip
  * (`QuotaSummary.chipsThatFit`, the same fit-to-width the thread header's phone bar uses in `header-measures.ts` (threads)). Without it
@@ -450,6 +453,8 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
         const resized = new ResizeObserver(() => measure())
         // Each box is observed once: observing reports its size at once, so observing again on every measure would loop.
         const observed = new WeakSet<Element>()
+        // Each chip's width when it was last drawn: a folded chip is not in the page, and it still needs its place back.
+        const widths = new Map<string, number>()
         const observe = (target: Element) => {
           if (observed.has(target)) return
           observed.add(target)
@@ -459,24 +464,29 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
           observe(element)
           const row = element.querySelector('[data-part="account-status"]')
           if (row === null) return
-          const room = element.getBoundingClientRect().width
-          if (room <= 0) return
           const layout = getComputedStyle(row)
           const gap = Number.parseFloat(layout.columnGap) || 0
-          const chips: Array<{ width: number }> = []
           let overflow = 0
           for (const child of row.children) {
             const chip = child.matches('[data-account-chip]') ? child : child.querySelector('[data-account-chip]')
             if (chip !== null) {
-              chips.push({ width: chip.getBoundingClientRect().width })
+              widths.set(chip.getAttribute('data-account-chip') ?? '', chip.getBoundingClientRect().width)
               observe(chip)
               continue
             }
             if (child.getAttribute('data-part') === 'account-overflow') overflow = child.getBoundingClientRect().width
           }
-          const of = Number(row.getAttribute('data-chips') ?? chips.length)
+          const chips = decodeChipIds(row.getAttribute('data-chips')).map(id => ({ width: widths.get(id) ?? overflowReserve }))
+          const of = chips.length
+          const wraps = layout.flexWrap === 'wrap'
+          // The bar's element asks for the width of every chip, folded ones too, and shrinks to what the bar has. Sized by
+          // the chips it draws, it would report no more room than those take, and a folded chip would never come back.
+          const wanted = wraps || of === 0 ? '' : `${Math.ceil(chips.reduce((sum, chip) => sum + chip.width, gap * (of - 1)))}px`
+          if (element instanceof HTMLElement && element.style.width !== wanted) element.style.width = wanted
+          const room = element.getBoundingClientRect().width
+          if (room <= 0) return
           // A row the stylesheet lets wrap (a phone's) has room for every chip.
-          const shown = layout.flexWrap === 'wrap' ? of : QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve })
+          const shown = wraps ? of : QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve })
           Queue.offerUnsafe(queue, { shown, of })
         }
         // A chip that loads, or redraws as other words ("88%" to "9%"), changes the row's boxes.
@@ -1512,7 +1522,7 @@ export const AccountStatusNoDeps = StatusDef.make({
           .class(styles.row)
           .attr('id', rowId)
           .attr('data-part', 'account-status')
-          .attr('data-chips', String(listed.length))
+          .attr('data-chips', JSON.stringify(listed.map(each => each.id)))
           .children(
             ...drawn.map(chip),
             // The chips the one line has no room for: one "+N" chip names them, and its popover lists them.

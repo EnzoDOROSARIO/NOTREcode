@@ -475,5 +475,36 @@ describe('web: the account chips in the status bar', () => {
       // Justified: one dev process, a few CLI runs and Chromium at two viewports.
       120_000,
     )
+
+    it.effect(
+      'chips folded into "+N" while the bar was narrow come back once it has room again',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]), { artifacts, env: yield* onFixtureClis({}) })
+          yield* notreCli(home, ['config', 'set', 'ai-accounts.statusBar', 'all'])
+          for (const id of ['claude-mine', 'claude-spare']) yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id, kind: 'claude' })])
+          const page = yield* open(desktop)
+          const chips = page.locator('[data-statusbar] [data-account-chip]')
+          const overflow = page.locator('[data-statusbar] [data-part="account-overflow"]')
+          const barWidth = (width: string) =>
+            Effect.promise(() =>
+              page.locator('[data-statusbar]').evaluate((bar, value) => {
+                if (bar instanceof HTMLElement) bar.style.width = value
+              }, width),
+            )
+          yield* Effect.promise(() => chips.nth(1).waitFor())
+          assert.strictEqual(yield* Effect.promise(() => overflow.count()), 0)
+          yield* barWidth('200px')
+          yield* seeText(page, '[data-statusbar] [data-part="account-overflow"]', '+2')
+          yield* paths.shoot(page, 'account-status/chips-folded-desktop.png')
+          yield* barWidth('')
+          yield* Effect.promise(() => chips.nth(1).waitFor({ timeout: 5_000 }))
+          yield* Effect.promise(() => overflow.waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* paths.shoot(page, 'account-status/chips-back-desktop.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, a few CLI runs and Chromium.
+      120_000,
+    )
   })
 })
