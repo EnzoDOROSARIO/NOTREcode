@@ -44,8 +44,9 @@ export const listenerIdentity = (fs: FileSystem.FileSystem, spawner: ChildProces
         if (!owned.includes('socket:[' + inode + ']')) return null
         identity = start + ':' + command
       } else {
-        const listener = yield* output('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-iTCP@127.0.0.1:' + port, '-sTCP:LISTEN', '-Fp'])
-        if (listener !== 'p' + pid) return null
+        const listener = yield* output('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-i4TCP:' + port, '-sTCP:LISTEN', '-Fpn'])
+        const fields = listener.split('\n')
+        if (fields[0] !== 'p' + pid || !fields.includes('n127.0.0.1:' + port)) return null
         identity = yield* output('/bin/ps', ['-ww', '-p', String(pid), '-o', 'lstart=,command='])
         if (!identity) return null
       }
