@@ -38,7 +38,8 @@ export class StartThreadText {
 
   /** A title for the thread a row or check starts: the one line that says what it is about. */
   static startedTitle(subject: string, home: string | undefined): string {
-    const title = StartThreadText.sanitize(`Fix: ${subject}`, home).replaceAll(/\s+/g, ' ').trim()
+    const clean = StartThreadText.sanitize(subject, home).replaceAll(/\s+/g, ' ').trim()
+    const title = clean.charAt(0).toUpperCase() + clean.slice(1)
     return title.length > titleLimit ? `${title.slice(0, titleLimit - 3)}...` : title
   }
 

@@ -569,8 +569,12 @@ describe('installation.doctor', () => {
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
             const health = report.findings.find(finding => finding.check === 'health')
             assert.strictEqual(health?.status, 'warn')
+            assert.strictEqual(health?.summary, 'the fixture could not write (1 background failure)')
             assert.strictEqual(health?.hint, 'Run `notre health` and fix the fixture.')
             assert.strictEqual(report.worst, 'warn')
+            yield* kernel.invoke(healthReport, { source: 'fixture.read', problem: 'the fixture could not read', hint: 'Check the fixture.' })
+            const next = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            assert.match(next.findings.find(finding => finding.check === 'health')?.summary ?? '', /^the fixture could not (read|write) \(2 background failures\)$/)
           }),
         })
       }).pipe(Effect.provide(platform)),

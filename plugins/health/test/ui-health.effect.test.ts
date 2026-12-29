@@ -120,7 +120,7 @@ describe('Health on Effect UI', () => {
       const toggle = Locator.attr('data-health-recovered')
       s.resolve(LoadHealth, loaded([...entries].reverse()))
         .expect(Locator.attr('data-health-state', 'failing'))
-        .toHaveCount(6)
+        .toHaveCount(5)
         .expect(Locator.attr('data-health-state', 'recovered'))
         .toBeAbsent()
         .expect(Locator.attr('data-health-error-text'))
@@ -133,6 +133,8 @@ describe('Health on Effect UI', () => {
         .toHaveCount(21)
       const rows = Locator.elements(s.root).filter(node => node.attrs?.['data-health-state'] !== undefined)
       assert.strictEqual(rows[0]?.attrs?.['data-health-state'], 'failing')
+      assert.strictEqual(rows[4]?.attrs?.['data-health-state'], 'failing')
+      assert.strictEqual(rows[5]?.attrs?.['data-health-state'], 'unconfirmed')
       assert.strictEqual(rows[6]?.attrs?.['data-health-state'], 'recovered')
       s.click(toggle).expect(Locator.attr('data-health-state', 'recovered')).toBeAbsent()
     }),

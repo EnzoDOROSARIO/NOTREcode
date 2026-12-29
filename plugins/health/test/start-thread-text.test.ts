@@ -65,6 +65,7 @@ describe('start thread text', () => {
   })
 
   it('a title is the subject with the same rules, one line, at most 200 characters', () => {
+    assert.strictEqual(startedTitle(row.problem, home), 'A model call was not recorded')
     const title = startedTitle(`${'a'.repeat(300)}\n/Users/someone/x`, home)
     assert.isAtMost(title.length, 200)
     assert.notInclude(title, '\n')

@@ -18,7 +18,7 @@ const failure = (input: {
   readonly source: string
   readonly problem: string
   readonly hint: string
-  readonly state: 'failing' | 'recovered'
+  readonly state: 'failing' | 'unconfirmed' | 'recovered'
   readonly count: number
   readonly notifiedAt: number | null
   readonly lastError: string | null
@@ -30,7 +30,7 @@ const failure = (input: {
   state: input.state,
   count: input.count,
   firstAt: now - 86_400_000,
-  lastAt: now - 60_000,
+  lastAt: now - (input.state === 'unconfirmed' ? 86_400_000 : 60_000),
   lastError: input.lastError,
   notifiedAt: input.notifiedAt,
 })
@@ -80,7 +80,7 @@ const cacheFell = failure({
     '76.4% of the prompt came from the cache on 23 Dec (UTC), 90.5% is usual (compared with example-ai/atlas-0, the model used before it). Largest cause: cache expired. Most affected: "Refactor the billing tables", "Draft the release notes".',
 })
 
-/** A busy installation's failures: twenty-seven rows, six still failing (one with a long trace), twenty-one recovered. */
+/** Five current failures, one last seen before restart and twenty-one recoveries. */
 const busyTrace = [
   'SqlError: database is locked',
   '    at Statement.run (db/statement.ts:41:9)',
@@ -117,7 +117,7 @@ const failingMany = [
     source: 'trace.export',
     problem: 'the trace export was refused',
     hint: 'Check the collector address in the tracing settings, then retry.',
-    state: 'failing',
+    state: 'unconfirmed',
     count: 5,
     notifiedAt: now - 7_200_000,
     lastError: 'HttpError: 503 Service Unavailable',
@@ -200,7 +200,7 @@ const busyDoctor = {
 const list = (entries: ReadonlyArray<ReturnType<typeof failure>>) => ({ ok: true as const, output: { entries } })
 
 /** A thread that is still open for a row: the link `health.threads` lists for the row's target. */
-const openThread = (key: string) => ({ target: `row:${key}`, threadId: '7f3c2a10-0000-4000-8000-000000000001', title: 'Fix: the usage write failed' })
+const openThread = (key: string) => ({ target: `row:${key}`, threadId: '7f3c2a10-0000-4000-8000-000000000001', title: 'The usage write failed' })
 
 /**
  * The terminal pairs itself on connect, so every scene answers that lease too, with a fixed id: the frame masks the id

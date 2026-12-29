@@ -553,9 +553,11 @@ export const doctorPlugin = definePlugin({
       if (failing.length === 0)
         return warn('health', older, 'Run `notre health list` to see when each failure last occurred. Check the affected jobs before dismissing them.')
       const [first] = failing
+      const count = failing.length === 1 ? '1 background failure' : `${failing.length} background failures`
+
       return warn(
         'health',
-        `${failing.length} background failure(s)${unconfirmed === 0 ? '' : `, ${older}`}, newest: ${first?.problem ?? ''}`,
+        `${first?.problem ?? 'Background job failed'} (${count}${unconfirmed === 0 ? '' : `, ${older}`})`,
         first?.hint ?? 'Open the health entries with `notre health`.',
       )
     })

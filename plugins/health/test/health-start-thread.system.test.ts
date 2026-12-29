@@ -318,6 +318,10 @@ describe('web: Settings › Health starts a thread with its message written, and
           yield* shoot(phoneView, 'health-start-after-390.png')
 
           // The running state: the doctor's request is held, so the button and the status line show it until release.
+          const previousReport = (view: Page) =>
+            Effect.promise(() => view.locator('[data-doctor-ran], [data-doctor-checks]').allInnerTexts())
+          const phoneReport = yield* previousReport(phoneView)
+          assert.lengthOf(phoneReport, 2)
           phoneHold.holding = true
           yield* Effect.promise(() => phoneView.locator('[data-action="doctor"]').click())
           yield* waitStep({
@@ -326,10 +330,14 @@ describe('web: Settings › Health starts a thread with its message written, and
             locator: phoneView.locator('[data-action="doctor"]', { hasText: 'Running doctor' }),
             state: 'visible',
           })
+          assert.deepStrictEqual(yield* previousReport(phoneView), phoneReport)
           yield* shoot(phoneView, 'health-start-running-390.png')
           yield* release(phoneHold)
 
           yield* openHealth(page, 'the Health section before the desktop doctor run', pageErrors)
+          yield* runDoctor(page)
+          const desktopReport = yield* previousReport(page)
+          assert.lengthOf(desktopReport, 2)
           hold.holding = true
           yield* Effect.promise(() => page.locator('[data-action="doctor"]').click())
           yield* waitStep({
@@ -338,6 +346,7 @@ describe('web: Settings › Health starts a thread with its message written, and
             locator: page.locator('[data-action="doctor"]', { hasText: 'Running doctor' }),
             state: 'visible',
           })
+          assert.deepStrictEqual(yield* previousReport(page), desktopReport)
           yield* shoot(page, 'health-start-running-1280.png')
           yield* release(hold)
 
