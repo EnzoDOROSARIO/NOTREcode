@@ -409,7 +409,11 @@ const setupView = (h: Html.H<typeof PullRequestsMessage.Type>, problem: Problem,
       enable === undefined && HintActions.buttons(h, problem.hint),
       h.div.class(styles.steps).children(
         enable !== undefined &&
-          h.button.attr('type', 'button').attr(HintActions.attribute, HintActions.encode(enable)).class(buttonClasses.primarySm).children('Enable GitHub pull requests'),
+          h.button
+            .attr('type', 'button')
+            .attr(HintActions.attribute, HintActions.encode(enable))
+            .class(buttonClasses.primarySm)
+            .children('Enable GitHub pull requests'),
         problem.command !== '' &&
           h.button
             .attr('type', 'button')
