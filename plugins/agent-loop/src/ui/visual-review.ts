@@ -1615,69 +1615,75 @@ export const VisualReviewNoDeps = VisualReviewDef.make({
         .attr('data-review-tools', '')
         .attr('data-panel-bottom-bar', h.props.shell === 'tab' ? '' : undefined)
         .children(
-          h.div.class(styles.look).attr('data-review-look', '').children(
-            pair !== undefined &&
-              pair.before !== null &&
-              PanelParts.segmented(h, {
-                label: 'Picture',
-                value: drawn,
-                options: sides,
-                onPick: side => VisualReviewMessage.Showed({ side }),
-                marker: 'data-review-show',
-              }),
-            pair !== undefined &&
-              pair.before !== null &&
-              drawn !== 'both' &&
-              // The bar has room for one of the two: how far a picture is enlarged matters more than a hint already read.
-              !enlarged &&
-              h.span.class(styles.keys).attr('aria-hidden', 'true').children(key('←'), key('→'), 'to switch'),
-            pair?.diff === 'areas' &&
-              press('ghostSm', VisualReviewMessage.ToggledOutlines())
-                .attr('aria-pressed', String(model.outlines))
-                .attr('data-review-outlines', '')
-                .children(tick(model.outlines), 'Outlines', key('O')),
-            pair !== undefined &&
-              pair.error === '' &&
-              press('ghostSm', VisualReviewMessage.ToggledZoom({ spot: null }))
-                .attr('aria-pressed', String(model.zoom !== null))
-                .attr('data-review-zoom', '')
-                .children(tick(model.zoom !== null), 'Zoom', key('Z')),
-            enlarged &&
-              h.span
-                .class(classes(styles.says, styles.drawn))
-                .attr('data-review-drawn', '')
-                .attr('data-tip', 'In percent of the picture’s real size')
-                .children(`Shown at ${String(model.drawn)} %`),
-            pair !== undefined && diffWords[pair.diff] !== '' && h.span.class(styles.says).attr('data-review-diff', pair.diff).children(diffWords[pair.diff]),
-          ),
-          h.div.class(styles.answers).attr('data-review-answers', '').children(
-            press('icon', VisualReviewMessage.Stepped({ by: -1 }))
-              .attr('aria-label', 'Previous change')
-              .attr('data-tip', 'Previous change (↑)')
-              .children(icon(iconMasks.arrowUp)),
-            h.span.class(styles.position).children(`Picture ${String(index + 1)} of ${String(changes.length)}`),
-            press('icon', VisualReviewMessage.Stepped({ by: 1 }))
-              .attr('aria-label', 'Next change')
-              .attr('data-tip', 'Next change (↓)')
-              .children(icon(iconMasks.arrowDown)),
-            open &&
-              h.button
-                .attr('type', 'button')
-                .class(classes(buttonClasses.secondary, styles.answer))
-                .attr('aria-pressed', String(verdict === 'change'))
-                .attr('data-review-answer', 'change')
-                .on('click', VisualReviewMessage.Answered({ verdict: 'change' }))
-                .children(icon(iconMasks.pencil), 'Change this', key('C')),
-            open &&
-              h.button
-                .attr('type', 'button')
-                .class(classes(verdict === undefined ? buttonClasses.primary : buttonClasses.secondary, styles.answer))
-                .attr('aria-pressed', String(verdict === 'good'))
-                .attr('data-review-answer', 'good')
-                .on('click', VisualReviewMessage.Answered({ verdict: 'good' }))
-                .children(icon(iconMasks.check), 'Good', key('G')),
-            !open && verdict !== undefined && h.span.class(styles.says).children(`Your answer: ${stateWords[verdict]}`),
-          ),
+          h.div
+            .class(styles.look)
+            .attr('data-review-look', '')
+            .children(
+              pair !== undefined &&
+                pair.before !== null &&
+                PanelParts.segmented(h, {
+                  label: 'Picture',
+                  value: drawn,
+                  options: sides,
+                  onPick: side => VisualReviewMessage.Showed({ side }),
+                  marker: 'data-review-show',
+                }),
+              pair !== undefined &&
+                pair.before !== null &&
+                drawn !== 'both' &&
+                // The bar has room for one of the two: how far a picture is enlarged matters more than a hint already read.
+                !enlarged &&
+                h.span.class(styles.keys).attr('aria-hidden', 'true').children(key('←'), key('→'), 'to switch'),
+              pair?.diff === 'areas' &&
+                press('ghostSm', VisualReviewMessage.ToggledOutlines())
+                  .attr('aria-pressed', String(model.outlines))
+                  .attr('data-review-outlines', '')
+                  .children(tick(model.outlines), 'Outlines', key('O')),
+              pair !== undefined &&
+                pair.error === '' &&
+                press('ghostSm', VisualReviewMessage.ToggledZoom({ spot: null }))
+                  .attr('aria-pressed', String(model.zoom !== null))
+                  .attr('data-review-zoom', '')
+                  .children(tick(model.zoom !== null), 'Zoom', key('Z')),
+              enlarged &&
+                h.span
+                  .class(classes(styles.says, styles.drawn))
+                  .attr('data-review-drawn', '')
+                  .attr('data-tip', 'In percent of the picture’s real size')
+                  .children(`Shown at ${String(model.drawn)} %`),
+              pair !== undefined && diffWords[pair.diff] !== '' && h.span.class(styles.says).attr('data-review-diff', pair.diff).children(diffWords[pair.diff]),
+            ),
+          h.div
+            .class(styles.answers)
+            .attr('data-review-answers', '')
+            .children(
+              press('icon', VisualReviewMessage.Stepped({ by: -1 }))
+                .attr('aria-label', 'Previous change')
+                .attr('data-tip', 'Previous change (↑)')
+                .children(icon(iconMasks.arrowUp)),
+              h.span.class(styles.position).children(`Picture ${String(index + 1)} of ${String(changes.length)}`),
+              press('icon', VisualReviewMessage.Stepped({ by: 1 }))
+                .attr('aria-label', 'Next change')
+                .attr('data-tip', 'Next change (↓)')
+                .children(icon(iconMasks.arrowDown)),
+              open &&
+                h.button
+                  .attr('type', 'button')
+                  .class(classes(buttonClasses.secondary, styles.answer))
+                  .attr('aria-pressed', String(verdict === 'change'))
+                  .attr('data-review-answer', 'change')
+                  .on('click', VisualReviewMessage.Answered({ verdict: 'change' }))
+                  .children(icon(iconMasks.pencil), 'Change this', key('C')),
+              open &&
+                h.button
+                  .attr('type', 'button')
+                  .class(classes(verdict === undefined ? buttonClasses.primary : buttonClasses.secondary, styles.answer))
+                  .attr('aria-pressed', String(verdict === 'good'))
+                  .attr('data-review-answer', 'good')
+                  .on('click', VisualReviewMessage.Answered({ verdict: 'good' }))
+                  .children(icon(iconMasks.check), 'Good', key('G')),
+              !open && verdict !== undefined && h.span.class(styles.says).children(`Your answer: ${stateWords[verdict]}`),
+            ),
         )
     }
 
