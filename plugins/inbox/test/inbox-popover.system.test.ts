@@ -51,6 +51,9 @@ describe('web: the notification center', () => {
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-read-all]').waitFor({ state: 'detached', timeout: 15_000 }))
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
           yield* seeVisible(page, '#notification-inbox', 30_000)
+          yield* Effect.promise(() => page.locator('#notification-inbox [data-inbox-view="agents"]').click())
+          yield* Effect.promise(() => page.locator('#notification-inbox [data-inbox-item]').nth(1).waitFor({ state: 'visible' }))
+          yield* paths.shoot(page, 'chrome/inbox-02-desktop-rows.png')
 
           const small = yield* open(phone)
           // A phone has no bell: the bottom bar's Inbox opens the Notifications page itself (phone-nav.system covers the bar).
@@ -91,14 +94,18 @@ describe('web: the notification center', () => {
             for (const each of at.tabs)
               assert.isTrue(each.height >= 44 && each.top >= newest.bottom && each.bottom <= at.nav.top && (!afloat || each.right <= at.fab.left), seen)
           })
-          yield* held(480, false)
-          yield* held(844, false)
+          yield* held(480, true)
+          yield* held(844, true)
           yield* paths.shoot(small, 'chrome/inbox-02-phone-rows.png')
           yield* invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'inbox', 'search'] } })
           yield* seeVisible(small, '#phone-nav[data-phone-bar-set]')
           yield* held(480, true)
           yield* held(844, true)
           yield* paths.shoot(small, 'chrome/inbox-03-phone-new-afloat.png')
+          yield* invoke('config.set', { key: 'web.phoneBar', value: { places: ['threads', 'new', 'inbox', 'search'] } })
+          yield* seeVisible(small, '#phone-nav-new[data-phone-nav-item]')
+          yield* held(480, false)
+          yield* held(844, false)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,

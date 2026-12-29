@@ -135,7 +135,7 @@ describe('web: a phone filters its threads in one tap', () => {
               assert.isAtMost(at.archived.bottom, at.nav.top + 1, `all of it is over the phone's bar at ${said}`)
               if (afloat) assert.isTrue(at.search.right <= at.fab.left || at.search.bottom <= at.fab.top, `New covers no search at ${said}`)
             })
-          for (const height of [480, 844]) yield* held(height, false)
+          for (const height of [480, 844]) yield* held(height, true)
 
           const row = page.locator('#thread-filter-row')
           const sizes = yield* Effect.promise(() =>

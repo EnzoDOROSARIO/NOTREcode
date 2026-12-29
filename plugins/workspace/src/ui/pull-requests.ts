@@ -295,7 +295,7 @@ const styles = {
       borderTopWidth: '1px',
       borderTopStyle: 'solid',
       borderTopColor: 'border',
-      'body:has(#phone-nav:is([data-phone-bar-set], [data-phone-bar-hides]) #phone-nav-new:not([data-phone-nav-item])) &': {
+      'body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) &': {
         height: '88px',
         $raw: { paddingInlineEnd: '80px' },
       },

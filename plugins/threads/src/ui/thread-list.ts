@@ -1762,13 +1762,13 @@ export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/
 }
 
 /** The sentinel after the last row: nearing it (`ReachEdge`'s shared read-ahead) loads the page after the cursor `threads.list` returned. */
-const reachEnd = ReachEdge({ edge: 'either' }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+const reachEnd = (edge: 'start' | 'end') => ReachEdge({ edge }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
 /**
  * The sentinel of a page after the first: until the person scrolls, the next page is read only while the end of the list
  * is really in view, so folded rows that leave it in reach no longer read page after page by themselves; the first
  * scroll puts the two-screen read-ahead back (`ReachEdge` `untilScroll`).
  */
-const reachEndInView = ReachEdge({ edge: 'either', untilScroll: true }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
+const reachEndInView = (edge: 'start' | 'end') => ReachEdge({ edge, untilScroll: true }).pipe(Mount.map(() => ThreadListMessage.ReachedEnd()))
 
 /** Whether only the first page is loaded: the ids the last page read added are the first page's own, until another page appends rows. */
 const firstPageOnly = (model: { readonly firstPage?: ReadonlyArray<string> | undefined; readonly lastPage: ReadonlyArray<string> }): boolean => {
@@ -2745,7 +2745,7 @@ const styles = {
     color: 'fg-subtle',
     '[data-threads-panel] &': { phone: { order: 1, marginBottom: 0.5 } },
     // New floats over the bar's end when the phone's bar does not hold it.
-    'body:has(#phone-nav:is([data-phone-bar-set], [data-phone-bar-hides]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &': {
+    'body:has(#phone-nav:not([data-phone-dock]) #phone-nav-new:not([data-phone-nav-item])) [data-list-bar] &': {
       phone: { $raw: { marginInlineEnd: '64px' } },
     },
   }),
@@ -7879,9 +7879,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 foldAt === -1 ? false : styles.rowFolding,
               ),
             )
-            .style(
-              { '--at': String(at), ...(parent === undefined ? {} : { '--tree-depth': String(depth) }), ...(foldAt === -1 ? {} : { '--fold-index': String(foldAt) }) },
-            )
+            .style({
+              '--at': String(at),
+              ...(parent === undefined ? {} : { '--tree-depth': String(depth) }),
+              ...(foldAt === -1 ? {} : { '--fold-index': String(foldAt) }),
+            })
             .attr('data-child-of', parent)
             .attr('data-folding', foldAt === -1 ? undefined : '')
             .attr('data-active', rowKey === activeRowKey ? 'true' : 'false')
@@ -8360,8 +8362,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         ]
       }
 
-      /** The phone landing's short list reads down from its top, under the composer. */
-      const risen = !model.compact && styles.risen
+      const searchActive = model.query.trim() !== ''
+      /** Whether the rows draw as the board: Display's Layout, and not while a search replaces them with its hits. */
+      const boardDrawn = model.layout === 'board' && !searchActive
+      /** The phone landing's short list and board columns read down from the top. */
+      const risen = !model.compact && !boardDrawn && styles.risen
 
       /** A state group: its title and what its header counts, then its rows; the header folds it. */
       const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, counted: string) => {
@@ -8672,7 +8677,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         }
       }
 
-      const searchActive = model.query.trim() !== ''
       const listed = listing()
       /** Every drawn row's key, in the order the list draws it, folded groups left out: what J/K and the arrows walk. */
       const rowKeysIn = (threads: ReadonlyArray<Thread>) =>
@@ -8746,9 +8750,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return target === undefined || target === rowKey ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
       }
 
-      /** Whether the rows draw as the board: Display's Layout, and not while a search replaces them with its hits. */
-      const boardDrawn = model.layout === 'board' && !searchActive
-
       /** Whether the first reads answered: before that the list holds the sections' place (`stateUnread`). */
       const firstReads = readGroup(model) === 'state' && !model.painted
       const stateUnread = firstReads && listed.sections.length === 0
@@ -8761,6 +8762,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        */
       const pageTail = (mode: 'auto' | 'press' = 'auto') => {
         if (model.next === null || stateUnread) return []
+        const edge = phone && !model.compact ? 'start' : 'end'
         return mode === 'press' || firstReads || !model.lastPage.some(id => drawnRows(model).has(id))
           ? [
               // The last page drew nothing (its rows sit under a folded section or group): newest first, so the pages after it
@@ -8783,7 +8785,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .attr('id', domId('threads-more'))
                 .class(styles.sentinel)
                 .attr('aria-hidden', 'true')
-                .onMount(firstPageOnly(model) ? reachEnd : reachEndInView)
+                .onMount(firstPageOnly(model) ? reachEnd(edge) : reachEndInView(edge))
                 .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
             ]
       }
