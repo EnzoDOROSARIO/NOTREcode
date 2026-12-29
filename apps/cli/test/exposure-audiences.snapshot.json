@@ -319,6 +319,7 @@
     "trust.status",
     "usage.cacheFalls",
     "usage.dashboard",
+    "usage.quotaForecast",
     "usage.quotaRises",
     "usage.report",
     "usage.requests",

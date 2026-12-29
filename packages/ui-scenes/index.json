@@ -72238,6 +72238,4560 @@
             }
           }
         ]
+      },
+      {
+        "id": "usage-forecast",
+        "label": "Per service: until when it lasts, its accounts as one pool of 100% each, and which to use now and next",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.dashboard",
+            "reply": {
+              "ok": true,
+              "output": {
+                "from": 1795910400000,
+                "to": 1796515200000,
+                "previousFrom": 1795305600000,
+                "grain": "day",
+                "group": "model",
+                "totals": {
+                  "requests": 96,
+                  "failures": 0,
+                  "threads": 1,
+                  "inputTokens": 9120000,
+                  "cachedTokens": 7680000,
+                  "cacheWriteTokens": 576000,
+                  "outputTokens": 288000,
+                  "costMicros": 15360000,
+                  "estimatedCalls": 0
+                },
+                "previous": {
+                  "requests": 0,
+                  "failures": 0,
+                  "threads": 0,
+                  "inputTokens": 0,
+                  "cachedTokens": 0,
+                  "cacheWriteTokens": 0,
+                  "outputTokens": 0,
+                  "costMicros": 0,
+                  "estimatedCalls": 0
+                },
+                "cacheMisses": {
+                  "current": {
+                    "newText": 1440000,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  },
+                  "previous": {
+                    "newText": 0,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  }
+                },
+                "series": ["anthropic/claude-opus-4.5"],
+                "other": false,
+                "cacheByModel": [],
+                "buckets": [
+                  {
+                    "start": 1795910400000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "series": [
+                      {
+                        "requests": 15,
+                        "tokens": 1470000,
+                        "costMicros": 2400000
+                      }
+                    ],
+                    "uncachedTokens": 135000,
+                    "cachedTokens": 1200000,
+                    "cacheWriteTokens": 90000,
+                    "outputTokens": 45000,
+                    "requests": 15,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "series": [
+                      {
+                        "requests": 9,
+                        "tokens": 882000,
+                        "costMicros": 1440000
+                      }
+                    ],
+                    "uncachedTokens": 81000,
+                    "cachedTokens": 720000,
+                    "cacheWriteTokens": 54000,
+                    "outputTokens": 27000,
+                    "requests": 9,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "anthropic/claude-opus-4.5",
+                    "requests": 96,
+                    "failures": 0,
+                    "threads": 1,
+                    "inputTokens": 9120000,
+                    "cachedTokens": 7680000,
+                    "cacheWriteTokens": 576000,
+                    "outputTokens": 288000,
+                    "costMicros": 15360000,
+                    "estimatedCalls": 0
+                  }
+                ],
+                "shares": {
+                  "model": [
+                    {
+                      "key": "anthropic/claude-opus-4.5",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "account": [
+                    {
+                      "key": "claude-work",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "project": [
+                    {
+                      "key": "/home/me/dev/site",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "purpose": [
+                    {
+                      "key": "agent",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ]
+                },
+                "days": [
+                  {
+                    "start": 1795910400000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "requests": 15,
+                    "tokens": 1470000,
+                    "costMicros": 2400000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "requests": 9,
+                    "tokens": 882000,
+                    "costMicros": 1440000
+                  }
+                ],
+                "topThreads": [
+                  {
+                    "thread": "t1",
+                    "project": "/home/me/dev/site",
+                    "requests": 96,
+                    "tokens": 9408000,
+                    "costMicros": 15360000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "usage.report",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "usage.quotaForecast",
+            "reply": {
+              "ok": true,
+              "output": {
+                "now": 1796212800000,
+                "accounts": [
+                  {
+                    "id": "claude-work",
+                    "name": "Claude Work",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 75,
+                      "resetsAt": 1796572800000,
+                      "startsAt": 1795968000000,
+                      "pacePerHour": 1.25,
+                      "lastingPerHour": 0.25,
+                      "runsOutAt": 1796284800000,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1795975200000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "claude-home",
+                    "name": "Claude Home",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 68,
+                      "resetsAt": 1796436000000,
+                      "startsAt": 1795831200000,
+                      "pacePerHour": 1.125,
+                      "lastingPerHour": 0.5161290322580645,
+                      "runsOutAt": 1796315200000,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1795834800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 20
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 20
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 24
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 24
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 27
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 27
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 51
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 51
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 54
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 54
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 57
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 57
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 61
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 61
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 68
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "claude-lab",
+                    "name": "Claude Lab",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 47,
+                      "resetsAt": 1796680800000,
+                      "startsAt": 1796076000000,
+                      "pacePerHour": 1.2083333333333333,
+                      "lastingPerHour": 0.4076923076923077,
+                      "runsOutAt": 1796370703448,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1796083200000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 40
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 40
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 47
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "codex-main",
+                    "name": "Codex Main",
+                    "kind": "codex",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 37,
+                      "resetsAt": 1796356800000,
+                      "startsAt": 1795752000000,
+                      "pacePerHour": 0.4583333333333333,
+                      "lastingPerHour": 1.575,
+                      "runsOutAt": null,
+                      "usedAtReset": 55.33333333333333,
+                      "series": [
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795824000000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "codex-spare",
+                    "name": "Codex Spare",
+                    "kind": "codex",
+                    "readAt": null,
+                    "state": "unread",
+                    "window": null,
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "opencode-go",
+                    "name": "OpenCode Go",
+                    "kind": "opencode",
+                    "readAt": null,
+                    "state": "unreported",
+                    "window": null,
+                    "spent": null,
+                    "others": []
+                  }
+                ],
+                "services": [
+                  {
+                    "kind": "claude",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["claude-home", "claude-work", "claude-lab"],
+                    "capacity": 300,
+                    "used": 190,
+                    "pacePerHour": 3.583333333333333,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 200
+                      },
+                      {
+                        "at": 1795964400000,
+                        "used": 200
+                      },
+                      {
+                        "at": 1795968000000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 107
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 107
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 121
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 121
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 129
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 129
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 143
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 143
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 150
+                      },
+                      {
+                        "at": 1796076000000,
+                        "used": 50
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 50
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 61
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 61
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 83
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 83
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 93
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 93
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 104
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 104
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 125
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 125
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 147
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 147
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 157
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 157
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 169
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 169
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 179
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 179
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 190
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 190
+                      },
+                      {
+                        "at": 1796320800000,
+                        "used": 297.5
+                      },
+                      {
+                        "at": 1796324400000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796436000000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796439600000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796533200000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796536800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796572800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796576400000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796670000000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796673600000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796680800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796684400000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796778000000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796781600000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 300
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796436000000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "at": 1796572800000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "at": 1796680800000,
+                        "account": "claude-lab"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796245200000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "start": 1796245200000,
+                        "end": 1796270400000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "start": 1796270400000,
+                        "end": 1796320800000,
+                        "account": "claude-lab"
+                      },
+                      {
+                        "start": 1796320800000,
+                        "end": 1796436000000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796436000000,
+                        "end": 1796533200000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "start": 1796533200000,
+                        "end": 1796572800000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796572800000,
+                        "end": 1796670000000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "start": 1796670000000,
+                        "end": 1796680800000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796680800000,
+                        "end": 1796778000000,
+                        "account": "claude-lab"
+                      },
+                      {
+                        "start": 1796778000000,
+                        "end": 1796817600000,
+                        "account": null
+                      }
+                    ],
+                    "noneFreeHours": 57,
+                    "unread": []
+                  },
+                  {
+                    "kind": "codex",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["codex-main"],
+                    "capacity": 100,
+                    "used": 37,
+                    "pacePerHour": 0.4583333333333333,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      },
+                      {
+                        "at": 1796356800000,
+                        "used": 55.33333333333343
+                      },
+                      {
+                        "at": 1796360400000,
+                        "used": 0.4583333333333286
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 58.666666666666416
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796356800000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796817600000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "noneFreeHours": 0,
+                    "unread": ["codex-spare"]
+                  },
+                  {
+                    "kind": "opencode",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": [],
+                    "capacity": 0,
+                    "used": 0,
+                    "pacePerHour": null,
+                    "past": [],
+                    "ahead": [],
+                    "resets": [],
+                    "segments": [],
+                    "noneFreeHours": 0,
+                    "unread": ["opencode-go"]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-forecast-single",
+        "label": "One account of each service: no other can stand in when it runs out",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "usage.dashboard",
+            "reply": {
+              "ok": true,
+              "output": {
+                "from": 1795910400000,
+                "to": 1796515200000,
+                "previousFrom": 1795305600000,
+                "grain": "day",
+                "group": "model",
+                "totals": {
+                  "requests": 96,
+                  "failures": 0,
+                  "threads": 1,
+                  "inputTokens": 9120000,
+                  "cachedTokens": 7680000,
+                  "cacheWriteTokens": 576000,
+                  "outputTokens": 288000,
+                  "costMicros": 15360000,
+                  "estimatedCalls": 0
+                },
+                "previous": {
+                  "requests": 0,
+                  "failures": 0,
+                  "threads": 0,
+                  "inputTokens": 0,
+                  "cachedTokens": 0,
+                  "cacheWriteTokens": 0,
+                  "outputTokens": 0,
+                  "costMicros": 0,
+                  "estimatedCalls": 0
+                },
+                "cacheMisses": {
+                  "current": {
+                    "newText": 1440000,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  },
+                  "previous": {
+                    "newText": 0,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  }
+                },
+                "series": ["anthropic/claude-opus-4.5"],
+                "other": false,
+                "cacheByModel": [],
+                "buckets": [
+                  {
+                    "start": 1795910400000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "series": [
+                      {
+                        "requests": 15,
+                        "tokens": 1470000,
+                        "costMicros": 2400000
+                      }
+                    ],
+                    "uncachedTokens": 135000,
+                    "cachedTokens": 1200000,
+                    "cacheWriteTokens": 90000,
+                    "outputTokens": 45000,
+                    "requests": 15,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "series": [
+                      {
+                        "requests": 9,
+                        "tokens": 882000,
+                        "costMicros": 1440000
+                      }
+                    ],
+                    "uncachedTokens": 81000,
+                    "cachedTokens": 720000,
+                    "cacheWriteTokens": 54000,
+                    "outputTokens": 27000,
+                    "requests": 9,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "anthropic/claude-opus-4.5",
+                    "requests": 96,
+                    "failures": 0,
+                    "threads": 1,
+                    "inputTokens": 9120000,
+                    "cachedTokens": 7680000,
+                    "cacheWriteTokens": 576000,
+                    "outputTokens": 288000,
+                    "costMicros": 15360000,
+                    "estimatedCalls": 0
+                  }
+                ],
+                "shares": {
+                  "model": [
+                    {
+                      "key": "anthropic/claude-opus-4.5",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "account": [
+                    {
+                      "key": "claude-work",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "project": [
+                    {
+                      "key": "/home/me/dev/site",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "purpose": [
+                    {
+                      "key": "agent",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ]
+                },
+                "days": [
+                  {
+                    "start": 1795910400000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "requests": 15,
+                    "tokens": 1470000,
+                    "costMicros": 2400000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "requests": 9,
+                    "tokens": 882000,
+                    "costMicros": 1440000
+                  }
+                ],
+                "topThreads": [
+                  {
+                    "thread": "t1",
+                    "project": "/home/me/dev/site",
+                    "requests": 96,
+                    "tokens": 9408000,
+                    "costMicros": 15360000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "usage.report",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "usage.quotaForecast",
+            "reply": {
+              "ok": true,
+              "output": {
+                "now": 1796212800000,
+                "accounts": [
+                  {
+                    "id": "claude-work",
+                    "name": "Claude Work",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 75,
+                      "resetsAt": 1796572800000,
+                      "startsAt": 1795968000000,
+                      "pacePerHour": 1.25,
+                      "lastingPerHour": 0.25,
+                      "runsOutAt": 1796284800000,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1795975200000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "codex-main",
+                    "name": "Codex Main",
+                    "kind": "codex",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 37,
+                      "resetsAt": 1796356800000,
+                      "startsAt": 1795752000000,
+                      "pacePerHour": 0.4583333333333333,
+                      "lastingPerHour": 1.575,
+                      "runsOutAt": null,
+                      "usedAtReset": 55.33333333333333,
+                      "series": [
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795824000000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "opencode-go",
+                    "name": "OpenCode Go",
+                    "kind": "opencode",
+                    "readAt": null,
+                    "state": "unreported",
+                    "window": null,
+                    "spent": null,
+                    "others": []
+                  }
+                ],
+                "services": [
+                  {
+                    "kind": "claude",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["claude-work"],
+                    "capacity": 100,
+                    "used": 75,
+                    "pacePerHour": 1.25,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1795964400000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1795968000000,
+                        "used": 0
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 0
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 4
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 4
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 8
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 8
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 38
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 38
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 41
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 41
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 45
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 45
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 49
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 49
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 53
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 53
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 56
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 56
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 60
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 60
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 64
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 64
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 68
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 68
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 75
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 75
+                      },
+                      {
+                        "at": 1796284800000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796572800000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796576400000,
+                        "used": 1.25
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 85
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796572800000,
+                        "account": "claude-work"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796284800000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "start": 1796284800000,
+                        "end": 1796572800000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796572800000,
+                        "end": 1796817600000,
+                        "account": "claude-work"
+                      }
+                    ],
+                    "noneFreeHours": 80,
+                    "unread": []
+                  },
+                  {
+                    "kind": "codex",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["codex-main"],
+                    "capacity": 100,
+                    "used": 37,
+                    "pacePerHour": 0.4583333333333333,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      },
+                      {
+                        "at": 1796356800000,
+                        "used": 55.33333333333343
+                      },
+                      {
+                        "at": 1796360400000,
+                        "used": 0.4583333333333286
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 58.666666666666416
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796356800000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796817600000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "noneFreeHours": 0,
+                    "unread": []
+                  },
+                  {
+                    "kind": "opencode",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": [],
+                    "capacity": 0,
+                    "used": 0,
+                    "pacePerHour": null,
+                    "past": [],
+                    "ahead": [],
+                    "resets": [],
+                    "segments": [],
+                    "noneFreeHours": 0,
+                    "unread": ["opencode-go"]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "usage-forecast-phone",
+        "label": "The quota forecast on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "usage.dashboard",
+            "reply": {
+              "ok": true,
+              "output": {
+                "from": 1795910400000,
+                "to": 1796515200000,
+                "previousFrom": 1795305600000,
+                "grain": "day",
+                "group": "model",
+                "totals": {
+                  "requests": 96,
+                  "failures": 0,
+                  "threads": 1,
+                  "inputTokens": 9120000,
+                  "cachedTokens": 7680000,
+                  "cacheWriteTokens": 576000,
+                  "outputTokens": 288000,
+                  "costMicros": 15360000,
+                  "estimatedCalls": 0
+                },
+                "previous": {
+                  "requests": 0,
+                  "failures": 0,
+                  "threads": 0,
+                  "inputTokens": 0,
+                  "cachedTokens": 0,
+                  "cacheWriteTokens": 0,
+                  "outputTokens": 0,
+                  "costMicros": 0,
+                  "estimatedCalls": 0
+                },
+                "cacheMisses": {
+                  "current": {
+                    "newText": 1440000,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  },
+                  "previous": {
+                    "newText": 0,
+                    "compaction": 0,
+                    "expired": 0,
+                    "rewritten": 0,
+                    "firstCall": 0,
+                    "switched": 0,
+                    "unclassified": 0
+                  }
+                },
+                "series": ["anthropic/claude-opus-4.5"],
+                "other": false,
+                "cacheByModel": [],
+                "buckets": [
+                  {
+                    "start": 1795910400000,
+                    "series": [
+                      {
+                        "requests": 5,
+                        "tokens": 490000,
+                        "costMicros": 800000
+                      }
+                    ],
+                    "uncachedTokens": 45000,
+                    "cachedTokens": 400000,
+                    "cacheWriteTokens": 30000,
+                    "outputTokens": 15000,
+                    "requests": 5,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "series": [
+                      {
+                        "requests": 15,
+                        "tokens": 1470000,
+                        "costMicros": 2400000
+                      }
+                    ],
+                    "uncachedTokens": 135000,
+                    "cachedTokens": 1200000,
+                    "cacheWriteTokens": 90000,
+                    "outputTokens": 45000,
+                    "requests": 15,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "series": [
+                      {
+                        "requests": 16,
+                        "tokens": 1568000,
+                        "costMicros": 2560000
+                      }
+                    ],
+                    "uncachedTokens": 144000,
+                    "cachedTokens": 1280000,
+                    "cacheWriteTokens": 96000,
+                    "outputTokens": 48000,
+                    "requests": 16,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "series": [
+                      {
+                        "requests": 17,
+                        "tokens": 1666000,
+                        "costMicros": 2720000
+                      }
+                    ],
+                    "uncachedTokens": 153000,
+                    "cachedTokens": 1360000,
+                    "cacheWriteTokens": 102000,
+                    "outputTokens": 51000,
+                    "requests": 17,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "series": [
+                      {
+                        "requests": 18,
+                        "tokens": 1764000,
+                        "costMicros": 2880000
+                      }
+                    ],
+                    "uncachedTokens": 162000,
+                    "cachedTokens": 1440000,
+                    "cacheWriteTokens": 108000,
+                    "outputTokens": 54000,
+                    "requests": 18,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "series": [
+                      {
+                        "requests": 9,
+                        "tokens": 882000,
+                        "costMicros": 1440000
+                      }
+                    ],
+                    "uncachedTokens": 81000,
+                    "cachedTokens": 720000,
+                    "cacheWriteTokens": 54000,
+                    "outputTokens": 27000,
+                    "requests": 9,
+                    "failures": 0,
+                    "ttftP50": 900,
+                    "ttftP90": 2100,
+                    "durationP50": 9000,
+                    "durationP90": 21000
+                  }
+                ],
+                "rows": [
+                  {
+                    "key": "anthropic/claude-opus-4.5",
+                    "requests": 96,
+                    "failures": 0,
+                    "threads": 1,
+                    "inputTokens": 9120000,
+                    "cachedTokens": 7680000,
+                    "cacheWriteTokens": 576000,
+                    "outputTokens": 288000,
+                    "costMicros": 15360000,
+                    "estimatedCalls": 0
+                  }
+                ],
+                "shares": {
+                  "model": [
+                    {
+                      "key": "anthropic/claude-opus-4.5",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "account": [
+                    {
+                      "key": "claude-work",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "project": [
+                    {
+                      "key": "/home/me/dev/site",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ],
+                  "purpose": [
+                    {
+                      "key": "agent",
+                      "requests": 96,
+                      "tokens": 9408000,
+                      "costMicros": 15360000
+                    }
+                  ]
+                },
+                "days": [
+                  {
+                    "start": 1795910400000,
+                    "requests": 5,
+                    "tokens": 490000,
+                    "costMicros": 800000
+                  },
+                  {
+                    "start": 1795996800000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796083200000,
+                    "requests": 15,
+                    "tokens": 1470000,
+                    "costMicros": 2400000
+                  },
+                  {
+                    "start": 1796169600000,
+                    "requests": 16,
+                    "tokens": 1568000,
+                    "costMicros": 2560000
+                  },
+                  {
+                    "start": 1796256000000,
+                    "requests": 17,
+                    "tokens": 1666000,
+                    "costMicros": 2720000
+                  },
+                  {
+                    "start": 1796342400000,
+                    "requests": 18,
+                    "tokens": 1764000,
+                    "costMicros": 2880000
+                  },
+                  {
+                    "start": 1796428800000,
+                    "requests": 9,
+                    "tokens": 882000,
+                    "costMicros": 1440000
+                  }
+                ],
+                "topThreads": [
+                  {
+                    "thread": "t1",
+                    "project": "/home/me/dev/site",
+                    "requests": 96,
+                    "tokens": 9408000,
+                    "costMicros": 15360000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "usage.report",
+            "reply": {
+              "ok": true,
+              "output": {
+                "groups": []
+              }
+            }
+          },
+          {
+            "operation": "threads.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threads": [],
+                "next": null,
+                "empty": []
+              }
+            }
+          },
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "usage.quotaForecast",
+            "reply": {
+              "ok": true,
+              "output": {
+                "now": 1796212800000,
+                "accounts": [
+                  {
+                    "id": "claude-work",
+                    "name": "Claude Work",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 75,
+                      "resetsAt": 1796572800000,
+                      "startsAt": 1795968000000,
+                      "pacePerHour": 1.25,
+                      "lastingPerHour": 0.25,
+                      "runsOutAt": 1796284800000,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1795975200000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 38
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 45
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 49
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 53
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 56
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 60
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 71
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 75
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "claude-home",
+                    "name": "Claude Home",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 68,
+                      "resetsAt": 1796436000000,
+                      "startsAt": 1795831200000,
+                      "pacePerHour": 1.125,
+                      "lastingPerHour": 0.5161290322580645,
+                      "runsOutAt": 1796315200000,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1795834800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 0
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 20
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 20
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 24
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 24
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 27
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 27
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 41
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 51
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 51
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 54
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 54
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 57
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 57
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 61
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 61
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 64
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 68
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 68
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "claude-lab",
+                    "name": "Claude Lab",
+                    "kind": "claude",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 47,
+                      "resetsAt": 1796680800000,
+                      "startsAt": 1796076000000,
+                      "pacePerHour": 1.2083333333333333,
+                      "lastingPerHour": 0.4076923076923077,
+                      "runsOutAt": 1796370703448,
+                      "usedAtReset": 100,
+                      "series": [
+                        {
+                          "at": 1796083200000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 40
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 40
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 44
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 47
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 47
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "codex-main",
+                    "name": "Codex Main",
+                    "kind": "codex",
+                    "readAt": 1796212800000,
+                    "state": "known",
+                    "window": {
+                      "id": "weekly",
+                      "label": "Weekly",
+                      "used": 37,
+                      "resetsAt": 1796356800000,
+                      "startsAt": 1795752000000,
+                      "pacePerHour": 0.4583333333333333,
+                      "lastingPerHour": 1.575,
+                      "runsOutAt": null,
+                      "usedAtReset": 55.33333333333333,
+                      "series": [
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795759200000,
+                          "used": 1
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795770000000,
+                          "used": 3
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795780800000,
+                          "used": 4
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795791600000,
+                          "used": 6
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795802400000,
+                          "used": 7
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795813200000,
+                          "used": 8
+                        },
+                        {
+                          "at": 1795824000000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1795996800000,
+                          "used": 10
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796007600000,
+                          "used": 11
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796018400000,
+                          "used": 12
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796029200000,
+                          "used": 14
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796040000000,
+                          "used": 15
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796050800000,
+                          "used": 17
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796061600000,
+                          "used": 18
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796072400000,
+                          "used": 19
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796083200000,
+                          "used": 21
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796094000000,
+                          "used": 22
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796104800000,
+                          "used": 23
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796115600000,
+                          "used": 25
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796126400000,
+                          "used": 26
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796137200000,
+                          "used": 28
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796148000000,
+                          "used": 29
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796158800000,
+                          "used": 30
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796169600000,
+                          "used": 32
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796180400000,
+                          "used": 33
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796191200000,
+                          "used": 34
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796202000000,
+                          "used": 36
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        },
+                        {
+                          "at": 1796212800000,
+                          "used": 37
+                        }
+                      ]
+                    },
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "codex-spare",
+                    "name": "Codex Spare",
+                    "kind": "codex",
+                    "readAt": null,
+                    "state": "unread",
+                    "window": null,
+                    "spent": null,
+                    "others": []
+                  },
+                  {
+                    "id": "opencode-go",
+                    "name": "OpenCode Go",
+                    "kind": "opencode",
+                    "readAt": null,
+                    "state": "unreported",
+                    "window": null,
+                    "spent": null,
+                    "others": []
+                  }
+                ],
+                "services": [
+                  {
+                    "kind": "claude",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["claude-home", "claude-work", "claude-lab"],
+                    "capacity": 300,
+                    "used": 190,
+                    "pacePerHour": 3.583333333333333,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 200
+                      },
+                      {
+                        "at": 1795964400000,
+                        "used": 200
+                      },
+                      {
+                        "at": 1795968000000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 100
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 107
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 107
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 121
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 121
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 129
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 129
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 143
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 143
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 150
+                      },
+                      {
+                        "at": 1796076000000,
+                        "used": 50
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 50
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 61
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 61
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 71
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 83
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 83
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 93
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 93
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 104
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 104
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 115
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 125
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 125
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 136
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 147
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 147
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 157
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 157
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 169
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 169
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 179
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 179
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 190
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 190
+                      },
+                      {
+                        "at": 1796320800000,
+                        "used": 297.5
+                      },
+                      {
+                        "at": 1796324400000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796436000000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796439600000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796533200000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796536800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796572800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796576400000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796670000000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796673600000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796680800000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796684400000,
+                        "used": 203.58333333333331
+                      },
+                      {
+                        "at": 1796778000000,
+                        "used": 296.74999999999994
+                      },
+                      {
+                        "at": 1796781600000,
+                        "used": 300
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 300
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796436000000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "at": 1796572800000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "at": 1796680800000,
+                        "account": "claude-lab"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796245200000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "start": 1796245200000,
+                        "end": 1796270400000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "start": 1796270400000,
+                        "end": 1796320800000,
+                        "account": "claude-lab"
+                      },
+                      {
+                        "start": 1796320800000,
+                        "end": 1796436000000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796436000000,
+                        "end": 1796533200000,
+                        "account": "claude-home"
+                      },
+                      {
+                        "start": 1796533200000,
+                        "end": 1796572800000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796572800000,
+                        "end": 1796670000000,
+                        "account": "claude-work"
+                      },
+                      {
+                        "start": 1796670000000,
+                        "end": 1796680800000,
+                        "account": null
+                      },
+                      {
+                        "start": 1796680800000,
+                        "end": 1796778000000,
+                        "account": "claude-lab"
+                      },
+                      {
+                        "start": 1796778000000,
+                        "end": 1796817600000,
+                        "account": null
+                      }
+                    ],
+                    "noneFreeHours": 57,
+                    "unread": []
+                  },
+                  {
+                    "kind": "codex",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": ["codex-main"],
+                    "capacity": 100,
+                    "used": 37,
+                    "pacePerHour": 0.4583333333333333,
+                    "past": [
+                      {
+                        "at": 1795953600000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796004000000,
+                        "used": 10
+                      },
+                      {
+                        "at": 1796007600000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796014800000,
+                        "used": 11
+                      },
+                      {
+                        "at": 1796018400000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796025600000,
+                        "used": 12
+                      },
+                      {
+                        "at": 1796029200000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796036400000,
+                        "used": 14
+                      },
+                      {
+                        "at": 1796040000000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796047200000,
+                        "used": 15
+                      },
+                      {
+                        "at": 1796050800000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796058000000,
+                        "used": 17
+                      },
+                      {
+                        "at": 1796061600000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796068800000,
+                        "used": 18
+                      },
+                      {
+                        "at": 1796072400000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796079600000,
+                        "used": 19
+                      },
+                      {
+                        "at": 1796083200000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796090400000,
+                        "used": 21
+                      },
+                      {
+                        "at": 1796094000000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796101200000,
+                        "used": 22
+                      },
+                      {
+                        "at": 1796104800000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796112000000,
+                        "used": 23
+                      },
+                      {
+                        "at": 1796115600000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796122800000,
+                        "used": 25
+                      },
+                      {
+                        "at": 1796126400000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796133600000,
+                        "used": 26
+                      },
+                      {
+                        "at": 1796137200000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796144400000,
+                        "used": 28
+                      },
+                      {
+                        "at": 1796148000000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796155200000,
+                        "used": 29
+                      },
+                      {
+                        "at": 1796158800000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796166000000,
+                        "used": 30
+                      },
+                      {
+                        "at": 1796169600000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796176800000,
+                        "used": 32
+                      },
+                      {
+                        "at": 1796180400000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796187600000,
+                        "used": 33
+                      },
+                      {
+                        "at": 1796191200000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796198400000,
+                        "used": 34
+                      },
+                      {
+                        "at": 1796202000000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796209200000,
+                        "used": 36
+                      },
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      }
+                    ],
+                    "ahead": [
+                      {
+                        "at": 1796212800000,
+                        "used": 37
+                      },
+                      {
+                        "at": 1796356800000,
+                        "used": 55.33333333333343
+                      },
+                      {
+                        "at": 1796360400000,
+                        "used": 0.4583333333333286
+                      },
+                      {
+                        "at": 1796817600000,
+                        "used": 58.666666666666416
+                      }
+                    ],
+                    "resets": [
+                      {
+                        "at": 1796356800000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "segments": [
+                      {
+                        "start": 1796212800000,
+                        "end": 1796817600000,
+                        "account": "codex-main"
+                      }
+                    ],
+                    "noneFreeHours": 0,
+                    "unread": ["codex-spare"]
+                  },
+                  {
+                    "kind": "opencode",
+                    "start": 1796212800000,
+                    "end": 1796817600000,
+                    "accounts": [],
+                    "capacity": 0,
+                    "used": 0,
+                    "pacePerHour": null,
+                    "past": [],
+                    "ahead": [],
+                    "resets": [],
+                    "segments": [],
+                    "noneFreeHours": 0,
+                    "unread": ["opencode-go"]
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },

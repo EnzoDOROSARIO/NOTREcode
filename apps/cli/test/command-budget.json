@@ -777,6 +777,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "usage quota-forecast": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "usage requests": {
       "spawns": 0,
       "bytes": 0
