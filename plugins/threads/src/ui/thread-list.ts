@@ -2526,6 +2526,8 @@ const selectionAction = (
   const read = new Map(checked?.facts.map(row => [row.thread, row]))
   const missing = threadIds.filter(id => model.facts[id] === undefined && !read.has(id))
   if (checked === undefined && missing.length > 0) return { command: CheckSelection.make({ action, threadIds, missing }), error: '' }
+  // A selected child may be loaded only under its parent or in the active set.
+  const rows = knownThreads(model)
   const busy: Array<string> = []
   const selection = threadIds.filter(id => {
     if (missing.includes(id)) return false
@@ -2533,10 +2535,10 @@ const selectionAction = (
     const answer = read.get(id)?.state
     if (state !== 'working' && state !== 'waiting' && answer !== 'working' && answer !== 'waiting') return true
     const reason = state === 'waiting' || answer === 'waiting' ? 'waiting' : 'working'
-    busy.push(`${titleOf(model.threads, id)} is ${reason}.`)
+    busy.push(`${titleOf(rows, id)} is ${reason}.`)
     return false
   })
-  const names = missing.map(id => titleOf(model.threads, id))
+  const names = missing.map(id => titleOf(rows, id))
   const error = [
     busy.join(' '),
     names.length > 0 ? `Could not check status for ${names.join(', ')}.` : '',

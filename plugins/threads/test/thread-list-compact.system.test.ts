@@ -131,10 +131,11 @@ describe('web: compact rows with subagents at work', () => {
           const gate = path.join(gates, 'all.open')
           const resume = 'Check the return times'
           const extra = 'Find a picnic spot'
+          const secondTask = 'Check the train times'
           const release = (task: string) => (task === tasks[1] || task === tasks[2] ? path.join(gates, String(tasks.indexOf(task))) : gate)
           const script = JSON.stringify(
             // Keep each turn active through all three viewports, even past the shell’s automatic background cutoff.
-            [...tasks, resume, extra].flatMap(task => [
+            [...tasks, resume, extra, secondTask].flatMap(task => [
               {
                 match: task,
                 toolCalls: [
@@ -331,19 +332,29 @@ describe('web: compact rows with subagents at work', () => {
               yield* Effect.promise(() => confirm.waitFor({ state: 'hidden' }))
               assert.strictEqual(yield* Effect.promise(() => done.getAttribute('data-tip')), 'Done')
 
-              // A quiet thread and one worker share one decision. Cancellation keeps both selected.
-              yield* thread('Read the map')
+              // Bulk Done marks the quiet row and leaves the worker selected with its reason.
+              const quiet = yield* thread('Read the map')
               yield* Effect.promise(async () => {
                 await page.locator('#thread-select-start').click()
                 for (const title of ['Read the map', tasks[1]]) {
                   await page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check()
                 }
-                await page.locator('#done-selected').click()
               })
-              yield* seeVisible(page, 'text=Mark 2 threads done anyway?')
-              yield* seeVisible(page, 'text=1 turn is still running.')
-              yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* seeText(page, '#selection-count', '2 selected')
+              yield* Effect.promise(() => page.locator('#done-selected').click())
+              yield* seeText(page, '#selection-count', '1 selected')
+              yield* seeText(page, '#selection-error', `${tasks[1]} is working. Left selected. Try again later.`)
+              assert.ok(yield* Effect.promise(() => row(running[1]!).getByRole('checkbox').isChecked()))
+              const checked = Schema.Struct({ facts: Schema.Array(Schema.Struct({ thread: Schema.String, done: Schema.Boolean })) })
+              yield* invoke('threads.facts', { threads: [quiet, running[1]!] }).pipe(
+                Effect.flatMap(Schema.decodeUnknownEffect(checked)),
+                Effect.map(({ facts }) =>
+                  assert.deepStrictEqual(
+                    facts.filter(fact => fact.done).map(fact => fact.thread),
+                    [quiet],
+                  ),
+                ),
+              )
               yield* Effect.promise(() => page.locator('#thread-select').click())
 
               yield* fill(page, '#message-draft', '/settle')
@@ -402,6 +413,9 @@ describe('web: compact rows with subagents at work', () => {
           const phone = viewports.find(({ name }) => name === 'phone')!
 
           // With automatic opening off, Every subagent still shows each task beside its parent name.
+          const loose: LivePage[] = []
+          const visibleLoose = (page: LivePage, id: string) =>
+            seeVisible(page, `#threads [data-thread="${id}"]:not([data-child-of]) [data-part="row-note"]`, 15_000)
           for (const viewport of [desktop, phone]) {
             const page = yield* open(viewport)
             yield* Effect.promise(() =>
@@ -416,7 +430,17 @@ describe('web: compact rows with subagents at work', () => {
               yield* Effect.promise(() => tide.evaluate(el => el.scrollWidth <= el.clientWidth)),
               `${viewport.name} clips the tide title beside its parent`,
             )
-            yield* Effect.promise(() => page.close())
+            const ferry = page.locator(`#threads [data-thread="${running[1]}"]`)
+            yield* Effect.promise(() => ferry.getByRole('button', { name: /Compare three ferry routes.*Plan the island trip/ }).waitFor({ state: 'visible' }))
+            if (!viewport.touch) {
+              yield* Effect.promise(() => ferry.locator('[data-part="row-title"]').hover())
+              yield* seeText(page, `[data-row-card="${running[1]}"] [data-row-card-line="parents"]`, 'Under Plan the island trip')
+              yield* Effect.promise(() => page.mouse.move(viewport.width - 5, 5))
+            }
+            yield* Effect.promise(() => page.reload())
+            yield* openThreads(page, viewport)
+            for (const id of running) yield* visibleLoose(page, id)
+            loose.push(page)
           }
 
           // Watch the same turns on both screens. A new sibling may insert one row, once.
@@ -466,6 +490,9 @@ describe('web: compact rows with subagents at work', () => {
           yield* invoke('messages.send', { thread: running[1]!, parts: [{ _tag: 'Text', text: resume }] })
           yield* invoke('agent.run', { threadId: running[1]!, agent: 'default', wait: false })
           yield* seeTurn(running[1]!, true)
+          for (const page of loose) {
+            for (const id of [running[0]!, running[1]!, running[3]!]) yield* visibleLoose(page, id)
+          }
           const added = yield* thread(extra, lead)
           yield* invoke('agent.run', { threadId: added, agent: 'default', wait: false })
           yield* seeTurn(added, true)
@@ -486,6 +513,30 @@ describe('web: compact rows with subagents at work', () => {
               assert.ok(!frame.roots.includes(added), 'a new child never appears above its parent')
               assert.deepStrictEqual(frame.rows, appeared ? after : before, viewport.name)
             }
+            const arrow = page.locator(`[data-row-children="${lead}"]`)
+            yield* Effect.promise(async () => {
+              if (viewport.touch) return arrow.tap()
+              await arrow.click()
+              await page.mouse.move(viewport.width - 5, 5)
+            })
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="false"]`)
+          }
+          // A press belongs to one parent on one device. The other parent has never been touched.
+          const other = yield* thread('Plan the rail trip')
+          const second = yield* thread(secondTask, other)
+          yield* invoke('agent.run', { threadId: second, agent: 'default', wait: false })
+          for (const page of loose) {
+            for (const id of [added, second]) yield* visibleLoose(page, id)
+            yield* Effect.promise(() => page.close())
+          }
+          for (const { page, viewport } of screens) {
+            // Let the interaction interval end after the tap before expecting the new tree.
+            yield* seeVisible(page, `#threads [data-child-of="${other}"][data-thread="${second}"]`, 15_000)
+            yield* Effect.promise(() => page.reload())
+            yield* openThreads(page, viewport)
+            yield* seeVisible(page, `#threads [data-child-of="${other}"][data-thread="${second}"]`)
+            yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="false"]`)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`#threads [data-thread="${added}"]`).count()), 0)
             yield* Effect.promise(() => page.close())
           }
 
