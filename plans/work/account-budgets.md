@@ -138,4 +138,4 @@ Settings › Budgets today); "then stop" after N windows needs a follow-up rule 
 
 - [x] Claude Code's compaction summary can be held to a number of words. ^m6tq2sbz
 - [ ] The short summary is on by default; waits for a trial on real threads that compares summary length, output per compaction and lost rules; starts again when the setting is live. ^r4dn8wcy
-- [ ] The last line of an agent mail says that thanks or a plain status go with `"wake": false`; today such a mail starts a turn that does nothing. `mail-text.ts` in the threads plugin reads that line and must still match. Waits for the output cap, starts when that is with the landing lead. ^m6wq3tvh
+- [x] The last line of an agent mail says that thanks or a plain status go with `"wake": false`; today such a mail starts a turn that does nothing. `mail-text.ts` in the threads plugin reads that line and must still match. Done: `node --run test:remote -- submit unit` on the agent-mail and mail-text tests, red `7c83e0bb553c2758`, green `62e74a32776996e4`. ^m6wq3tvh
