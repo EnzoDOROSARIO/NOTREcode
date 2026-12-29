@@ -74,7 +74,7 @@ const styles = {
     bottom: '-4px',
     display: 'inline-flex',
     padding: 'px',
-    borderRadius: 'full',
+    borderRadius: 'xs',
     backgroundColor: 'bg',
     color: 'danger',
   }),

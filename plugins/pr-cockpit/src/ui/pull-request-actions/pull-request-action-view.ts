@@ -53,7 +53,7 @@ const styles = {
     alignItems: 'center',
     paddingInline: 0.75,
     paddingBlock: 0.25,
-    borderRadius: 'full',
+    borderRadius: 'xs',
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
     fontSize: 'xs',

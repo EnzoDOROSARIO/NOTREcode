@@ -26,10 +26,10 @@ const iso = (millis: number) => new Date(millis).toISOString().replace(/\.000Z$/
 
 const ok = (output: Json) => ({ ok: true as const, output })
 
-const mira = { login: 'mira', avatarUrl: 'https://avatars.example/mira' }
-const june = { login: 'june', avatarUrl: 'https://avatars.example/june' }
-const tobias = { login: 'tobias', avatarUrl: 'https://avatars.example/tobias' }
-const noor = { login: 'noor', avatarUrl: 'https://avatars.example/noor' }
+const author1 = { login: 'author1', avatarUrl: 'https://avatars.example/author1' }
+const reviewer1 = { login: 'reviewer1', avatarUrl: 'https://avatars.example/reviewer1' }
+const reviewer2 = { login: 'reviewer2', avatarUrl: 'https://avatars.example/reviewer2' }
+const author2 = { login: 'author2', avatarUrl: 'https://avatars.example/author2' }
 
 const billing = { host: 'github.com', owner: 'example', name: 'billing' }
 const storefront = { host: 'github.com', owner: 'example', name: 'storefront' }
@@ -50,7 +50,7 @@ const billingEntry = (number: number, title: string, overrides: Readonly<Record<
   url: `https://github.com/example/billing/pull/${number}`,
   state: 'open',
   isDraft: false,
-  author: mira,
+  author: author1,
   headBranch: `work-${number}`,
   baseBranch: 'main',
   isCrossRepository: false,
@@ -90,7 +90,7 @@ const authoredReminders = billingEntry(17, 'Split the overdue reminder into its 
 })
 
 const taxCreditNotes = billingEntry(53, 'Tax line on credit notes', {
-  author: noor,
+  author: author2,
   labels: [
     { name: 'billing', color: '0e8a16' },
     { name: 'tax', color: 'fbca04' },
@@ -107,10 +107,10 @@ const storefrontEntry = billingEntry(8, 'Keep the cart total when a coupon is re
   repository: storefront,
   number: 8,
   url: 'https://github.com/example/storefront/pull/8',
-  author: june,
+  author: reviewer1,
   headBranch: 'fix-cart-coupon',
   isCrossRepository: true,
-  headRepositoryOwner: 'june',
+  headRepositoryOwner: 'reviewer1',
   labels: [
     { name: 'storefront', color: '1d76db' },
     { name: 'bug', color: 'd73a4a' },
@@ -126,7 +126,7 @@ const docsEntry = billingEntry(21, 'Docs: how refunds are settled', {
   repository: storefront,
   number: 21,
   url: 'https://github.com/example/storefront/pull/21',
-  author: tobias,
+  author: reviewer2,
   isDraft: true,
   headBranch: 'docs-refunds',
   labels: [{ name: 'docs', color: '0e8a16' }],
@@ -191,7 +191,7 @@ const detail: Json = {
   url: 'https://github.com/example/billing/pull/42',
   state: 'open',
   isDraft: false,
-  author: mira,
+  author: author1,
   headBranch: 'round-totals',
   baseBranch: 'main',
   isCrossRepository: false,
@@ -215,8 +215,8 @@ const detail: Json = {
   ].join('\n'),
   viewerMayEdit: true,
   reviewers: [
-    { login: 'june', kind: 'person', state: 'approved', commitSha: headSha },
-    { login: 'tobias', kind: 'person', state: 'pending-request', commitSha: null },
+    { login: 'reviewer1', kind: 'person', state: 'approved', commitSha: headSha },
+    { login: 'reviewer2', kind: 'person', state: 'pending-request', commitSha: null },
   ],
   commentCount: 2,
   commitCount: 1,
@@ -261,7 +261,7 @@ const checks: Json = {
   rollup: 'passing',
 }
 
-const remark = (id: string, author: typeof mira, body: string, createdAt: string, url: string, viewerCanEdit = false) => ({
+const remark = (id: string, author: typeof author1, body: string, createdAt: string, url: string, viewerCanEdit = false) => ({
   id,
   author,
   body,
@@ -278,14 +278,14 @@ const discussion: Json = {
   comments: [
     remark(
       'comment-1',
-      tobias,
+      reviewer2,
       'Should the rounding happen before tax or after it?',
       iso(at - 6 * hour),
       'https://github.com/example/billing/pull/42#issuecomment-1',
     ),
     remark(
       'comment-2',
-      mira,
+      author1,
       'Rounded both lines and added a test for 0.005.',
       iso(at - 4 * hour),
       'https://github.com/example/billing/pull/42#issuecomment-2',
@@ -296,7 +296,7 @@ const discussion: Json = {
     {
       ...remark(
         'review-1',
-        june,
+        reviewer1,
         'Looks right to me. The test covers the half-cent case.',
         iso(at - 2 * hour),
         'https://github.com/example/billing/pull/42#pullrequestreview-1',
@@ -322,7 +322,7 @@ const discussion: Json = {
       comments: [
         remark(
           'discussion-comment-1',
-          tobias,
+          reviewer2,
           'Can we cover the half-cent case here?',
           iso(at - 5 * hour),
           'https://github.com/example/billing/pull/42#discussion_r1',
@@ -471,7 +471,7 @@ const snapshot = (overrides: Readonly<Record<string, Json>> = {}): Json => ({
   title: 'Round invoice totals once, on the invoice',
   state: 'open',
   isDraft: false,
-  author: mira,
+  author: author1,
   headBranch: 'round-totals',
   baseBranch: 'main',
   checksState: 'passing',
@@ -516,7 +516,7 @@ const threadLinks: Json = {
       'manual',
       snapshot({
         title: 'Tax line on credit notes',
-        author: noor,
+        author: author2,
         headBranch: 'tax-credit-notes',
         reviewDecision: 'review-required',
         changeSize: { additions: 90, deletions: 10, changedFiles: 5 },

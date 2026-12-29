@@ -37,7 +37,7 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'full',
+    borderRadius: 'md',
     backgroundColor: 'bg',
     color: 'fg-muted',
     fontSize: 'xs',

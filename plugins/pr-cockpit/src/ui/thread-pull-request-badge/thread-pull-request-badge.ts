@@ -62,7 +62,7 @@ const styles = {
     gap: 0.5,
     flex: 'none',
     paddingInline: 0.5,
-    borderRadius: 'full',
+    borderRadius: 'xs',
     color: 'fg-muted',
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',

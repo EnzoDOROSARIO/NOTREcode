@@ -244,6 +244,7 @@ export const makeSqlThreadPullRequestLinkStore: Effect.Effect<ThreadPullRequestL
         Effect.withSpan('thread pull request links list'),
       ),
     listAllLinks: guard(
+      // whole-table-read: the badge snapshot and branch sweep both need active links across every thread.
       Effect.flatMap(sql`SELECT * FROM pr_cockpit_thread_pull_requests WHERE dismissed_at IS NULL ORDER BY thread_id, linked_at, rowid`, decodeRows),
     ).pipe(Effect.map(rows => rows.map(linkOfRow))),
     linkManually,
@@ -251,6 +252,7 @@ export const makeSqlThreadPullRequestLinkStore: Effect.Effect<ThreadPullRequestL
     unlink,
     saveSnapshot,
     deleteThreadLinks,
+    // whole-table-read: startup reconciliation needs every linked thread id, including dismissed links, to forget deleted threads.
     linkedThreadIds: guard(Effect.flatMap(sql`SELECT DISTINCT thread_id FROM pr_cockpit_thread_pull_requests ORDER BY thread_id`, decodeThreadIds)).pipe(
       Effect.map(rows => rows.map(row => row.thread_id)),
     ),

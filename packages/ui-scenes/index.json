@@ -27532,8 +27532,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "mira",
-                      "avatarUrl": "https://avatars.example/mira"
+                      "login": "author1",
+                      "avatarUrl": "https://avatars.example/author1"
                     },
                     "headBranch": "round-totals",
                     "baseBranch": "main",
@@ -27573,8 +27573,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "mira",
-                      "avatarUrl": "https://avatars.example/mira"
+                      "login": "author1",
+                      "avatarUrl": "https://avatars.example/author1"
                     },
                     "headBranch": "split-reminders",
                     "baseBranch": "main",
@@ -27614,13 +27614,13 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "june",
-                      "avatarUrl": "https://avatars.example/june"
+                      "login": "reviewer1",
+                      "avatarUrl": "https://avatars.example/reviewer1"
                     },
                     "headBranch": "fix-cart-coupon",
                     "baseBranch": "main",
                     "isCrossRepository": true,
-                    "headRepositoryOwner": "june",
+                    "headRepositoryOwner": "reviewer1",
                     "labels": [
                       {
                         "name": "storefront",
@@ -27655,8 +27655,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "noor",
-                      "avatarUrl": "https://avatars.example/noor"
+                      "login": "author2",
+                      "avatarUrl": "https://avatars.example/author2"
                     },
                     "headBranch": "tax-credit-notes",
                     "baseBranch": "main",
@@ -27696,8 +27696,8 @@
                     "state": "open",
                     "isDraft": true,
                     "author": {
-                      "login": "tobias",
-                      "avatarUrl": "https://avatars.example/tobias"
+                      "login": "reviewer2",
+                      "avatarUrl": "https://avatars.example/reviewer2"
                     },
                     "headBranch": "docs-refunds",
                     "baseBranch": "main",
@@ -27973,8 +27973,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "mira",
-                      "avatarUrl": "https://avatars.example/mira"
+                      "login": "author1",
+                      "avatarUrl": "https://avatars.example/author1"
                     },
                     "headBranch": "round-totals",
                     "baseBranch": "main",
@@ -28014,8 +28014,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "mira",
-                      "avatarUrl": "https://avatars.example/mira"
+                      "login": "author1",
+                      "avatarUrl": "https://avatars.example/author1"
                     },
                     "headBranch": "split-reminders",
                     "baseBranch": "main",
@@ -28055,13 +28055,13 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "june",
-                      "avatarUrl": "https://avatars.example/june"
+                      "login": "reviewer1",
+                      "avatarUrl": "https://avatars.example/reviewer1"
                     },
                     "headBranch": "fix-cart-coupon",
                     "baseBranch": "main",
                     "isCrossRepository": true,
-                    "headRepositoryOwner": "june",
+                    "headRepositoryOwner": "reviewer1",
                     "labels": [
                       {
                         "name": "storefront",
@@ -28096,8 +28096,8 @@
                     "state": "open",
                     "isDraft": false,
                     "author": {
-                      "login": "noor",
-                      "avatarUrl": "https://avatars.example/noor"
+                      "login": "author2",
+                      "avatarUrl": "https://avatars.example/author2"
                     },
                     "headBranch": "tax-credit-notes",
                     "baseBranch": "main",
@@ -28137,8 +28137,8 @@
                     "state": "open",
                     "isDraft": true,
                     "author": {
-                      "login": "tobias",
-                      "avatarUrl": "https://avatars.example/tobias"
+                      "login": "reviewer2",
+                      "avatarUrl": "https://avatars.example/reviewer2"
                     },
                     "headBranch": "docs-refunds",
                     "baseBranch": "main",
@@ -28248,8 +28248,8 @@
                   "state": "open",
                   "isDraft": false,
                   "author": {
-                    "login": "mira",
-                    "avatarUrl": "https://avatars.example/mira"
+                    "login": "author1",
+                    "avatarUrl": "https://avatars.example/author1"
                   },
                   "headBranch": "round-totals",
                   "baseBranch": "main",
@@ -28280,13 +28280,13 @@
                   "viewerMayEdit": true,
                   "reviewers": [
                     {
-                      "login": "june",
+                      "login": "reviewer1",
                       "kind": "person",
                       "state": "approved",
                       "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
                     },
                     {
-                      "login": "tobias",
+                      "login": "reviewer2",
                       "kind": "person",
                       "state": "pending-request",
                       "commitSha": null
@@ -28373,8 +28373,8 @@
                     {
                       "id": "comment-1",
                       "author": {
-                        "login": "tobias",
-                        "avatarUrl": "https://avatars.example/tobias"
+                        "login": "reviewer2",
+                        "avatarUrl": "https://avatars.example/reviewer2"
                       },
                       "body": "Should the rounding happen before tax or after it?",
                       "createdAt": "2026-12-05T11:00:00Z",
@@ -28387,8 +28387,8 @@
                     {
                       "id": "comment-2",
                       "author": {
-                        "login": "mira",
-                        "avatarUrl": "https://avatars.example/mira"
+                        "login": "author1",
+                        "avatarUrl": "https://avatars.example/author1"
                       },
                       "body": "Rounded both lines and added a test for 0.005.",
                       "createdAt": "2026-12-05T13:00:00Z",
@@ -28403,8 +28403,8 @@
                     {
                       "id": "review-1",
                       "author": {
-                        "login": "june",
-                        "avatarUrl": "https://avatars.example/june"
+                        "login": "reviewer1",
+                        "avatarUrl": "https://avatars.example/reviewer1"
                       },
                       "body": "Looks right to me. The test covers the half-cent case.",
                       "createdAt": "2026-12-05T15:00:00Z",
@@ -28434,8 +28434,8 @@
                         {
                           "id": "discussion-comment-1",
                           "author": {
-                            "login": "tobias",
-                            "avatarUrl": "https://avatars.example/tobias"
+                            "login": "reviewer2",
+                            "avatarUrl": "https://avatars.example/reviewer2"
                           },
                           "body": "Can we cover the half-cent case here?",
                           "createdAt": "2026-12-05T12:00:00Z",
@@ -28509,8 +28509,8 @@
                   "state": "open",
                   "isDraft": false,
                   "author": {
-                    "login": "mira",
-                    "avatarUrl": "https://avatars.example/mira"
+                    "login": "author1",
+                    "avatarUrl": "https://avatars.example/author1"
                   },
                   "headBranch": "round-totals",
                   "baseBranch": "main",
@@ -28541,13 +28541,13 @@
                   "viewerMayEdit": true,
                   "reviewers": [
                     {
-                      "login": "june",
+                      "login": "reviewer1",
                       "kind": "person",
                       "state": "approved",
                       "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
                     },
                     {
-                      "login": "tobias",
+                      "login": "reviewer2",
                       "kind": "person",
                       "state": "pending-request",
                       "commitSha": null
@@ -28743,8 +28743,8 @@
                   "state": "open",
                   "isDraft": false,
                   "author": {
-                    "login": "mira",
-                    "avatarUrl": "https://avatars.example/mira"
+                    "login": "author1",
+                    "avatarUrl": "https://avatars.example/author1"
                   },
                   "headBranch": "round-totals",
                   "baseBranch": "main",
@@ -28775,13 +28775,13 @@
                   "viewerMayEdit": true,
                   "reviewers": [
                     {
-                      "login": "june",
+                      "login": "reviewer1",
                       "kind": "person",
                       "state": "approved",
                       "commitSha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
                     },
                     {
-                      "login": "tobias",
+                      "login": "reviewer2",
                       "kind": "person",
                       "state": "pending-request",
                       "commitSha": null
@@ -28868,8 +28868,8 @@
                     {
                       "id": "comment-1",
                       "author": {
-                        "login": "tobias",
-                        "avatarUrl": "https://avatars.example/tobias"
+                        "login": "reviewer2",
+                        "avatarUrl": "https://avatars.example/reviewer2"
                       },
                       "body": "Should the rounding happen before tax or after it?",
                       "createdAt": "2026-12-05T11:00:00Z",
@@ -28882,8 +28882,8 @@
                     {
                       "id": "comment-2",
                       "author": {
-                        "login": "mira",
-                        "avatarUrl": "https://avatars.example/mira"
+                        "login": "author1",
+                        "avatarUrl": "https://avatars.example/author1"
                       },
                       "body": "Rounded both lines and added a test for 0.005.",
                       "createdAt": "2026-12-05T13:00:00Z",
@@ -28898,8 +28898,8 @@
                     {
                       "id": "review-1",
                       "author": {
-                        "login": "june",
-                        "avatarUrl": "https://avatars.example/june"
+                        "login": "reviewer1",
+                        "avatarUrl": "https://avatars.example/reviewer1"
                       },
                       "body": "Looks right to me. The test covers the half-cent case.",
                       "createdAt": "2026-12-05T15:00:00Z",
@@ -28929,8 +28929,8 @@
                         {
                           "id": "discussion-comment-1",
                           "author": {
-                            "login": "tobias",
-                            "avatarUrl": "https://avatars.example/tobias"
+                            "login": "reviewer2",
+                            "avatarUrl": "https://avatars.example/reviewer2"
                           },
                           "body": "Can we cover the half-cent case here?",
                           "createdAt": "2026-12-05T12:00:00Z",
@@ -29010,8 +29010,8 @@
                         "state": "open",
                         "isDraft": false,
                         "author": {
-                          "login": "mira",
-                          "avatarUrl": "https://avatars.example/mira"
+                          "login": "author1",
+                          "avatarUrl": "https://avatars.example/author1"
                         },
                         "headBranch": "round-totals",
                         "baseBranch": "main",
@@ -29060,8 +29060,8 @@
                         "state": "open",
                         "isDraft": false,
                         "author": {
-                          "login": "noor",
-                          "avatarUrl": "https://avatars.example/noor"
+                          "login": "author2",
+                          "avatarUrl": "https://avatars.example/author2"
                         },
                         "headBranch": "tax-credit-notes",
                         "baseBranch": "main",
@@ -29110,8 +29110,8 @@
                         "state": "merged",
                         "isDraft": false,
                         "author": {
-                          "login": "mira",
-                          "avatarUrl": "https://avatars.example/mira"
+                          "login": "author1",
+                          "avatarUrl": "https://avatars.example/author1"
                         },
                         "headBranch": "round-totals",
                         "baseBranch": "main",
@@ -29215,8 +29215,8 @@
                         "state": "open",
                         "isDraft": false,
                         "author": {
-                          "login": "mira",
-                          "avatarUrl": "https://avatars.example/mira"
+                          "login": "author1",
+                          "avatarUrl": "https://avatars.example/author1"
                         },
                         "headBranch": "round-totals",
                         "baseBranch": "main",
@@ -29265,8 +29265,8 @@
                         "state": "open",
                         "isDraft": false,
                         "author": {
-                          "login": "noor",
-                          "avatarUrl": "https://avatars.example/noor"
+                          "login": "author2",
+                          "avatarUrl": "https://avatars.example/author2"
                         },
                         "headBranch": "tax-credit-notes",
                         "baseBranch": "main",
@@ -29315,8 +29315,8 @@
                         "state": "merged",
                         "isDraft": false,
                         "author": {
-                          "login": "mira",
-                          "avatarUrl": "https://avatars.example/mira"
+                          "login": "author1",
+                          "avatarUrl": "https://avatars.example/author1"
                         },
                         "headBranch": "round-totals",
                         "baseBranch": "main",

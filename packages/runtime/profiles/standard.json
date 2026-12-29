@@ -248,7 +248,8 @@
           "source": "notrecode:standard"
         },
         "pr-cockpit": {
-          "source": "notrecode:standard"
+          "source": "notrecode:standard",
+          "enabled": false
         },
         "pools": {
           "source": "notrecode:standard"

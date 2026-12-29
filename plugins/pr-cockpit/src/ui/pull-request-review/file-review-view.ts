@@ -94,7 +94,7 @@ const styles = {
     alignItems: 'center',
     paddingBlock: 0.25,
     paddingInline: 0.75,
-    borderRadius: 'full',
+    borderRadius: 'sm',
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
     fontSize: 'xs',
