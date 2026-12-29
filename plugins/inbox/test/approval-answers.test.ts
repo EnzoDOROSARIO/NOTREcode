@@ -54,7 +54,12 @@ const asker = definePlugin({
       run: input =>
         Effect.as(
           awaitApproval(`codex asks: ${input.question ?? 'Which style?'}`, {
-            request: { tool: input.tool, input: input.tool === 'demo.refresh' ? {} : { question: input.question ?? 'Which style?' }, cwd: null, agent: 'codex' },
+            request: {
+              tool: input.tool,
+              input: input.tool === 'demo.refresh' ? {} : { question: input.question ?? 'Which style?' },
+              cwd: null,
+              agent: 'codex',
+            },
           }),
           {},
         ),

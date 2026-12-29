@@ -377,12 +377,8 @@ describe('the Notifications panel', () => {
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-decide', 'approve')).toBeAbsent()
       s.expect(Locator.attr('data-decide', 'reject')).toBeAbsent()
-      s.click(Locator.text('Open to decide')).emitted(
-        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
-      )
-      s.click(Locator.attr('data-inbox-row-focus', '')).emitted(
-        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
-      )
+      s.click(Locator.text('Open to decide')).emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }))
+      s.click(Locator.attr('data-inbox-row-focus', '')).emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }))
     }),
   )
 

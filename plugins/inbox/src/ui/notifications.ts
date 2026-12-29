@@ -175,13 +175,14 @@ export class DecideCall extends Command.Service<DecideCall>()('notification-inbo
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => ({ approve, ...bound }) =>
-        (approve ? client.invoke(runsApprove, bound) : client.invoke(runsReject, bound)).pipe(
-          Effect.match({
-            onSuccess: () => InboxMessage.Decided({ notice: '' }),
-            onFailure: error => InboxMessage.Refused({ message: describeError(error) }),
-          }),
-        ),
+      client =>
+        ({ approve, ...bound }) =>
+          (approve ? client.invoke(runsApprove, bound) : client.invoke(runsReject, bound)).pipe(
+            Effect.match({
+              onSuccess: () => InboxMessage.Decided({ notice: '' }),
+              onFailure: error => InboxMessage.Refused({ message: describeError(error) }),
+            }),
+          ),
     ),
   )
 }
@@ -218,7 +219,6 @@ const canDecide = (item: InboxItem) =>
   !isLong(item.body) &&
   !isLong(item.decision.details) &&
   (item.answers?.length ?? 0) === 0
-
 
 const styles = {
   /** The bell's row at full width: hover tint, quiet corners, the hover actions at its end (Linear's inbox list). */
@@ -620,11 +620,13 @@ export const NotificationInboxNoDeps = Definition.make({
     },
     DecidedCall: ($, { item, approval, request, approve }) => {
       const row = $.model.items.find(candidate => candidate.id === item)
-      if ($.model.busy || row?.decision?.approval !== approval || row.decision.request !== request || row.runId === null || !canDecide(row))
-        return $.evolve({})
-      return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, approval, status: approve ? 'Approved' : 'Rejected' }] }).run(
-        DecideCall.make({ runId: row.runId, approval, request, approve }),
-      )
+      if ($.model.busy || row?.decision?.approval !== approval || row.decision.request !== request || row.runId === null || !canDecide(row)) return $.evolve({})
+      return $.evolve({
+        busy: true,
+        notice: '',
+        refusal: '',
+        settled: [...$.model.settled, { item, approval, status: approve ? 'Approved' : 'Rejected' }],
+      }).run(DecideCall.make({ runId: row.runId, approval, request, approve }))
     },
     OpenedThread: ($, { item, intent }) => {
       const row = $.model.items.find(candidate => candidate.id === item)
@@ -697,12 +699,15 @@ export const NotificationInboxNoDeps = Definition.make({
     const noRows = () =>
       model.error !== '' || !model.loaded || model.items.length > 0
         ? undefined
-        : h.div.key('empty').attr('id', 'inbox-empty').children(
-            PanelParts.empty(h, {
-              icon: panelIcons.inbox,
-              title: model.view === 'for-you' && model.counts.needsAction > 0 ? 'No mentions or replies.' : emptyNotes[model.view],
-            }),
-          )
+        : h.div
+            .key('empty')
+            .attr('id', 'inbox-empty')
+            .children(
+              PanelParts.empty(h, {
+                icon: panelIcons.inbox,
+                title: model.view === 'for-you' && model.counts.needsAction > 0 ? 'No mentions or replies.' : emptyNotes[model.view],
+              }),
+            )
 
     /**
      * A declared answer (Open, Skip): the main one a bordered button, a quiet one (Skip) a ghost one right after the last

@@ -1165,12 +1165,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 request.digest !== approvalDigest({ tool, input: {}, cwd: request.cwd })
               )
                 return item
-              const details = [
-                tool,
-                request.agent && `Agent: ${request.agent}`,
-                request.cwd,
-                request.account && `Account: ${request.account}`,
-              ].filter(Boolean).join(' · ')
+              const details = [tool, request.agent && `Agent: ${request.agent}`, request.cwd, request.account && `Account: ${request.account}`]
+                .filter(Boolean)
+                .join(' · ')
               return { ...item, decision: { approval: call.key, request: request.digest, details } }
             }
             const answered = {
