@@ -52,6 +52,7 @@ export const exceptions = {
     'questions.proposeAnswer',
     'questions.replacePicture',
     'questions.sendReview',
+    'questions.waiting',
     'questions.watch',
     'questions.withdraw',
     'reviews.submit',

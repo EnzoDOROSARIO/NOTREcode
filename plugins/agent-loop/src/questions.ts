@@ -32,8 +32,10 @@ import {
   subagentQuestionItem,
   questionBand,
   reviewBand,
+  waitingBand,
   questionDockItem,
   questionStatusItem,
+  questionWaitingItem,
   questionsPanel,
   reviewsPanel,
   questionTimelineCard,
@@ -66,6 +68,7 @@ import {
   questionsMark,
   questionsSendReview,
   questionsReplacePicture,
+  questionsWaiting,
   type ReviewChange,
   VisualReviews,
   questionsList,
@@ -88,6 +91,7 @@ import { QuestionAnswers } from './question-answers.ts'
 import { SubagentQuestions } from './subagent-question.ts'
 import { historyStatuses, QuestionBoardRows, questionBoardOf, questionRowOf } from './question-board.ts'
 import { threadsInProject, unreadableThreadsOf } from './question-readable.ts'
+import { questionsWaitingImpl } from './question-waiting.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -500,6 +504,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: questionsWatch.id,
       reason: 'subscription: an open question form follows it to read its thread again; questions.pending is the exposed read',
+    },
+    {
+      _tag: 'Internal',
+      operation: questionsWaiting.id,
+      reason: 'the count the Status row of a thread draws; questions.pending and questions.board are the exposed reads of what waits',
     },
     {
       _tag: 'Internal',
@@ -3038,6 +3047,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsEscalate).impl({ name: 'sqlite', strength: 'default', run: escalate }),
     contribute(questionsWatch).impl({ name: 'pubsub', run: watch }),
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
+    questionsWaitingImpl({ sql, recipientOf: humanBehind }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
     whenLoaded(
       contribute(questionsBoard).finalize({
@@ -3110,8 +3120,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
         askUserQuestionTimelineCard,
         questionDockItem,
         questionStatusItem,
+        questionWaitingItem,
         questionBand,
         reviewBand,
+        waitingBand,
         answersRecordItem,
         subagentQuestionItem,
       ],
