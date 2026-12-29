@@ -13,6 +13,7 @@ export const threadsBuiltin = {
   enabledByDefault: true,
   config: ThreadsConfig,
   threadSettings: ['autoArchive'],
+  pageSettings: ['edgeBands', 'listDisplay', 'listSort', 'newPageHeading', 'newPageTint', 'phoneHeader', 'projectTiles'],
   manifest: {
     tags: ['collaboration'] as const,
     area: 'general' as const,

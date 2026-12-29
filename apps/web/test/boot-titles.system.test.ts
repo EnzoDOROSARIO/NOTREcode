@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { DevSession, onCalls, openThreads, pressKey, seeAttached, seeGone, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
+import { DevSession, onCalls, onFrames, openThreads, pressKey, seeAttached, seeGone, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round Y4: after a reload the rail and the tabs wore their raw kind ids (`vcs-history`, `workstream.work`) and
@@ -55,7 +55,7 @@ const routesSockets = (page: Page) =>
           if (id !== undefined && plan.mode === 'hold') watched.add(id)
           server.send(message)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           const held = typeof message === 'string' ? [...watched].find(id => message.includes(`"id":"${id}"`)) : undefined
           if (held !== undefined) watched.delete(held)
           // An answer that comes after the release is no longer held: nothing would send it.

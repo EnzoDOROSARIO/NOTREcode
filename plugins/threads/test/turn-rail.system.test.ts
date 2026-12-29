@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Console, Effect, Schedule, Schema } from 'effect'
-import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { onFrames, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { windowLimit } from '../src/ui/message-window.ts'
 
 /**
@@ -131,7 +131,7 @@ const latePast = (page: Page) =>
       ws => {
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
-        server.onMessage(message => {
+        onFrames(server, message => {
           const text = message.toString()
           if (!text.includes('"turns":[')) return ws.send(message)
           let lists = 0

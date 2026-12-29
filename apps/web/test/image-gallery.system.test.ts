@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { loadSharp } from '@notrecode/artifacts/image'
-import { composerValue, DevSession, fill, platform, press, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
+import { composerValue, DevSession, fill, onFrames, platform, press, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 
@@ -146,7 +146,7 @@ const watchReads = (page: Page, holds: (read: string) => boolean) =>
           }
         server.send(message)
       })
-      server.onMessage(message => {
+      onFrames(server, message => {
         const answer = decodeFrame(String(message))
         const read = isAnswer(answer) ? names.get(answer.id) : undefined
         const pass = () => {

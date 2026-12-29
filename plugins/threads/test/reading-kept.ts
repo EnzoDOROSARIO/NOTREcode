@@ -1,7 +1,7 @@
 import { assert } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Config, Deferred, Effect, Schema } from 'effect'
-import { onCalls, openSession, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { onCalls, onFrames, openSession, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /** What the `reading-kept*.system.test.ts` files share: the thread they read, the proxy on the page's socket and the readings of the pane. */
 
@@ -155,7 +155,7 @@ const proxied = (page: Page, link: Link) =>
             link.besideAsked.set(/"id":"?(\w+)"?/u.exec(text)?.[1] ?? '', text.includes('"asc"') ? 'asc' : 'desc')
           server.send(message)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           const way = link.besideAsked.get(/"id":"?(\w+)"?/u.exec(message.toString())?.[1] ?? 'none')
           if (link.beside !== undefined && way !== undefined && !link.beside.sent.has(way)) {
             link.beside.held.set(way, message)

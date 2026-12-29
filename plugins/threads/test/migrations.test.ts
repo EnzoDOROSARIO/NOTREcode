@@ -116,7 +116,7 @@ describe('threads migrations', () => {
 
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const works = Effect.map(kernel.invoke(threadsTurns, { thread: 'kept' }), answer => answer.turns.map(turn => [turn.label, turn.work]))
-      const expected = [['Ask', { id: 'k2', seq: 2, until: 2000, messages: 1, failures: 0, edits: 0, last: 'Done' }]]
+      const expected = [['Ask', { seq: 2, until: 2000, messages: 1, failures: 0, edits: 0, last: 'Done' }]]
       assert.deepStrictEqual(yield* works, expected)
       yield* keptBefore
       assert.deepStrictEqual(yield* works, expected, 'also when the server that still drains kept them after the migration')

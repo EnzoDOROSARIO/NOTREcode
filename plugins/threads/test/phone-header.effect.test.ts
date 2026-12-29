@@ -65,10 +65,10 @@ const hostWith = (name: string, options: PhoneHeaderCase) =>
       }),
   })
 
+/** `config.values` answers every setting the plugins declared, so this one answers whatever the page reads. */
 const headerSetting = (phoneHeader: 'title' | 'project'): SceneFixtureEntry => ({
-  operation: 'config.get',
-  input: { keys: ['threads.phoneHeader'] },
-  reply: { ok: true, output: { settings: [{ value: phoneHeader }] } },
+  operation: 'config.values',
+  reply: { ok: true, output: { values: { 'threads.phoneHeader': phoneHeader } } },
 })
 
 const threadIn = (project: string): SceneFixtureEntry => ({

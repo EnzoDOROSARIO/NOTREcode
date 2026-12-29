@@ -7,7 +7,8 @@ import { OperationFailed } from '@notrecode/kernel/errors'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Fiber, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach } from 'vitest'
 import { type AccountKind, accountsNext, accountsThread } from '../src/contracts.ts'
 import { limitCard as slotItem } from '../src/ui-metadata.ts'
@@ -110,13 +111,8 @@ const cardClient = (options: {
     invokeById: (operation, input) =>
       Effect.suspend(() => {
         calls.push({ call: operation, input })
-        if (operation === 'config.get')
-          return Effect.succeed({
-            settings: [
-              { key: limitCardKey, value: options.on ?? true },
-              { key: 'ai-accounts.agents', value: options.agents ?? null },
-            ],
-          })
+        if (operation === 'config.values')
+          return Effect.succeed({ values: { 'ai-accounts.agents': options.agents ?? null, [limitCardKey]: options.on ?? true } })
         if (operation === 'agent.queue.list') return Effect.succeed(queue(options))
         if (operation === 'runs.list') {
           if (options.runsListFails === true)
@@ -142,7 +138,16 @@ const cardClient = (options: {
   return { client, calls }
 }
 
-const read = (client: KernelClient['Service']) => readLimitCard('t1').pipe(Effect.provideService(KernelClient, client))
+/** A read whose settings wait a moment for those of the page's other views. */
+const settled = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const answer = yield* Effect.forkChild(read, { startImmediately: true })
+    yield* TestClock.adjust('16 millis')
+
+    return yield* Fiber.join(answer)
+  })
+
+const read = (client: KernelClient['Service']) => settled(readLimitCard('t1')).pipe(Effect.provideService(KernelClient, client))
 
 const loaded = (message: LimitCardMessage): LimitCardContent => {
   assert.strictEqual(message._tag, 'Loaded')
@@ -213,7 +218,7 @@ describe('the usage-limit card', () => {
       assert.strictEqual(message._tag, 'Hidden')
       assert.deepStrictEqual(
         mock.calls.map(entry => entry.call),
-        ['config.get'],
+        ['config.values'],
       )
       const s = yield* scene(null)
       s.expect(Locator.attr('data-limit-card')).toBeAbsent()

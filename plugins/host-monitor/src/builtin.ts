@@ -35,6 +35,7 @@ export const hostMonitorBuiltin = {
     "The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
   enabledByDefault: true,
   config: HostMonitorConfig,
+  pageSettings: ['statusMeters'],
   manifest: {
     tags: ['ui', 'integrations'] as const,
     area: 'general' as const,

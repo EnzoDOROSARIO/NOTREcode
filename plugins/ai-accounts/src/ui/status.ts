@@ -19,6 +19,7 @@ import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread, focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
@@ -118,7 +119,6 @@ const Prefs = Schema.Struct({
 type Prefs = typeof Prefs.Type
 const prefsKey = 'web.statusChips'
 const defaultPrefs: Prefs = { order: [], pinned: [], hidden: [], shortNames: true }
-const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 type Chip = typeof Chip.Type
 
 /**
@@ -139,6 +139,9 @@ const defaultOff: OffMode = 'hide'
 const usageHiddenKey = 'ai-accounts.usageHidden'
 const UsageHiddenUndo = Schema.Struct({ name: Schema.String, enabled: Schema.Boolean, accounts: Schema.Array(Schema.String) })
 const UsageHiddenIds = Schema.Array(Schema.String)
+
+/** The bar's four settings, declared as this module loads: the page reads them with every other view's keys. */
+const barSettings = readSettings([prefsKey, barKey, offKey, usageHiddenKey])
 
 const Message = UiSchema.TaggedEnum({
   /**
@@ -270,15 +273,12 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
     refresh ? client.invoke(accountsRefresh, {}) : client.invoke(accountsList, {}),
     // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
     client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
-    // Every setting in one read: `keys` answers one setting per key, in this order.
-    client
-      .invokeById('config.get', { keys: [prefsKey, barKey, offKey, usageHiddenKey] }, { readOnly: true })
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Configured)), Effect.option),
+    barSettings.pipe(Effect.orElseSucceed((): ReadonlyArray<Schema.Json | undefined> => [])),
     routedNow,
     Clock.currentTimeMillis,
   ]).pipe(
     Effect.map(([views, working, settings, routed, now]) => {
-      const valueOf = (index: number) => Option.flatMap(settings, found => Option.fromNullishOr(found.settings[index]?.value))
+      const valueOf = (index: number) => Option.fromNullishOr(settings[index])
       const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
       const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
       const off = Option.getOrElse(Option.flatMap(valueOf(2), Schema.decodeUnknownOption(OffMode)), () => defaultOff)

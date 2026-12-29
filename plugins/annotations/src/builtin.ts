@@ -22,6 +22,7 @@ export const annotationsBuiltin = {
   enabledByDefault: true,
   config: AnnotationsOptions,
   threadSettings: ['showSent'],
+  pageSettings: ['showSent'],
   manifest: {
     tags: ['ui', 'collaboration'] as const,
     area: 'general' as const,

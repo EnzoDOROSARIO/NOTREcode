@@ -50,7 +50,7 @@ import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threa
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
-import { type MailText, MailTexts } from './mail-text.ts'
+import { type MailText, MailTexts } from '../mail-text.ts'
 import { laterPart, MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
@@ -64,6 +64,7 @@ import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
 import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { scrollMotion } from './scroll-motion.ts'
+import { turnRowId } from '@notrecode/web-plugin/turn-list'
 
 /** Loaded with the first turn that waits in line for a slot. */
 const SlotWait = pagePart('SlotWait', () => import('@notrecode/runs/web/slot-wait-component').then(module => module.SlotWait))
@@ -147,6 +148,9 @@ export const TimelineMessage = UiSchema.TaggedEnum({
    * machine-readable copy our own paste reads back (empty for a message of words alone).
    */
   Copied: { key: Schema.String, text: Schema.String, image: Schema.String, message: Schema.String },
+  /** Copy pressed on a message the page holds cut: the rest is read first, then the whole message is copied. */
+  CopiedCut: { key: Schema.String, messageId: Schema.String },
+  RetriedWhole: { messageId: Schema.String },
   CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
   /** A message's ⋯ pressed (shown while a plugin adds an entry to its menu): its menu opens, or closes. */
   ToggledMessageMenu: { key: Schema.String },
@@ -230,7 +234,8 @@ export const RevealQuote = Command.make(
       Effect.map(({ QuoteMarks }) => {
         const scroller = document.getElementById(root)
         // The words alone would be found in the sent quote itself, so a message that is not drawn is gone to instead.
-        if (scroller === null || (messageId !== '' && scroller.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) === null))
+        const row = messageId === '' ? null : scroller?.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`)
+        if (scroller === null || (messageId !== '' && (!row || row.querySelector('[data-part="message-folded"]') !== null)))
           return TimelineMessage.QuoteNotDrawn({ root, messageId })
         QuoteMarks.reveal({ root: scroller, text, messageId })
         return TimelineMessage.QuoteShown()
@@ -271,6 +276,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
   ReturnedToNewest: {},
+  /** Copy pressed on a message the page holds cut: the thread view reads it whole, and the copy follows. */
+  NeededWhole: { messageId: Schema.String },
   /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
   OpenedImage: { uri: Schema.String },
   /** A picture did not load from `src`: the thread view reads it again when its read handle expired. */
@@ -608,6 +615,8 @@ interface Anchor {
   readonly row: Element
   readonly above: number
   readonly under: number
+  /** It starts in the pane, so what grows inside it grows below its first line. */
+  readonly starts: boolean
 }
 
 /** The height the page has to draw in: a phone's keyboard takes from it. */
@@ -698,7 +707,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
                   const row = stableRow(MessageWindow.rowAt(column, shown.top + share * shown.height))
                   if (row === undefined) return []
                   const { top, bottom } = row.getBoundingClientRect()
-                  return [{ row, above: end - top, under: end - bottom }]
+                  return [{ row, above: end - top, under: end - bottom, starts: end - top <= starting }]
                 })
                 .toSorted((one, other) => Number(one.above > starting) - Number(other.above > starting))
               if (!browserAnchors) {
@@ -773,6 +782,19 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const held = drawn.find(({ top }) => top >= shown.top && top < shown.bottom) ?? drawn.find(({ bottom }) => bottom > shown.top)
               offset = box.scrollTop
               if (held !== undefined) keep(held.distance - (end - held.top))
+              settle()
+            }
+            /**
+             * A folded report or output whose whole text came takes its height at once, and `pin` keeps the distance to the
+             * end: what grew under the first line in the pane is made up for here. The browser's own following counts, since
+             * `keep` writes a place, not a step.
+             */
+            const rowsGrew = () => {
+              const anchor = anchors.find(({ row, starts }) => starts && column.contains(row))
+              if (anchor === undefined) return
+              const by = anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top)
+              if (Math.abs(by) <= 1) return
+              unanchored(box, () => keep(by))
               settle()
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(laterRoom(box, node.dataset.below), gap() + 1))
@@ -906,7 +928,9 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
                 })
               jumped()
               // Any row above may have grown, not only a page's. At the newest message there is nothing to keep, and no layout is asked.
-              if (offset < 0 && ScrollPlace.leaps()) ScrollPlace.pin(box)
+              if (offset > -1) return
+              rowsGrew()
+              if (ScrollPlace.leaps()) ScrollPlace.pin(box)
             })
             windowed.observe(node, { attributes: true, attributeFilter: ['data-later', 'data-jumped-to'] })
             // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
@@ -2102,6 +2126,7 @@ const styles = {
   callKind: css.class({ flex: 'none', color: 'fg', fontSize: 'sm' }),
   callTitle: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg', fontSize: 'sm' }),
   callFailed: css.class({ flex: 'none', minWidth: 0, maxWidth: '55%', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
+  rest: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   thoughtBody: css.class({
     margin: 0,
     marginLeft: 0.5,
@@ -2278,6 +2303,8 @@ const TimelineModel = Schema.Struct({
   facts: TimelineFacts,
   now: Schema.Number,
   copied: Schema.String,
+  /** The row whose Copy waits for the rest of its message, by key; `''` for none. */
+  copying: Schema.String,
   /** The message whose ⋯ menu is open, by its row key; `''` for none. */
   menu: Schema.String,
   registry: Schema.Number,
@@ -2357,7 +2384,8 @@ const mailRepeatsOf = (items: ReadonlyArray<Item>) => {
   const folded = new Set<string>()
   let first: { readonly key: string; readonly mail: MailText } | null = null
   for (const item of items) {
-    const mail = item._tag === 'User' ? MailTexts.parse(item.text) : null
+    // Two mails the page holds cut may differ below the fold, so neither counts as the other's repeat.
+    const mail = item._tag === 'User' && item.cut === undefined ? MailTexts.parse(item.text) : null
     if (mail === null) {
       first = null
       continue
@@ -2428,6 +2456,18 @@ const reservedBox = (size: { readonly width: number; readonly height: number } |
 
 /** An http(s) image is drawn from its address; a workspace path or an artifact from what the thread view read. */
 const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//iu.test(uri) ? uri : (facts.thumbs[uri] ?? ''))
+
+/**
+ * What Copy puts on the clipboard: the message's Markdown (text, annotations, file references) and its first image's
+ * drawn source, when one was read (a thumbnail, an `artifact:` image a message names).
+ */
+const copyOf = (facts: TimelineFacts, item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>) => {
+  const payload =
+    item._tag === 'User'
+      ? messageCopyPayload({ text: item.text, files: item.files, quotes: item.quotes })
+      : messageCopyPayload({ text: item.text, files: [], quotes: [] })
+  return { text: payload.text, image: payload.imageUri === '' ? '' : sourceOf(facts, payload.imageUri), message: payload.message }
+}
 
 /** An element id inside this tab's timeline: the focused tab's ids are plain, another tab's carry its scope. */
 const scoped = (facts: TimelineFacts, base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
@@ -2553,6 +2593,7 @@ export const Timeline = TimelineDef.make({
       facts: timelineChannels.of($.props.panel).current(),
       now: WallClock.currentTimeMillis(),
       copied: '',
+      copying: '',
       menu: '',
       registry: pageRegistry.of().version(),
       preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
@@ -2616,17 +2657,23 @@ export const Timeline = TimelineDef.make({
   update: {
     Received: ($, { facts }) => {
       measureBeforeRowChange()
-      return $.model.facts.threadId === facts.threadId
-        ? $.evolve({ facts })
-        : $.evolve({
-            facts,
-            copied: '',
-            menu: '',
-            preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
-            mentionLabels: {},
-            threadStates: {},
-            anchors: {},
-          })
+      if ($.model.facts.threadId === facts.threadId) {
+        // The message a Copy waited for is whole now (or gone from the page): it goes to the clipboard as it stands.
+        const waiting = $.model.copying === '' ? undefined : facts.items.find(item => item.key === $.model.copying)
+        if (waiting?._tag === 'User' && waiting.cut === undefined)
+          return $.evolve({ facts, copying: '' }).run(CopyMessage.make({ key: waiting.key, ...copyOf(facts, waiting) }))
+        return $.evolve({ facts, copying: waiting === undefined ? '' : $.model.copying })
+      }
+      return $.evolve({
+        facts,
+        copied: '',
+        copying: '',
+        menu: '',
+        preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
+        mentionLabels: {},
+        threadStates: {},
+        anchors: {},
+      })
     },
     Ticked: ($, { now }) => $.evolve({ now }),
     SinceRead: ($, { since }) => {
@@ -2639,6 +2686,8 @@ export const Timeline = TimelineDef.make({
       return $.evolve({ registry: version })
     },
     Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
+    CopiedCut: ($, { key, messageId }) => $.evolve({ copying: key }).emit(TimelineEvents.NeededWhole({ messageId })),
+    RetriedWhole: ($, { messageId }) => $.emit(TimelineEvents.NeededWhole({ messageId })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledMessageMenu: ($, { key }) => $.evolve({ menu: $.model.menu === key ? '' : key }),
     ClosedMessageMenu: $ => $.evolve({ menu: '' }),
@@ -3330,21 +3379,22 @@ export const Timeline = TimelineDef.make({
       })
       // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise. The call travels with
       // the slot: the page holds it already, and the body decodes it with the tool's own contract.
-      const body = open
-        ? slotItems(h, {
-            slot: `timeline.tool.body:${row.tool}`,
-            params: {
-              threadId: facts.threadId,
-              callId: row.callId,
-              tool: row.tool,
-              input: JSON.stringify(row.input),
-              output: row.result === undefined ? '' : JSON.stringify(row.result.output),
-              isError: row.result?.isError === true ? 'true' : 'false',
-            },
-            key: `body:${row.key}`,
-            onEmit: openedPanel,
-          })
-        : []
+      const body =
+        open && row.cut === undefined
+          ? slotItems(h, {
+              slot: `timeline.tool.body:${row.tool}`,
+              params: {
+                threadId: facts.threadId,
+                callId: row.callId,
+                tool: row.tool,
+                input: JSON.stringify(row.input),
+                output: row.result === undefined ? '' : JSON.stringify(row.result.output),
+                isError: row.result?.isError === true ? 'true' : 'false',
+              },
+              key: `body:${row.key}`,
+              onEmit: openedPanel,
+            })
+          : []
       const callRow = h.div
         .key(row.key)
         .class(styles.process)
@@ -3368,35 +3418,60 @@ export const Timeline = TimelineDef.make({
                 .class(styles.toolBody)
                 .attr('data-part', 'tool-body')
                 .children(
-                  ...(body.length > 0
-                    ? body
-                    : [
-                        ...(command === undefined ? [] : [CommandLines.block(h, command)]),
-                        h.pre.class(styles.toolPre).children(...linkNodes(h, Format.prettyJson(row.input))),
-                        ...(row.result === undefined
-                          ? []
-                          : [
-                              // The pictures the tool answered with (a screenshot, an image it read), above its JSON.
-                              ...TimelineRead.toolImages(row.result.output).map(image =>
-                                embedView(
-                                  { kind: 'image', uri: image.uri, name: 'Tool image', alt: '' },
-                                  image.uri,
-                                  image.width === null || image.height === null
-                                    ? noNamedMedia
-                                    : { ...noNamedMedia, sizes: { [image.uri]: { width: image.width, height: image.height } } },
-                                ).key(`${row.callId}:${image.uri}`),
-                              ),
-                              h.pre
-                                .class(classes(styles.toolPre, row.result.isError && styles.toolError))
-                                .children(...linkNodes(h, Format.prettyJson(row.result.output))),
-                            ]),
-                      ]),
+                  ...(row.cut !== undefined
+                    ? [restView(row.cut, row.callId)]
+                    : body.length > 0
+                      ? body
+                      : [
+                          ...(command === undefined ? [] : [CommandLines.block(h, command)]),
+                          h.pre.class(styles.toolPre).children(...linkNodes(h, Format.prettyJson(row.input))),
+                          ...(row.result === undefined
+                            ? []
+                            : [
+                                // The pictures the tool answered with (a screenshot, an image it read), above its JSON.
+                                ...TimelineRead.toolImages(row.result.output).map(image =>
+                                  embedView(
+                                    { kind: 'image', uri: image.uri, name: 'Tool image', alt: '' },
+                                    image.uri,
+                                    image.width === null || image.height === null
+                                      ? noNamedMedia
+                                      : { ...noNamedMedia, sizes: { [image.uri]: { width: image.width, height: image.height } } },
+                                  ).key(`${row.callId}:${image.uri}`),
+                                ),
+                                h.pre
+                                  .class(classes(styles.toolPre, row.result.isError && styles.toolError))
+                                  .children(...linkNodes(h, Format.prettyJson(row.result.output))),
+                              ]),
+                        ]),
                 )
             : h.div.attr('id', bodyId).attr('hidden', ''),
         )
       // A tool whose own card draws the row (a plan card's header) gets no generic row above it.
       return [...(view?.row === 'hidden' ? [] : [callRow]), ...(card.length === 0 ? [] : [h.div.key(`${row.key}:card`).children(...card)])]
     }
+
+    /** An open row whose text or payload is still being read: its size, where the rest will be drawn. */
+    const restView = (cut: number, key: string) => {
+      const messageId = facts.failedWhole?.[key]
+      return typeof messageId === 'string'
+        ? h.button
+            .class(styles.lines)
+            .attr('type', 'button')
+            .attr('data-part', 'retry-rest')
+            .on('click', TimelineMessage.RetriedWhole({ messageId }))
+            .children("Couldn't load the rest. Retry")
+        : h.p
+            .class(styles.rest)
+            .attr('data-part', 'loading-rest')
+            .attr('role', 'status')
+            .children(`Loading ${TextKit.bytes(cut)}…`)
+    }
+
+    /** An opened thought's words, and the line that says the rest is on its way. */
+    const thoughtText = (thought: { readonly key: string; readonly text: string; readonly cut?: number }) => [
+      h.p.class(styles.thoughtBody).children(...linkNodes(h, thought.text)),
+      ...(thought.cut === undefined ? [] : [restView(thought.cut, thought.key)]),
+    ]
 
     /**
      * DSH's process group: "Ran 3 commands, read 2 files" underlined, its icon before. Open, one line per call (its state,
@@ -3486,7 +3561,7 @@ export const Timeline = TimelineDef.make({
               h.span.class(styles.processSep).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.thoughtLine, truncate)).attr('data-part', 'call-thought-text').children(firstLine(thought.text)),
             ),
-          ...(thought.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, thought.text))] : []),
+          ...(thought.open ? thoughtText(thought) : []),
         )
       // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
       const running = group.calls.findLast(call => call.status === 'running')
@@ -3564,24 +3639,14 @@ export const Timeline = TimelineDef.make({
     const lastProse = facts.items.findLast(item => item._tag === 'Prose' && !item.live)?.key ?? ''
 
     /**
-     * What Copy puts on the clipboard: the message's Markdown (text, annotations, file references) and its first image's
-     * drawn source, when one was read (a thumbnail, an `artifact:` image a message names).
-     */
-    const copyOf = (item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>) => {
-      const payload =
-        item._tag === 'User'
-          ? messageCopyPayload({ text: item.text, files: item.files, quotes: item.quotes })
-          : messageCopyPayload({ text: item.text, files: [], quotes: [] })
-      return { text: payload.text, image: payload.imageUri === '' ? '' : sourceOf(facts, payload.imageUri), message: payload.message }
-    }
-
-    /**
      * A message's Copy and what plugins put beside it (`timeline.message.meta`: its time, from the timestamps plugin),
      * DSH's MessageIconActions: the meta before Copy on a person's message, after on an answer.
      */
     const actionsView = (item: Extract<Item, { readonly _tag: 'User' }> | Extract<Item, { readonly _tag: 'Prose' }>, side: 'user' | 'agent') => {
       const copied = model.copied === item.key
-      const copy = copyOf(item)
+      const copy = copyOf(facts, item)
+      const cut = item._tag === 'User' && item.cut !== undefined
+      const copying = cut && model.copying === item.key && facts.failedWhole?.[MessageLines.key(item.messageId)] === undefined
       const clock =
         item.at === 0
           ? []
@@ -3605,8 +3670,14 @@ export const Timeline = TimelineDef.make({
         .attr('data-part', 'copy-message')
         .attr('data-copy', item.key)
         .attr('aria-label', copied ? 'Copied' : 'Copy message')
+        .attr('aria-busy', copying ? 'true' : undefined)
         .attr('data-tip', copied ? 'Copied' : messageCopyTip({ imagesCopy: canCopyImages() }))
-        .on('click', TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image, message: copy.message }))
+        .on(
+          'click',
+          cut
+            ? TimelineMessage.CopiedCut({ key: item.key, messageId: item.messageId })
+            : TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image, message: copy.message }),
+        )
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
       const more = messageMenu(item, side)
       return h.div
@@ -3869,9 +3940,11 @@ export const Timeline = TimelineDef.make({
           // line telling the model how to answer is left out.
           const mail = MailTexts.parse(item.text)
           const text = mail?.body ?? item.text
-          const lineCount = text.split('\n').length
+          const lineCount = item.lines ?? text.split('\n').length
           const foldable = lineCount > MessageLines.fold
           const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
+          // Folded until the rest is here: the row then grows in one step, and what the reader looks at below it stays in place.
+          const shortened = foldable && (!unfolded || item.cut !== undefined)
           const textId = id(`msg-${item.messageId}-text`)
           // A picture the text names (`@Image2`) is drawn there; the rest stay in the row under the words.
           const named = new Set([...text.matchAll(imageRefPattern)].map(match => match[0]))
@@ -3898,8 +3971,8 @@ export const Timeline = TimelineDef.make({
                         ? []
                         : [
                             h.div
-                              .class(classes(styles.bubbleText, mail !== null && prose, foldable && !unfolded && styles.foldedBubble))
-                              .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
+                              .class(classes(styles.bubbleText, mail !== null && prose, shortened && styles.foldedBubble))
+                              .attr('data-part', shortened ? 'message-folded' : 'message-text')
                               .children(
                                 // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
                                 ...(mail === null
@@ -3913,7 +3986,7 @@ export const Timeline = TimelineDef.make({
           return [
             h.div
               .key(item.key)
-              .attr('id', id(`msg-${item.messageId}`))
+              .attr('id', item.seq === undefined ? undefined : id(turnRowId(item.seq)))
               .class(classes(mail === null ? styles.turnUser : styles.turnMail, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
@@ -3927,18 +4000,21 @@ export const Timeline = TimelineDef.make({
                         .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
                     ]
                   : [...authorLine(item), ...body]),
-                ...(foldable
-                  ? [
-                      h.button
-                        .attr('type', 'button')
-                        .class(styles.lines)
-                        .attr('data-part', 'message-lines')
-                        .attr('aria-expanded', unfolded ? 'true' : 'false')
-                        .attr('aria-controls', textId)
-                        .on('click', TimelineMessage.ToggledLines({ messageId: item.messageId }))
-                        .children(unfolded ? 'Show less' : `Show all ${lineCount} lines`),
-                    ]
-                  : []),
+                ...(item.cut !== undefined && facts.failedWhole?.[MessageLines.key(item.messageId)] !== undefined
+                  ? [restView(item.cut, MessageLines.key(item.messageId))]
+                  : foldable
+                    ? [
+                        h.button
+                          .attr('type', 'button')
+                          .class(styles.lines)
+                          .attr('data-part', 'message-lines')
+                          .attr('aria-expanded', unfolded ? 'true' : 'false')
+                          .attr('aria-controls', textId)
+                          .on('click', TimelineMessage.ToggledLines({ messageId: item.messageId }))
+                          .attr('aria-busy', unfolded && item.cut !== undefined ? 'true' : undefined)
+                          .children(!unfolded ? `Show all ${lineCount} lines` : item.cut === undefined ? 'Show less' : `Loading ${lineCount} lines…`),
+                      ]
+                    : []),
                 ...steerView(item),
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
                 // Held by the server but not read back: an empty line keeps the row's height until its actions take the place.
@@ -4010,7 +4086,7 @@ export const Timeline = TimelineDef.make({
             : [
                 h.div
                   .key(item.key)
-                  .attr('id', item.mine === true ? id(`msg-${item.messageId}`) : undefined)
+                  .attr('id', item.seq === undefined ? undefined : id(turnRowId(item.seq)))
                   .class(item.mine === true ? styles.partMine : undefined)
                   .attr('data-turn', item.mine === true ? 'user' : undefined)
                   .attr('data-message-id', item.mine === true ? item.messageId : undefined)
@@ -4255,7 +4331,7 @@ export const Timeline = TimelineDef.make({
                   h.span.class(styles.processSep).attr('aria-hidden', 'true'),
                   h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
                 ),
-              ...(item.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, item.text))] : []),
+              ...(item.open ? thoughtText(item) : []),
             ),
         ],
         // dshfiles' "Message from another agent 13:04 ⌄": closed, it names what started the turn; open, it says what it said.
@@ -4286,6 +4362,7 @@ export const Timeline = TimelineDef.make({
                       .children(
                         h.p.class(styles.triggerLead).children('This started the turn below.'),
                         h.p.class(styles.triggerText).children(...linkNodes(h, item.text)),
+                        ...(item.cut === undefined ? [] : [restView(item.cut, item.key)]),
                       ),
                   ]
                 : []),

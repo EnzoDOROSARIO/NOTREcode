@@ -2075,11 +2075,14 @@ const makeOwnStore = (options: StoreOptions) => {
         limit: input.limit,
       }),
 
-    /** The seq of the message `before` places ahead of `message` (the thread's first when it has fewer), undefined for an id the thread lacks. */
-    seqAhead: (input: { readonly thread: string; readonly message: string; readonly before: number }) =>
+    /**
+     * The seq of the message `before` places ahead of `message`, an id or a place in the thread (the thread's first when it
+     * has fewer); undefined for an id the thread lacks and a place before its first message.
+     */
+    seqAhead: (input: { readonly thread: string; readonly message: string | number; readonly before: number }) =>
       sql`SELECT MIN(seq) AS seq FROM (
             SELECT seq FROM messages
-            WHERE thread_id = ${input.thread} AND seq <= (SELECT seq FROM messages WHERE id = ${input.message} AND thread_id = ${input.thread})
+            WHERE thread_id = ${input.thread} AND seq <= ${typeof input.message === 'number' ? input.message : sql`(SELECT seq FROM messages WHERE id = ${input.message} AND thread_id = ${input.thread})`}
             ORDER BY seq DESC LIMIT ${input.before + 1})`.pipe(
         Effect.flatMap(decodeSeqAhead),
         Effect.map(rows => rows[0]?.seq ?? undefined),

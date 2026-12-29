@@ -2,18 +2,13 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { projectsList } from '../projects-contracts.ts'
 
 /** The value of each key, in the order asked; a server without the setting leaves its place empty. */
-const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
-const settings = (keys: ReadonlyArray<string>) =>
-  KernelClient.use(client => client.invokeById('config.get', { keys }, { readOnly: true })).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-    Effect.map(answer => answer.settings.map(setting => setting.value)),
-    Effect.orElseSucceed((): ReadonlyArray<Schema.Json> => []),
-  )
+const settings = (keys: ReadonlyArray<string>) => readSettings(keys).pipe(Effect.orElseSucceed((): ReadonlyArray<Schema.Json | undefined> => []))
 
 const projects = KernelClient.use(client => client.invoke(projectsList, {}, { maxAge: 5_000 })).pipe(Effect.map(answer => answer.projects))
 

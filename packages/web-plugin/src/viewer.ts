@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
 
 const loopbackHostnames: ReadonlyArray<string> = ['127.0.0.1', 'localhost', '[::1]', '::1']
@@ -54,12 +54,14 @@ const InstallationInfo = Schema.Struct({ did: Schema.String })
 
 /**
  * Reads this installation's did into `viewer.installation` (multiplayer M77), once the participant is known. A guest's
- * ceiling holds no federation read, so a guest page asks nothing; an installation without federation refuses the read,
- * and the did stays empty: the thread list then reads a shared row's creator in its owner's frame alone.
+ * ceiling holds no federation read. The welcome already names the loaded plugins, so a page without federation also
+ * asks nothing. A client without generation information still tries the read.
  */
 export const learnInstallation: Effect.Effect<void, never, KernelClient> = Effect.gen(function* () {
   if (viewer.guest()) return
   const client = yield* KernelClient
+  const generation = yield* Stream.runHead(client.generations)
+  if (Option.exists(generation, current => !current.plugins.some(plugin => plugin.id === 'federation'))) return
   const answer = yield* client.invokeById('federation.installation.info', {}, { readOnly: true }).pipe(Effect.option)
   const info = Option.flatMap(answer, Schema.decodeUnknownOption(InstallationInfo))
   if (Option.isSome(info)) viewer.installation = Option.some(info.value.did)

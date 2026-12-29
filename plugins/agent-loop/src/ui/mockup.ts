@@ -2,17 +2,8 @@ import { Command, Component, Mount, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand, HtmlSubscription } from '@effect/ui/html'
 import type { AlertDialogParts } from '@effect/ui-kit'
 import { AnswerFile, AnswerFileList } from '@notrecode/threads/contracts/answer-files'
-import {
-  answerPictures,
-  type Draft,
-  DraftFiles,
-  type FileAction,
-  FileDraft,
-  FileEvent,
-  filesView,
-  ReadPicture,
-  UploadAnswer,
-} from '@notrecode/threads/web/answer-files'
+import { answerPictures } from '@notrecode/threads/web/answer-pictures'
+import { type Draft, DraftFiles, type FileAction, FileDraft, FileEvent, filesView, ReadPicture, UploadAnswer } from '@notrecode/threads/web/answer-files'
 import { Attachments, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'

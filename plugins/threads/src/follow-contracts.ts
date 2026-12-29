@@ -1,4 +1,3 @@
-import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
@@ -138,12 +137,12 @@ export const Thread = Schema.Struct({
 export type Thread = typeof Thread.Type
 
 /**
- * How much of a tool payload body a part left out: the bytes the page view cut (`MessageViews.page`), so a tab knows to
- * read that one message again when the person opens the call. Absent when the part is whole, which is every stored part.
+ * How much of its content a part left out: the bytes the page view cut (`MessageViews.page`), so a tab knows to read that
+ * one message again when the person opens the row. Absent when the part is whole, which is every stored part.
  */
 const droppedBytes = Schema.optionalKey(
   Schema.Int.annotate({
-    description: 'Bytes of this part’s payload a compact page left out; read the message again to draw it whole.',
+    description: 'Bytes the page left out.',
   }),
 )
 
@@ -161,6 +160,9 @@ export const MessagePart = Schema.Union([
     text: Schema.String,
     audience: Schema.optionalKey(Schema.Literal('agent')),
     redacted: Schema.optionalKey(Schema.String),
+    dropped: droppedBytes,
+    /** How many lines the whole body of a folded mail has, for "Show all N lines"; only beside `dropped`. */
+    lines: Schema.optionalKey(Schema.Int),
   }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json, dropped: droppedBytes }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean, dropped: droppedBytes }),
@@ -180,7 +182,7 @@ export const MessagePart = Schema.Union([
     height: Schema.optionalKey(Schema.Int),
     imageRef: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^@Image[1-9]\d*$/u))),
   }),
-  Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json }),
+  Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json, dropped: droppedBytes }),
 ])
 export type MessagePart = typeof MessagePart.Type
 
@@ -235,19 +237,6 @@ export class ThreadTitleChanged extends Schema.TaggedError<ThreadTitleChanged>()
   hint: Schema.String,
 }) {}
 
-/** `threads.create` was given an absolute project path that is not a directory on the machine recording the thread. */
-export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUnavailable>()('ThreadProjectUnavailable', {
-  project: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** An agent put a thread (created, linked, forked or imported) under one that is neither its own thread nor one below it. */
-export class ThreadParentRefused extends Schema.TaggedError<ThreadParentRefused>()('ThreadParentRefused', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
 /** `messages.send` had attachments that could not be stored (too large, unreadable, a blocked URL, no artifact store). */
 export class MessageAttachmentFailed extends Schema.TaggedError<MessageAttachmentFailed>()('MessageAttachmentFailed', {
   message: Schema.String,
@@ -255,67 +244,6 @@ export class MessageAttachmentFailed extends Schema.TaggedError<MessageAttachmen
 }) {}
 
 export const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
-export const threadsCreate = defineOperation({
-  id: 'threads.create',
-  kind: 'mutation',
-  exposure: ['default'],
-  description: 'Create a thread with caller as creator. Runs only when the user asked.',
-  input: Schema.Struct({
-    title: Title.annotate({ description: 'The thread title shown in lists and tabs.' }),
-    /**
-     * The project the thread works in. An absolute path claims a location on the machine recording the thread, so it must
-     * exist there; a relative path is a label (the caller supplies it, it is not this process's project).
-     */
-    project: Schema.optionalKey(
-      Schema.String.annotate({
-        description: 'The project: an absolute path on the machine recording the thread, or a label. Default: the server’s own.',
-      }),
-    ),
-    folder: Schema.optionalKey(
-      Schema.Literal('none').annotate({
-        description: 'Start a plain chat with no folder: its file and shell tools ask for one (threads.setProject). Ignored when `project` is given.',
-      }),
-    ),
-    notifyCreator: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          'Each finished turn reports its status and a short answer to the calling agent’s thread. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Default true for an agent; a person’s thread notifies nobody.',
-      }),
-    ),
-    message: Schema.optionalKey(
-      Schema.NonEmptyString.annotate({
-        description: 'The first message, posted by the caller in the same call (messages.send). Starts no turn.',
-      }),
-    ),
-    parent: Schema.optionalKey(
-      Schema.NonEmptyString.annotate({
-        description:
-          'The parent thread (id or unique prefix): lists and `threads.tree` nest this one there. The caller must be able to read it; an agent names its own thread or one below it. Omitted: an agent’s own thread; a person’s or an outside lead agent’s stays a root.',
-      }),
-    ),
-    idempotencyKey: idempotencyKeyField,
-  }),
-  idempotencyKey: input => input.idempotencyKey,
-  output: Thread,
-  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
-})
-
-/**
- * Internal, unexposed: creates one temporary thread for an isolated CLI turn, hidden from lists, watches, counts, search,
- * the inbox and notifications, and removed with the turn. `threads.create` takes no temporary flag.
- */
-export const threadsCreateTemporary = defineOperation({
-  id: 'threads.createTemporary',
-  kind: 'mutation',
-  description:
-    'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it. Runs only when the agent loop needs one.',
-  input: Schema.Struct({
-    title: Title.annotate({ description: 'The thread title shown while the turn runs.' }),
-    project: Schema.optionalKey(Schema.String.annotate({ description: 'The throwaway folder the turn works in.' })),
-  }),
-  output: Thread,
-  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
-})
 
 /**
  * Where a change sits in the thread collection's history: opaque to a client, which passes the last one back as `since`.
@@ -374,63 +302,8 @@ export const threadsWatch = defineOperation({
   },
 })
 
-/**
- * A file to attach, from exactly one source: a path read on the server, an http(s) URL the server fetches, base64 (or a
- * `data:` URL, from a browser or the SDK) or text. The artifacts plugin stores it and replaces it with an `AttachmentRef`
- * part before the message is written, so a stored message only ever holds the reference.
- */
-export const AttachmentInput = Schema.Struct({
-  path: Schema.optionalKey(Schema.NonEmptyString),
-  url: Schema.optionalKey(Schema.NonEmptyString),
-  base64: Schema.optionalKey(Schema.NonEmptyString),
-  text: Schema.optionalKey(Schema.String),
-  name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255))),
-  mediaType: Schema.optionalKey(Schema.String),
-})
-export type AttachmentInput = typeof AttachmentInput.Type
-
 /** Files one message may carry: as many as the strictest vision provider (Anthropic) reads in one request. */
 export const maxAttachmentsPerMessage = 100
-
-/**
- * `parts` may be empty when a plugin's `prepare` fills it (the annotations' quotes, the artifacts' references): the
- * store refuses a message that is still empty once every contribution ran.
- */
-export const messagesSend = defineOperation({
-  id: 'messages.send',
-  kind: 'mutation',
-  asksAs: { does: 'posts a message in a thread of another installation', elsewhere: 'thread' },
-  exposure: ['default', 'guest'],
-  description:
-    'Post as caller to a thread. Optional attachments (paths, URLs, base64 or text) become artifacts. Text parts: [{ "_tag": "Text", "text": "…" }]. Text shows thread:<id> and run:<id> as chips, bare ids only if resolved. Runs only when the participant asked to post.',
-  input: Schema.Struct({
-    thread: Schema.String,
-    parts: Schema.Array(MessagePart),
-    attachments: Schema.optionalKey(Schema.Array(AttachmentInput).check(Schema.isMaxLength(maxAttachmentsPerMessage))),
-    watch: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. A question, a failure or a stopped goal wakes you at once. A finished turn waits for your next turn; you are woken for it only when nothing else will wake you. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
-      }),
-    ),
-    annotations: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
-        description:
-          "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
-      }),
-    ),
-    once: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)).annotate({
-        description:
-          'Names what this message was made from, such as one line of a CLI session: the thread stores one message per value, for good, and a later send with it answers the stored message.',
-      }),
-    ),
-    idempotencyKey: idempotencyKeyField,
-  }),
-  output: Message,
-  error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),
-  idempotencyKey: input => input.idempotencyKey,
-})
 
 export const messagesList = defineOperation({
   id: 'messages.list',
@@ -442,22 +315,24 @@ export const messagesList = defineOperation({
     cursor: Schema.optionalKey(Seq),
     around: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
       description:
-        'The page that holds this message id, oldest first: a quarter of `limit` before it; `maxBytes` keeps the nearest. Replaces `cursor` and `order`; empty when the thread does not hold it.',
+        'The page that holds this message id, oldest first: a quarter of `limit` before it; `maxBytes` keeps the nearest. Replaces `cursor` and `order`; empty when it is not there.',
+    }),
+    aroundSeq: Schema.optionalKey(Seq).annotate({
+      description: 'As `around`, by `seq`: that message, else the one before it.',
     }),
     lines: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
-      description: 'With `around`: the drawn lines on each side.',
+      description: 'With `around` or `aroundSeq`: the drawn lines on each side.',
     }),
     order: Schema.optionalKey(Schema.Literals(['asc', 'desc'])),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000_000 }))).annotate({
-      description:
-        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. Default: no byte limit.',
+      description: 'Stop the page at this many JSON bytes, keeping at least one message. Default: no limit.',
     }),
     correlationId: Schema.optionalKey(Schema.String).annotate({
-      description: 'Only the messages posted under this correlation id (an idempotency key).',
+      description: 'Only messages with this correlation id (an idempotency key).',
     }),
     runIds: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isNonEmpty())).check(Schema.isMaxLength(100))).annotate({
-      description: 'Only the messages these runs posted, under the run id itself or a key that starts with it (`<run id>/…`, `<run id>:…`).',
+      description: 'Only the messages these runs posted, under the run id or a key that starts with it.',
     }),
     extension: Schema.optionalKey(Schema.String).annotate({
       description: 'Only messages with an extension part of this kind.',
@@ -469,21 +344,21 @@ export const messagesList = defineOperation({
       description: 'Only messages by this kind of participant.',
     }),
     notBy: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))).annotate({
-      description: 'Leave out the messages of this participant id (`agent:claude-code`): what everyone else wrote.',
+      description: 'Leave out the messages of this participant id (`agent:claude-code`).',
     }),
     within: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
-      description: "Look only among the thread's newest messages, this many: a filter that matches nothing stops there instead of reading the whole thread.",
+      description: 'Look only among this many of the newest messages: a filter that matches nothing stops there.',
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief', 'authors'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run. `authors`: only the author and time of each message. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results one line each. `page`: closed rows as the timeline draws them, the rest counted in `dropped`: read that message again for it. `brief`: author, time, the start of the text, tool names and run. `authors`: only author and time. Default `full`.',
     }),
   }),
   output: Schema.Struct({
     messages: Schema.Array(Message),
     next: Schema.NullOr(Seq),
     partial: Schema.optionalKey(Schema.Literal(true)).annotate({
-      description: 'Older messages are still being added: go on from `next`.',
+      description: 'Older messages still arrive: go on from `next`.',
     }),
   }),
   error: ReadError,
@@ -508,19 +383,19 @@ export const messagesWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Live view of a thread: a snapshot of its newest messages, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates; a long absence arrives page by page, or as its newest page alone with `tail`. Fails with ThreadNotFound when the thread is purged.',
+    'Live view of a thread: a snapshot of its newest messages, then one delta per new message. Pass the last `cursor` to resume without gaps or duplicates; a long absence arrives page by page, or with `tail` as its newest page alone. Fails with ThreadNotFound when the thread is purged.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
     tail: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })).annotate({
         description:
-          'Open on the newest N messages (default 50 without `cursor`). The snapshot then carries `earlier`, the seq to page backwards from with `messages.list`; with a `cursor`, only when more than N came after it.',
+          'Open on the newest N messages (default 50 without `cursor`). The snapshot then carries `earlier`, the `cursor` to read back from; with a `cursor`, only when more than N came after it.',
       }),
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — enough to know the thread changed. Default `full`.',
+        '`page`: as in `messages.list`; a delta cuts only a tool payload over 2 kB. `outline`: who wrote it and its extension kinds, enough to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,
@@ -541,7 +416,6 @@ export type TurnState = typeof TurnState.Type
  */
 export const TurnWork = Schema.Struct({
   /** The newest message that carries words, else the newest one: what a jump to the end of the work lands on. */
-  id: Schema.String,
   seq: Seq,
   /** When the newest message arrived (ms since the epoch). */
   until: Schema.Int,
@@ -561,8 +435,10 @@ export type TurnWork = typeof TurnWork.Type
  * it did. No message body travels: a label, the start of the answer, and what the list draws from.
  */
 export const TurnSummary = Schema.Struct({
-  /** The message a person sent that opened the turn, as `messages.list` names it: what a jump lands on. */
-  id: Schema.String,
+  /**
+   * The message a person sent that opened the turn: `messages.list` reads from it, and it names the turn. The message's
+   * own id is not sent: 36 random characters a row were 63 % of what a long thread's turns weigh on the wire.
+   */
   seq: Seq,
   /** When the person sent it (ms since the epoch). */
   at: Schema.Int,
@@ -588,7 +464,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the message a person sent (id, seq, author, time, short label), the start of the answer, what it did, whether it failed or asked a person something, and how the work went on: until when, how many messages, failures and edits, and its last words. No message bodies: one small read, however long the thread is. Complete only without `missingBefore`. Same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the message a person sent (seq, author, time, short label), the start of the answer, what it did, whether it failed or asked a person something, and how the work went on: until when, how many messages, failures and edits, and its last words. No message bodies: one small read, however long the thread is. Complete only without `missingBefore`. Same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({
@@ -654,19 +530,3 @@ export const ThreadReplay = Schema.Struct({
   truncated: Schema.Boolean,
 })
 export type ThreadReplay = typeof ThreadReplay.Type
-
-export const threadsReplay = defineOperation({
-  id: 'threads.replay',
-  kind: 'query',
-  // A tool call is an edit when its operation is a write, read from every registered operation: one left out reads as no edit.
-  callsOthersById: true,
-  exposure: ['default'],
-  description:
-    "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",
-  input: Schema.Struct({
-    thread: Schema.String.annotate({ description: 'The thread to replay.' }),
-    through: Schema.optionalKey(Seq).annotate({ description: 'Stop at this seq instead of the newest message: the end of a replay opened earlier.' }),
-  }),
-  output: ThreadReplay,
-  error: ReadError,
-})

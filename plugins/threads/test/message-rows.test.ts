@@ -13,16 +13,15 @@ const minute = 60_000
 /** A clock on the reader's own day, so the headings do not depend on the machine's zone. */
 const on = (day: number, hour: number, minutes = 0) => new Date(2026, 11, day, hour, minutes).getTime()
 
-const turn = (id: string, seq: number, at: number, work: Partial<TurnWork> | null = null, more: Partial<TurnSummary> = {}): TurnSummary => ({
-  id,
+const turn = (name: string, seq: number, at: number, work: Partial<TurnWork> | null = null, more: Partial<TurnSummary> = {}): TurnSummary => ({
   seq,
   at,
-  label: `Ask ${id}`,
-  preview: `Answer ${id}`,
+  label: `Ask ${name}`,
+  preview: `Answer ${name}`,
   state: 'answered',
   failed: false,
   question: false,
-  work: work === null ? null : { id: `${id}-end`, seq: seq + 1, until: at + minute, messages: 1, failures: 0, edits: 0, last: '', ...work },
+  work: work === null ? null : { seq: seq + 1, until: at + minute, messages: 1, failures: 0, edits: 0, last: '', ...work },
   ...more,
 })
 
@@ -31,23 +30,23 @@ const names = (turns: ReadonlyArray<TurnSummary>) =>
 
 describe('the Messages list', () => {
   it('reads newest first, under the day each row belongs to', () => {
-    assert.deepStrictEqual(names([turn('a', 1, on(22, 20)), turn('b', 3, on(22, 21)), turn('c', 5, on(23, 9))]), [23, 'c', 22, 'b', 'a'])
+    assert.deepStrictEqual(names([turn('a', 1, on(22, 20)), turn('b', 3, on(22, 21)), turn('c', 5, on(23, 9))]), [23, '5', 22, '3', '1'])
   })
 
   it('shows a night of agents’ work as its own row, on the day it ended', () => {
-    const turns = [turn('late', 1, on(22, 23, 50), { id: 'end', seq: 4900, until: on(23, 10, 22), messages: 4899, failures: 12, edits: 30, last: 'Landed' })]
-    assert.deepStrictEqual(names(turns), [23, 'work:late', 22, 'late'])
+    const turns = [turn('late', 1, on(22, 23, 50), { seq: 4900, until: on(23, 10, 22), messages: 4899, failures: 12, edits: 30, last: 'Landed' })]
+    assert.deepStrictEqual(names(turns), [23, 'work:1', 22, '1'])
     const work = MessageRows.of({ turns, failedLatest: false }).find(row => row._tag === 'Work')
     assert.deepStrictEqual(
-      [work?.messageId, work?.seq, work?.from, work?.to, work?.messages, work?.failures, work?.edits, work?.last],
-      ['end', 4900, on(22, 23, 50), on(23, 10, 22), 4899, 12, 30, 'Landed'],
+      [work?.seq, work?.from, work?.to, work?.messages, work?.failures, work?.edits, work?.last],
+      [4900, on(22, 23, 50), on(23, 10, 22), 4899, 12, 30, 'Landed'],
     )
   })
 
   it('leaves an answer under half an hour to its message’s own row', () => {
     const at = on(22, 9)
-    assert.deepStrictEqual(names([turn('a', 1, at, { until: at + 30 * minute - 1 })]), [22, 'a'])
-    assert.deepStrictEqual(names([turn('a', 1, at, { until: at + 30 * minute })]), [22, 'work:a', 'a'])
+    assert.deepStrictEqual(names([turn('a', 1, at, { until: at + 30 * minute - 1 })]), [22, '1'])
+    assert.deepStrictEqual(names([turn('a', 1, at, { until: at + 30 * minute })]), [22, 'work:1', '1'])
   })
 
   it('marks the newest message failed when its run failed, and none for a tool call that went wrong', () => {
@@ -55,29 +54,29 @@ describe('the Messages list', () => {
     assert.deepStrictEqual(
       rows.flatMap(row => (row._tag === 'Message' ? [[row.key, row.failed]] : [])),
       [
-        ['b', true],
-        ['a', false],
+        ['3', true],
+        ['1', false],
       ],
     )
   })
 
   it('opens on the message the reader is under, else on the newest', () => {
     const rows = MessageRows.of({ turns: [turn('a', 1, on(22, 9)), turn('b', 10, on(22, 10)), turn('c', 20, on(22, 11))], failedLatest: false })
-    assert.strictEqual(MessageRows.at(rows, null), 'c')
-    assert.strictEqual(MessageRows.at(rows, 15), 'b')
-    assert.strictEqual(MessageRows.at(rows, 10), 'b')
-    assert.strictEqual(MessageRows.at(rows, 0), 'c', 'above the first message there is none to be under')
+    assert.strictEqual(MessageRows.at(rows, null), '20')
+    assert.strictEqual(MessageRows.at(rows, 15), '10')
+    assert.strictEqual(MessageRows.at(rows, 10), '10')
+    assert.strictEqual(MessageRows.at(rows, 0), '20', 'above the first message there is none to be under')
     assert.strictEqual(MessageRows.at([], null), '')
   })
 
   it('steps over the day headings and stops at both ends', () => {
     const rows = MessageRows.of({ turns: [turn('a', 1, on(22, 9)), turn('b', 3, on(23, 9))], failedLatest: false })
-    assert.strictEqual(MessageRows.step(rows, 'b', 'ArrowDown'), 'a')
-    assert.strictEqual(MessageRows.step(rows, 'a', 'ArrowDown'), 'a')
-    assert.strictEqual(MessageRows.step(rows, 'b', 'ArrowUp'), 'b')
-    assert.strictEqual(MessageRows.step(rows, 'b', 'End'), 'a')
-    assert.strictEqual(MessageRows.step(rows, 'a', 'Home'), 'b')
-    assert.strictEqual(MessageRows.step(rows, '', 'ArrowDown'), 'b', 'no row yet: the first')
+    assert.strictEqual(MessageRows.step(rows, '3', 'ArrowDown'), '1')
+    assert.strictEqual(MessageRows.step(rows, '1', 'ArrowDown'), '1')
+    assert.strictEqual(MessageRows.step(rows, '3', 'ArrowUp'), '3')
+    assert.strictEqual(MessageRows.step(rows, '3', 'End'), '1')
+    assert.strictEqual(MessageRows.step(rows, '1', 'Home'), '3')
+    assert.strictEqual(MessageRows.step(rows, '', 'ArrowDown'), '3', 'no row yet: the first')
   })
 
   it('narrows to the rows that hold every word, each under its day, and leaves none for words nobody wrote', () => {
@@ -92,8 +91,8 @@ describe('the Messages list', () => {
       found('  '),
       rows.map(row => (row._tag === 'Day' ? new Date(row.at).getDate() : row.key)),
     )
-    assert.deepStrictEqual(found('BASKET'), [23, 'work:b', 22, 'a'])
-    assert.deepStrictEqual(found('stored basket'), [22, 'a'], 'the words count in any order, over the message and its answer')
+    assert.deepStrictEqual(found('BASKET'), [23, 'work:3', 22, '1'])
+    assert.deepStrictEqual(found('stored basket'), [22, '1'], 'the words count in any order, over the message and its answer')
     assert.deepStrictEqual(found('zebra'), [])
   })
 

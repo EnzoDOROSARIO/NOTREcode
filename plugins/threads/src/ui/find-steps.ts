@@ -125,11 +125,20 @@ const restorePlace = Effect.fn('find place restore')(function* ({ root, place }:
   return ThreadViewMessage.FindRestored()
 })
 
-/** `expanded` with the long message a match sits in opened: folded, the marked word would be behind "Show all N lines". */
+const hasCutText = (message: ThreadViewModel['messages'][number]) => message.parts.some(part => part._tag === 'Text' && (part.dropped ?? 0) > 0)
+
+/** The page knows the new words unless it is behind the newest page or holds only a preview. Tool results have their own search. */
+const needsNewerText = (model: ThreadViewModel, newest: number) => model.later !== null || model.messages.some(item => item.seq > newest && hasCutText(item))
+
+/**
+ * `expanded` with the long message a match sits in opened: folded, the marked word would be behind "Show all N lines". A
+ * message the page holds cut counts as folded always, whatever words it has loaded: its row opens whole.
+ */
 const unfoldedFor = (model: ThreadViewModel, messageId: string): ThreadViewModel['expanded'] => {
   const message = model.messages.find(item => item.id === messageId)
   const key = MessageLines.key(messageId)
-  if (message === undefined || model.expanded.includes(key) || FindText.ofMessage(message).split('\n').length <= MessageLines.fold) return model.expanded
+  if (message === undefined || model.expanded.includes(key)) return model.expanded
+  if (!hasCutText(message) && FindText.ofMessage(message).split('\n').length <= MessageLines.fold) return model.expanded
   return [...model.expanded, key]
 }
 
@@ -247,9 +256,10 @@ const refreshFind = (step: ThreadViewStep, arrivals = false): ThreadViewStep => 
       find = { ...find, asking: { ...find.asking, [part]: true }, loading: true, error: '', retry: null }
       commands.push(findAsk(model, find, part, { after: slice.newest }))
     }
-    // A window that reaches the newest message counts its text from the loaded messages; one that stops before it asks.
-    if (model.later !== null && wants.messages && find.messageSlice !== null && !find.asking.messages && newest > find.messageSlice.newest)
-      askAfter('messages', find.messageSlice)
+    // A window that reaches the newest message counts its text from the loaded messages; one that stops before it asks. A
+    // newer message the page holds cut has words the loaded text does not show, so it asks too.
+    const slice = find.messageSlice
+    if (wants.messages && slice !== null && !find.asking.messages && newest > slice.newest && needsNewerText(model, slice.newest)) askAfter('messages', slice)
     // A page's tool bodies are cut, so a new tool call is counted by the server, never from the page.
     if (wants.tools && find.toolSlice !== null && !find.asking.tools && newest > find.toolSlice.newest) askAfter('tools', find.toolSlice)
   }
@@ -346,8 +356,8 @@ const findJump = (model: ThreadViewModel, find: FindState): ThreadViewStep => {
   if (match === undefined) return only({ ...model, find, seek: null })
   const next: FindState = { ...find, jumps: find.jumps + 1, moved: true }
   if (match.callId !== '') {
-    const loaded = model.messages.some(item => item.id === match.messageId)
-    if (!loaded && serverFind(model))
+    // The row may already be here with just the first line of its result. The same jump opens and fills either kind.
+    if (serverFind(model))
       return seekMessage(
         only({
           ...model,
@@ -471,8 +481,8 @@ const findCases = (model: ThreadViewModel) => ({
       wants.messages &&
       located.messageSlice !== null &&
       located.messageSlice.searchedTo === null &&
-      model.later !== null &&
-      newestKnown > located.messageSlice.newest
+      newestKnown > located.messageSlice.newest &&
+      needsNewerText(model, located.messageSlice.newest)
     ) {
       startAsk('messages', { after: located.messageSlice.newest })
     }

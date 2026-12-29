@@ -114,7 +114,7 @@ const recorder = () => {
     const rows = (element: Element | null) =>
       element === null ? 'none' : [...element.children].map(child => `${describes(child).split(' ')[0]} ${tall(child)}`).join(' | ')
     const messages = island.querySelector('#messages')
-    const row = messages === null ? null : ([...messages.children].find(child => child.id.startsWith('msg-')) ?? null)
+    const row = messages === null ? null : ([...messages.children].find(child => child.id.startsWith('turn-')) ?? null)
     return `island ${tall(island)}: ${rows(island)} :: messages ${messages === null ? 0 : tall(messages)}: ${rows(messages)} :: row ${row === null ? 0 : tall(row)}: ${rows(row)}`
   }
   /** What a body child is laid out in, one first-child step at a time: the margin that a box cannot show is here. */

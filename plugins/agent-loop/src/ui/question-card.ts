@@ -1,4 +1,5 @@
-import { answerPictures, Draft, FileEvent, UploadAnswer, filesView, fileDrop, fileInput, DraftFiles } from '@notrecode/threads/web/answer-files'
+import { Draft, FileEvent, UploadAnswer, filesView, fileDrop, fileInput, DraftFiles } from '@notrecode/threads/web/answer-files'
+import { answerPictures } from '@notrecode/threads/web/answer-pictures'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'

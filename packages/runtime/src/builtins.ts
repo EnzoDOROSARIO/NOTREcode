@@ -82,6 +82,12 @@ export interface BuiltinPlugin {
    */
   readonly machineSettings?: ReadonlyArray<string>
   /**
+   * Top-level config fields the page's views read: `config.values` answers them, value only, for every plugin that
+   * declares them, so a page asks once for what it draws instead of one `config.get` per view and field. A name that is
+   * not a field of this plugin, or a setting that is secret, fails a test.
+   */
+  readonly pageSettings?: ReadonlyArray<string>
+  /**
    * What only a person changes, because it decides what a person is asked: `enabled` for the entry's switch, else a
    * top-level config field. An entry whose plugin asks before a call names its switch (`person-settings.ts`).
    */

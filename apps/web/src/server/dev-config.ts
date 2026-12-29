@@ -1,5 +1,6 @@
 import type { Account } from '@notrecode/models'
 import { OwnerTokens } from '@notrecode/runtime'
+import { configValues } from '@notrecode/web-plugin/setting-reads'
 import { Schema } from 'effect'
 
 /** The kernel operations the browser needs besides the runtime's client allowlist. */
@@ -14,6 +15,8 @@ const webExpose: ReadonlyArray<string> = [
   // Settings > General: the registry, provenance, writes, export and import.
   'config.schema',
   'config.get',
+  // The values a page draws (`setting-reads.ts`): the shell reads them on every open, so the dev UI needs them too.
+  configValues,
   'config.set',
   'config.unset',
   'config.undo',

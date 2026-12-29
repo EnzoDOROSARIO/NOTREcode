@@ -1,7 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { composerValue, fill, notreCli, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  composerValue,
+  fill,
+  notreCli,
+  onFrames,
+  openSession,
+  platform,
+  press,
+  seeGone,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * The message that starts a turn, on a server that is connected and says nothing (owner 2026-12-24: "i have actually no
@@ -57,7 +69,7 @@ const route = (page: Page, wire: Wire) =>
           else if (wire.silent.some(operation => String(message).includes(`"operation":"${operation}"`))) wire.swallowed++
           else server.send(message)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           if (String(message).includes('"_tag":"Pong"')) wire.pings--
           if (!wire.deaf) ws.send(message)
           else if (String(message).includes(first)) wire.unheard++

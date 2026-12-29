@@ -35,6 +35,26 @@ const reset = Effect.ensuring(
 
 // Multiplayer M77: a thread our own person started on a peer names them by this installation's did.
 describe('the page learns its own installation', () => {
+  it.effect('skips the installation read when the welcome lists no federation plugin', () =>
+    Effect.gen(function* () {
+      const { calls, client } = answering(Effect.succeed({ did: 'did:key:z6MkSelf' }))
+      const generations = Stream.make({
+        id: 1,
+        identity: 'local',
+        plugins: [{ id: 'threads', version: '1' }],
+        changes: { added: [], removed: [], changed: [] },
+        diagnostics: [],
+      })
+      yield* learnInstallation.pipe(Effect.provideService(KernelClient, { ...client, generations }))
+      assert.deepStrictEqual(calls, [])
+      assert.isTrue(Option.isNone(viewer.installation))
+      const enabled = Stream.map(generations, current => ({ ...current, plugins: [{ id: 'federation', version: '1' }] }))
+      yield* learnInstallation.pipe(Effect.provideService(KernelClient, { ...client, generations: enabled }))
+      assert.deepStrictEqual(calls, ['federation.installation.info'])
+      assert.deepStrictEqual(viewer.installation, Option.some('did:key:z6MkSelf'))
+    }).pipe(reset),
+  )
+
   it.effect('reads this installation’s did from federation.installation.info', () =>
     Effect.gen(function* () {
       const { calls, client } = answering(Effect.succeed({ did: 'did:key:z6MkSelf', url: 'https://self.example' }))

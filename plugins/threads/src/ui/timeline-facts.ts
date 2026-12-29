@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Equal, Schema } from 'effect'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { TimelineItem } from '@notrecode/threads/timeline'
 
@@ -60,6 +60,7 @@ export const TimelineFacts = Schema.Struct({
   unreadable: Schema.Record(Schema.String, Schema.String),
   /** `artifact:` links whose file is not a picture, by uri: drawn as a file that opens in File preview. */
   files: Schema.Record(Schema.String, LinkedFile),
+  failedWhole: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
@@ -98,6 +99,7 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.jumpedTo === right.jumpedTo &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
+  Equal.equals(left.failedWhole, right.failedWhole) &&
   left.unreadable === right.unreadable &&
   left.files === right.files
 

@@ -36,7 +36,11 @@ const parse = (text: string): MailText | null => {
 /** Two mails one card can stand for: one sender, one body (an agent answering N queued mails with the same words). */
 const repeats = (left: MailText, right: MailText) => left.from === right.from && left.body === right.body
 
+/** Past this many lines a mail's card shows its first ones, and "Show all N lines". */
+const fold = 12
+
 export class MailTexts {
+  static readonly fold = fold
   static readonly parse = parse
   static readonly repeats = repeats
 }

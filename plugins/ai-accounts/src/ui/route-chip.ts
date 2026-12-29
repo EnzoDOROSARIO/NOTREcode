@@ -95,68 +95,65 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
    * The route a thread with no answer on record runs on (its first turn, qs-2026-12-11b E): its effective
    * `agent-loop.modelRoute`, the thread's pick or the installation's default, with its account named. `null` when none.
    */
-  static readonly routedOf = (input: {
+  static readonly routedOf = Effect.fnUntraced(function* (input: {
     readonly answer: typeof Schema.Json.Type
-    readonly accounts: ReadonlyArray<{ readonly account: { readonly id: string; readonly displayName: string } }>
-  }): typeof Route.Type | null => {
+    readonly names: Effect.Effect<ReadonlyMap<string, string>>
+  }) {
     const route = Option.getOrUndefined(decodeRouteSetting(input.answer))?.settings[0]?.value
     if (route === undefined) return null
-    const account = input.accounts.find(view => view.account.id === route.account)?.account
+    const account = route.account === null ? null : ((yield* input.names).get(route.account) ?? route.account)
+
     return {
       model: route.model,
       provider: route.model.split('/')[0] ?? '',
       effort: route.effort,
-      account: account?.displayName ?? route.account,
+      account,
       accountId: route.account,
       others: 0,
     }
-  }
+  })
 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
 
-      return () =>
-        thread === ''
-          ? Effect.succeed(Message.Loaded({ thread, route: null }))
-          : Effect.all([
-              client.invoke(threadsModel, { thread }),
-              // The account is a nicety: an installation without routing still names the model.
-              client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-              client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
-            ]).pipe(
-              Effect.flatMap(([model, routed, accounts]) => {
-                const current = model.current
-                if (current === null)
-                  return client.invokeById('config.get', { thread, key: 'agent-loop.modelRoute' }, { readOnly: true }).pipe(
-                    Effect.map(answer => Message.Loaded({ thread, route: Load.routedOf({ answer, accounts }) })),
-                    Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
-                  )
-                // CLI accounts identify their provider by kind. A previous provider cannot name this answer.
-                const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === (entry.standIn ?? entry.account)))
-                const chosen = Load.accountFor(
-                  current.provider,
-                  views.map(view => view.account),
-                )
-                const models = new Set(model.changes.map(change => change.to.model))
-                models.delete(current.model)
-                return Effect.succeed(
-                  Message.Loaded({
-                    thread,
-                    route: {
-                      model: current.model,
-                      provider: current.provider,
-                      effort: current.effort,
-                      account: chosen?.displayName ?? null,
-                      accountId: chosen?.id ?? null,
-                      others: models.size,
-                    },
-                  }),
-                )
-              }),
-              Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
-            )
+      const read = Effect.gen(function* () {
+        if (thread === '') return Message.Loaded({ thread, route: null })
+        const model = yield* client.invoke(threadsModel, { thread })
+        const current = model.current
+        if (current === null) {
+          const answer = yield* client.invokeById('config.get', { thread, key: 'agent-loop.modelRoute' }, { readOnly: true })
+          const route = yield* Load.routedOf({ answer, names: Effect.suspend(() => accountNames(client)) })
+
+          return Message.Loaded({ thread, route })
+        }
+
+        // Without a routed account the model is enough. A previous provider cannot name this answer.
+        const routed = yield* client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] })))
+        const listed = routed.accounts.length === 0 ? [] : yield* client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => []))
+        const views = routed.accounts.flatMap(entry => listed.filter(view => view.account.id === (entry.standIn ?? entry.account)))
+        const chosen = Load.accountFor(
+          current.provider,
+          views.map(view => view.account),
+        )
+        const models = new Set(model.changes.map(change => change.to.model))
+        models.delete(current.model)
+
+        return Message.Loaded({
+          thread,
+          route: {
+            model: current.model,
+            provider: current.provider,
+            effort: current.effort,
+            account: chosen?.displayName ?? null,
+            accountId: chosen?.id ?? null,
+            others: models.size,
+          },
+        })
+      })
+
+      return () => read.pipe(Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })))
     }),
   )
 }

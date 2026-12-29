@@ -51,9 +51,14 @@ describe('watchOf', () => {
       const { client, opened } = failing()
       yield* watchOf(watched, { late: true })(client).pipe(Stream.runDrain, Effect.ignore)
       yield* watchOf(watched)(client).pipe(Stream.runDrain, Effect.ignore)
+      yield* watchOf(watched, { replay: 'latest' })(client).pipe(Stream.runDrain, Effect.ignore)
       assert.deepStrictEqual(
-        opened.map(options => options?.follow),
-        [{ late: true }, undefined],
+        opened.map(options => [options?.follow, options?.replay]),
+        [
+          [{ late: true }, undefined],
+          [undefined, undefined],
+          [undefined, 'latest'],
+        ],
       )
     }),
   )

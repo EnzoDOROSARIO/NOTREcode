@@ -207,10 +207,10 @@ describe('the route chip', () => {
   // qs-2026-12-11b E: during a thread's first turn nothing is on record yet, but the route it was started on is known.
   it.effect('names the route a thread runs on before its first answer is on record', () =>
     Effect.gen(function* () {
-      const accounts = [{ account: { id: 'claude-default', displayName: 'Claude (existing login)' } }]
-      const routed = Load.routedOf({
+      const names = Effect.succeed(new Map([['claude-default', 'Claude (existing login)']]))
+      const routed = yield* Load.routedOf({
         answer: { settings: [{ key: 'agent-loop.modelRoute', value: { model: 'claude-code/sonnet', account: 'claude-default', effort: null } }] },
-        accounts,
+        names,
       })
       assert.deepStrictEqual(routed, {
         model: 'claude-code/sonnet',
@@ -220,7 +220,13 @@ describe('the route chip', () => {
         accountId: 'claude-default',
         others: 0,
       })
-      assert.isNull(Load.routedOf({ answer: { settings: [{ key: 'agent-loop.modelRoute', value: null }] }, accounts }), 'no route set: still unknown')
+      const unused = Effect.die('a route without an account needs no account list')
+      assert.isNull(yield* Load.routedOf({ answer: { settings: [{ value: null }] }, names: unused }), 'no route set: still unknown')
+      const unpinned = yield* Load.routedOf({
+        answer: { settings: [{ value: { model: 'scripted/default', account: null, effort: null } }] },
+        names: unused,
+      })
+      assert.strictEqual(unpinned?.account, null)
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
       s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: routed }))
       s.expect(Locator.attr('data-route-chip', 'claude-code/sonnet')).toHaveText('Claude (existing login) · sonnet')

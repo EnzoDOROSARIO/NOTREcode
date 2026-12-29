@@ -17,6 +17,9 @@ export const TurnRef = Schema.Struct({
 })
 export type TurnRef = typeof TurnRef.Type
 
+/** The element id of the timeline row that opened the turn at `seq`, before its panel scopes it. */
+export const turnRowId = (seq: number): string => `turn-${String(seq)}`
+
 /** The rail's name for a person's message that carried no words (files or a command alone). */
 const unnamed = 'User message'
 

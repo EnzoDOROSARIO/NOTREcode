@@ -24,7 +24,7 @@ describe('web: a message jumped to', () => {
             yield* shoot(page, `own-last-${viewport.name}.webp`)
             // The page around a message is asked for without a cursor.
             link.tail = true
-            link.only = '"around"'
+            link.only = '"around'
             link.pages = 'hold'
             yield* Effect.promise(() => button.evaluate((element: HTMLElement) => element.click()))
             yield* Effect.promise(() => going.filter({ hasText: 'waiting for the server' }).waitFor({ state: 'visible', timeout: 20_000 }))

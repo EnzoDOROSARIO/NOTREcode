@@ -13,6 +13,7 @@ import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { stackCard } from '@notrecode/web-plugin/stack-card'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { Clock, Effect, Option, Schema } from 'effect'
@@ -37,6 +38,8 @@ import { accountWatch } from './account-changes.ts'
 
 export const limitCardKey = 'ai-accounts.limitCard'
 const agentsKey = 'ai-accounts.agents'
+/** Both settings of the card, declared as this module loads: the page reads them with every other view's keys. */
+const cardSettings = readSettings([limitCardKey, agentsKey])
 
 /** The account the handoff `to` names: the account of the same kind, with the agent of another kind. */
 export const ContinueTarget = Schema.Struct({
@@ -68,10 +71,6 @@ export const LimitCardMessage = UiSchema.TaggedEnum({
   PressedPick: {},
 })
 export type LimitCardMessage = typeof LimitCardMessage.Type
-
-const Configured = Schema.Struct({
-  settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })),
-})
 
 /** What this plugin needs of `agent.queue.list` without depending on the agent loop's package. */
 const QueueListed = Schema.Struct({
@@ -128,11 +127,8 @@ const otherAccount = (answer: { readonly next: NextPick | null; readonly others:
 export const readLimitCard = (threadId: string) =>
   Effect.gen(function* () {
     const client = yield* KernelClient
-    const configured = yield* client
-      .invokeById('config.get', { keys: [limitCardKey, agentsKey] }, { readOnly: true })
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Configured)))
-    const settings = new Map(configured.settings.map(entry => [entry.key, entry.value] as const))
-    if (settings.get(limitCardKey) !== true) return LimitCardMessage.Hidden()
+    const [on, startable] = yield* cardSettings
+    if (on !== true) return LimitCardMessage.Hidden()
     const listed = yield* client.invokeById('agent.queue.list', { threadId }, { readOnly: true }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(QueueListed)))
     const newest = yield* client.invokeById('runs.list', { threadId, limit: 1 }, { readOnly: true }).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(ListedRuns)),
@@ -151,7 +147,7 @@ export const readLimitCard = (threadId: string) =>
           ? null
           : { runId: queuedHold.runId, continuesAt: queuedHold.continuesAt }
     if (hold === null) return LimitCardMessage.Hidden()
-    const agents = agentsOf(settings.get(agentsKey))
+    const agents = agentsOf(startable)
     const [answer, run, routed, now] = yield* Effect.all([
       client.invoke(accountsNext, { thread: threadId }),
       client.invokeById('runs.get', { runId: hold.runId }, { readOnly: true }).pipe(

@@ -1,7 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Deferred, Effect } from 'effect'
-import { liveTimeout, onCalls, openLiveSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  liveTimeout,
+  onCalls,
+  onFrames,
+  openLiveSession,
+  paletteRow,
+  platform,
+  seeAttached,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 import { addAccounts, readLimits } from './panel-accounts.ts'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
@@ -47,8 +58,8 @@ const slowServer = Effect.fn('slow server')(function* (page: Page) {
           if (holding && slow) held.push(() => server.send(message))
           else server.send(message)
         })
-        server.onMessage(message => {
-          const id = idOf(String(message))
+        onFrames(server, message => {
+          const id = idOf(message)
           const answer = () => {
             unanswered.delete(id)
             ws.send(message)

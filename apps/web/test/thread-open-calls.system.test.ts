@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { bothViewports, platform, seeAttached, seeVisible, type Sent, servedSession, shootInto, watchesCalls } from '@notrecode/web-testing'
-import { Console, Effect, Option, Path, Schedule, Schema } from 'effect'
+import { Clock, Console, Effect, Option, Path, Schedule, Schema } from 'effect'
 
 /**
  * What the page asks the server for when a person opens a thread at work (owner, 2026-12-24: over a minute with nothing
@@ -124,27 +124,49 @@ describe('web: the calls that opening a thread makes', () => {
             yield* Effect.promise(() => page.goto(link))
             yield* seeAttached(page, '#connection[data-status="connected"]')
 
-            const calls = yield* watchesCalls(page)
+            const settings = (operation: string) => operation.startsWith('config.')
+            const calls = yield* watchesCalls(page, settings)
             calls.hold(holdsMessages)
+            // Measure the opening before the waiting line's two-second fallback. On a loaded worker the half-second
+            // of quiet can itself cross that deadline. Keep timers running and the server clock real. The waiting-line
+            // tests advance the clock through the fallback and check how many reads it releases.
+            const opening = yield* Clock.currentTimeMillis
+            yield* Effect.promise(() => page.clock.setFixedTime(opening))
             yield* Effect.promise(() => page.goto(new URL(`/?view=thread&thread=${thread}`, link).href))
             yield* calls.quiet
             const before = [...calls.sent]
             calls.release()
             yield* seeVisible(page, firstMessage)
+            const shown = yield* Clock.currentTimeMillis
+            yield* Effect.promise(() => page.clock.setSystemTime(shown))
             yield* calls.quiet
             const after = calls.sent.slice(before.length)
             const first = calls.sent[0]?.at ?? 0
+            const replies = calls.received()
+            const sizes = calls.sent
+              .filter(call => settings(call.operation))
+              .map(call => {
+                const frames = replies.filter(reply => reply.call === call).map(reply => `${reply.kind} ${reply.bytes} B`)
+                return `${call.operation} ${frames.join(' + ') || 'no reply yet'}`
+              })
             yield* Console.log(
               [
                 `${viewport.name}: ${before.length} calls before the messages, ${calls.sent.length} in all, ${calls.sent.filter(each => each.at < first + 1000).length} in the first second`,
                 `  before: ${told(before)}`,
+                `  before in order (ms): ${before.map(call => `${Math.round(call.at - first)} ${call.operation}`).join(', ')}`,
                 `  after: ${told(after)}`,
+                `  settings (UTF-8 frames before compression): ${sizes.join(', ')}. Total ${replies.reduce((sum, reply) => sum + reply.bytes, 0)} B`,
                 `  around the messages: ${(yield* chips(page)).toSorted().join(' | ')}`,
               ].join('\n'),
             )
             yield* shoot(page, `thread-opened-${viewport.name}.png`)
             // More than one mark means a message arrived meanwhile, and its reads are not those of an opening.
             if (calls.sent.filter(each => each.operation === 'threads.see').length > 1) over.push(`${viewport.name}: the thread was still being written`)
+            // The last turn's past states arrive one by one as the thread opens: none of them changed the queue.
+            const queueReads = before.filter(each => each.operation === 'agent.queue.list').length
+            if (queueReads > 1) over.push(`${viewport.name}: the queue was read ${queueReads} times before the messages`)
+            const processWatches = calls.sent.filter(each => each.operation === 'processes.watch').length
+            if (processWatches > 1) over.push(`${viewport.name}: the process views opened ${processWatches} watches`)
             if (before.length > limits.beforeMessages) over.push(`${viewport.name}: ${before.length} calls before the messages`)
             if (calls.sent.length > limits.whole) over.push(`${viewport.name}: ${calls.sent.length} calls in all`)
 

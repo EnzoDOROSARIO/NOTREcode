@@ -568,49 +568,70 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
 /** How long one card's query may take before the card is marked `unread`: a hung plugin never holds the column. */
 const defaultCardTimeoutMillis = 5_000
 
-const read = <E>(
-  invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: {
-    readonly threadId: string
-    readonly since: number | null
-    readonly timeoutMillis?: number | undefined
-    readonly cards?: ReadonlyArray<string> | undefined
-  },
-): Effect.Effect<ReadonlyArray<ContextCardView>> =>
-  invoke('ui.contributions', {}).pipe(
-    Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
-    Effect.map(cards => (options.cards === undefined ? cards : cards.filter(card => options.cards?.includes(`${card.plugin}.${card.id}`)))),
-    Effect.flatMap(cards => Clock.currentTimeMillis.pipe(Effect.map(now => ({ cards, now })))),
-    Effect.flatMap(({ cards, now }) => {
-      // The column asks with a first-answer budget, then follows each unfinished query separately.
-      // Let other ready cards finish this turn too. The host keeps unfinished queries running.
-      const first = options.timeoutMillis !== undefined && options.cards === undefined ? Deferred.makeUnsafe<void>() : undefined
-      return Effect.forEach(
-        cards,
-        card => {
-          const answer = invoke(card.query.operation, input({ card, threadId: options.threadId, since: options.since })).pipe(
-            Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => view({ card, answer, threadId: options.threadId, since: options.since, now })),
-            Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
-          )
-          const ready = first === undefined ? answer : Effect.raceFirst(answer, Effect.as(Deferred.await(first), Option.none<ContextCardView | null>()))
-          return ready.pipe(
-            Effect.tap(result =>
-              first !== undefined && Option.isSome(result) && result.value !== null
-                ? Effect.andThen(Effect.yieldNow, Deferred.succeed(first, undefined))
-                : Effect.void,
-            ),
-            Effect.map(shown => Option.match(shown, { onNone: () => unavailable(card), onSome: value => value })),
-            Effect.catchCause(() => Effect.succeed(null)),
-            Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const])),
-          )
-        },
-        { concurrency: 'unbounded' },
+interface CardRead {
+  readonly threadId: string
+  readonly since: number | null
+  readonly timeoutMillis?: number | undefined
+  readonly cards?: ReadonlyArray<string> | undefined
+}
+
+type InvokeCard<E> = (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>
+
+/** Resolve the declarations once per request. A caller names cards, never the operations to run. */
+const declarations = <E>(invoke: InvokeCard<E>) => invoke('ui.contributions', {}).pipe(Effect.map(answer => of(Array.isArray(answer) ? answer : [])))
+
+const readOne = <E>(invoke: InvokeCard<E>, options: CardRead, now: number, card: ContextCard, first?: Deferred.Deferred<void>) => {
+  const { threadId, since } = options
+  const answer = invoke(card.query.operation, input({ card, threadId, since })).pipe(
+    Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
+    Effect.map(answer => view({ card, answer, threadId, since, now })),
+    Effect.timeoutOption(options.timeoutMillis ?? defaultCardTimeoutMillis),
+  )
+  const ready = first === undefined ? answer : Effect.raceFirst(answer, Effect.as(Deferred.await(first), Option.none<ContextCardView | null>()))
+  return ready.pipe(
+    // Let other ready cards finish this turn too. The host keeps unfinished queries running.
+    Effect.tap(result =>
+      first !== undefined && Option.isSome(result) && result.value !== null ? Effect.andThen(Effect.yieldNow, Deferred.succeed(first, undefined)) : Effect.void,
+    ),
+    Effect.map(shown => Option.match(shown, { onNone: () => unavailable(card), onSome: value => value })),
+    Effect.catchCause(() => Effect.succeed(null)),
+  )
+}
+
+const read = <E>(invoke: InvokeCard<E>, options: CardRead): Effect.Effect<ReadonlyArray<ContextCardView>> =>
+  Effect.gen(function* () {
+    const all = yield* declarations(invoke)
+    const cards = options.cards === undefined ? all : all.filter(card => options.cards?.includes(`${card.plugin}.${card.id}`))
+    const now = yield* Clock.currentTimeMillis
+    const first = options.timeoutMillis !== undefined && options.cards === undefined ? Deferred.makeUnsafe<void>() : undefined
+    const views = yield* Effect.forEach(
+      cards,
+      card => readOne(invoke, options, now, card, first).pipe(Effect.map(shown => (shown === null ? [] : [[shown, card.rank ?? 1000] as const]))),
+      { concurrency: 'unbounded' },
+    )
+
+    return ordered(views.flat())
+  }).pipe(Effect.catchCause(() => Effect.succeed([])))
+
+/** One answer per distinct id, even when the card went away or has nothing to show. A slow first card never holds the next. */
+const late = <E>(invoke: InvokeCard<E>, options: CardRead & { readonly cards: ReadonlyArray<string> }) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const byId = new Map<string, ContextCard>((yield* declarations(invoke)).map(card => [`${card.plugin}.${card.id}`, card] as const))
+      const now = yield* Clock.currentTimeMillis
+
+      return Stream.fromIterable(new Set(options.cards)).pipe(
+        Stream.mapEffect(
+          id => {
+            const card = byId.get(id)
+            const answer = card === undefined ? Effect.succeed(null) : readOne(invoke, options, now, card)
+            return Effect.map(answer, view => ({ id, view }))
+          },
+          { concurrency: 'unbounded', unordered: true },
+        ),
       )
     }),
-    Effect.map(views => ordered(views.flat())),
-    Effect.catchCause(() => Effect.succeed([])),
-  )
+  ).pipe(Stream.catchCause(() => Stream.empty))
 
 /** How many events a watch opens with before its first change: the state now, unless the query says it sends none. */
 const opening = (query: ContextCard['query']): number => (query.watchSnapshot === false ? 0 : 1)
@@ -663,7 +684,15 @@ export class ContextCards {
   static readonly view = view
   static readonly of = of
   static readonly read = read
+  static readonly late = late
   static readonly isNew = isNew
+}
+
+const cardScope = {
+  threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+  since: Schema.optionalKey(
+    Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
+  ),
 }
 
 export const uiContextCards = defineOperation({
@@ -675,10 +704,7 @@ export const uiContextCards = defineOperation({
   description:
     "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card comes back marked `unread`, so one slow plugin never holds the column; `cards` reads only the cards named, which is how a page asks again for the late ones. Read-only.",
   input: Schema.Struct({
-    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
-    since: Schema.optionalKey(
-      Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
-    ),
+    ...cardScope,
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
     cards: Schema.optionalKey(
       Schema.Array(Schema.NonEmptyString).annotate({
@@ -687,6 +713,21 @@ export const uiContextCards = defineOperation({
     ),
   }),
   output: Schema.Array(ContextCardView),
+})
+
+export const uiContextCardsLate = defineOperation({
+  id: 'ui.contextCardsLate',
+  kind: 'subscription',
+  callsOthersById: true,
+  exposure: ['ui'],
+  description:
+    "Finish a thread's unread context cards in one stream. Each id arrives as its query answers, with a null view when it has nothing to show. Read-only.",
+  input: Schema.Struct({
+    ...cardScope,
+    cards: Schema.Array(Schema.NonEmptyString).annotate({ description: 'Unread card ids from ui.contextCards.' }),
+  }),
+  output: Schema.Struct({ id: Schema.String, view: Schema.NullOr(ContextCardView) }),
+  onGenerationChange: 'restart',
 })
 
 export const uiContextCardsChanges = defineOperation({

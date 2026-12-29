@@ -3,7 +3,7 @@ import { BrowserHost } from '@effect/ui/html'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { agentEvents } from '@notrecode/agent-loop/contracts'
 import { PageTime } from '@notrecode/kernel-test/page-time'
-import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
+import { uiContextCards, uiContextCardsChanges, uiContextCardsLate } from '@notrecode/runtime-contracts/context-cards'
 import { Disconnected } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, PubSub, Schema, Stream, SubscriptionRef } from 'effect'
@@ -52,6 +52,7 @@ const serverOf = (by: 'cards' | 'tools', answer?: (input: typeof uiContextCards.
     const status = yield* SubscriptionRef.make<'connected' | 'reconnecting'>('connected')
     const generations = yield* SubscriptionRef.make({ id: 1, identity: 'g1', plugins: [], changes: { added: [], removed: [], changed: [] }, diagnostics: [] })
     const seen: Seen = { changes: 0, asked: 0, answered: 0, answers: 'soon' }
+    const lateRequests: Array<ReadonlyArray<string>> = []
     const watched = by === 'cards' ? uiContextCardsChanges.id : agentEvents.id
     const sent: Schema.Json = by === 'cards' ? { card: 'host-open.where' } : toolEnded
     const read = Effect.fnUntraced(function* ({ threadId, cards }: typeof uiContextCards.input.Type) {
@@ -79,10 +80,31 @@ const serverOf = (by: 'cards' | 'tools', answer?: (input: typeof uiContextCards.
             )
           : Effect.fail(new Disconnected({ message: `this server does not serve ${operation.id}` })),
       invokeById: id => Effect.fail(new Disconnected({ message: `this server does not serve ${id}` })),
-      stream: operation =>
-        operation.id === watched
+      stream: (operation, input) => {
+        if (operation.id === uiContextCardsLate.id)
+          return Stream.unwrap(
+            Schema.decodeUnknownEffect(uiContextCardsLate.input)(input).pipe(
+              Effect.orDie,
+              Effect.map(request => {
+                lateRequests.push(request.cards)
+                return Stream.fromIterable(request.cards).pipe(
+                  Stream.mapEffect(
+                    id =>
+                      (answer ?? read)({ ...request, cards: [id] }).pipe(
+                        Effect.map(([view]) => ({ id, view: view ?? null })),
+                        Effect.flatMap(Schema.decodeUnknownEffect(operation.output)),
+                        Effect.orDie,
+                      ),
+                    { concurrency: 'unbounded', unordered: true },
+                  ),
+                )
+              }),
+            ),
+          )
+        return operation.id === watched
           ? Stream.fromPubSub(changes).pipe(Stream.mapEffect(() => Schema.decodeUnknownEffect(operation.output)(sent).pipe(Effect.orDie)))
-          : Stream.never,
+          : Stream.never
+      },
       generations: SubscriptionRef.changes(generations),
       status: SubscriptionRef.changes(status),
       nextAttempt: Stream.empty,
@@ -93,6 +115,7 @@ const serverOf = (by: 'cards' | 'tools', answer?: (input: typeof uiContextCards.
 
     return {
       client,
+      lateRequests,
       seen,
       change: Effect.suspend(() => {
         seen.changes += 1
@@ -205,6 +228,19 @@ describe('the side cards while the thread never stops changing', () => {
       seen.changes = 1
       yield* PageTime.pass(30_000, 100)
       assert.deepStrictEqual([column.change(), seen.asked], [1, 2])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('one stream for both late cards shows the second while the first is still pending', () =>
+    Effect.gen(function* () {
+      const server = yield* serverOf('cards', ({ cards }) => {
+        if (cards === undefined) return Effect.succeed([{ ...card('t1', 0, true), id: 'x.jobs' }, card('t1', 0, true)])
+        return cards.includes('x.jobs') ? Effect.never : Effect.succeed([card('t1', 2, false)])
+      })
+      const column = yield* columnOf(server, { panel: 'p1', threadId: 't1' })
+      yield* PageTime.pass(500)
+      assert.deepStrictEqual(server.lateRequests, [['x.jobs', 'host-open.where']])
+      assert.strictEqual(column.drawn(), 't1-change-2')
     }).pipe(Effect.scoped),
   )
 

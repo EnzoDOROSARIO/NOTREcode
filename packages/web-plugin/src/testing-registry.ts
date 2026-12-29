@@ -191,6 +191,8 @@ export interface WebBoot {
   readonly openQueue: (page: Page, within?: string) => WebEffect<void>
   /** `route.onMessage` with every joined call of the page handed over as a message of its own. */
   readonly onCalls: (route: WebSocketRoute, handle: (message: string | Buffer) => void) => void
+  /** `server.onMessage` with every frame of a joined server message handed over on its own. */
+  readonly onFrames: (server: Pick<WebSocketRoute, 'onMessage'>, handle: (frame: string) => void) => void
   /** Closes a phone's Status sheet by its own button. */
   readonly closeStatus: (page: Page, within?: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>

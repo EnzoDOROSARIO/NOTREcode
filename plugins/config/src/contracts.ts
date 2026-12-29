@@ -187,6 +187,22 @@ export const configGet = defineOperation({
   error: ReadErrors,
 })
 
+/**
+ * What a page's views draw, value only: the settings each plugin declared for the page (`pageSettings`). A page reads
+ * this once and keeps it until a `config.changes` event; `config.get` stays for the settings page and the CLI, which
+ * show where each value came from.
+ */
+export const configValues = defineOperation({
+  id: 'config.values',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The values a page draws, and nothing else: every setting the plugins declared for the page, as `{ key: value }`. Without `thread`: the installation’s values, with the project’s layer as `config.get` applies it; with `thread`: only the declared settings a thread may set, with that thread’s value. A switched-off plugin’s keys are absent, never an error.',
+  input: Schema.Struct({ ...Where }),
+  output: Schema.Struct({ values: Schema.Record(Schema.String, Schema.Json) }),
+  error: Schema.Union([ConfigStoreFailure, ConfigValueInvalid]),
+})
+
 export const SetResult = Schema.Struct({
   key: Schema.String,
   scope: WriteScope,
@@ -632,6 +648,7 @@ export const configChanges = defineOperation({
 export const operations = [
   configSchema,
   configGet,
+  configValues,
   configSet,
   configUnset,
   configUndo,

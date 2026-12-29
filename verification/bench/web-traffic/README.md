@@ -99,4 +99,29 @@ on one side and 53 on the other, from the group of reads named above.
 - The cards and bands keep their 30 seconds timer, because many of them announce no change. The page holds their last
   answer in memory, never on the device, and the server answers "not modified" when nothing changed. It still computes them.
 
+Then a page opened again, measured the same day on cachyos with 51 made-up threads, one run each side, no compression:
+
+| case                    | what                              | received (B)    | sent (B)      |
+| ----------------------- | --------------------------------- | --------------- | ------------- |
+| opened again (a reload) | all                               | 84,728 → 45,387 | 7,881 → 8,143 |
+|                         | `threads.list`, 3 inputs          | 18,374 → 225    | 338 → 338     |
+|                         | `threads.facts`, 2 inputs         | 21,490 → 150    | 2,340 → 2,340 |
+| five threads switched   | `threads.facts`, 5 of 10 the same | 4,320 → 2,750   | 1,180 → 1,180 |
+| connection dropped      | all                               | 25,081 → 25,028 | 8,014 → 8,189 |
+
+- As a page ends it writes these answers to the tab's `sessionStorage`, at most 500,000 characters, and the next page of
+  the tab takes them once. A new tab reads them whole, as before.
+- A thread list that changed since comes down whole: a busy installation saves less than this quiet one. Not measured.
+- Opening cold stayed the same. `onboarding.status` is still heard whole (`^n7rwarm3`).
+
 Not repaired, with their size, in [the work list](../../../plans/work/web-sync-engine.md#what-the-page-still-asks-twice-2026-12-26-ask-3d8knvx3).
+
+Folded content that comes only when it is opened (`view: 'page'`), measured on 2026-12-23 on a WSL test host with made-up threads,
+compressed, two runs each side, on an earlier version of the change; the landed version is not measured yet:
+
+| case                                       | received (kB) |
+| ------------------------------------------ | ------------- |
+| scrolling up in a long thread              | 45.6 → 22.4   |
+| opening another thread                     | 9.2 → 7.1     |
+| opening a 10,000-message thread, socket    | 35.9 → 31.3   |
+| opened cold, opened again, a streamed turn | no gain       |

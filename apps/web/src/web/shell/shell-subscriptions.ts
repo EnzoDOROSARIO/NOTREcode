@@ -398,8 +398,11 @@ const hintPresses: Stream.Stream<ShellMessage> = Stream.fromEventListener<MouseE
   }),
 )
 
-/** `notre serve --hot`'s web rebuilds, current first. A server that cannot answer is not hot to this page. */
-const hotUpdates = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(serveHot, {})))).pipe(
+/**
+ * `notre serve --hot`'s web rebuilds, current first, so they are followed after an opened thread's messages. A server that
+ * cannot answer is not hot to this page.
+ */
+const hotUpdates = Stream.unwrap(KernelClient.use(client => Effect.succeed(WaitingLine.of(client).watch(client.stream(serveHot, {}))))).pipe(
   Stream.map(hot => ShellMessage.ReceivedHot({ hot })),
   Stream.catch(() => Stream.make(ShellMessage.ReceivedHot({ hot: null }))),
 )

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, onFrames, openSession, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A message queued on a slow machine is always somewhere on the page (owner 2026-12-24: "i queued 2 messages … i have
@@ -63,7 +63,7 @@ const slowWire = (page: Page, wire: Wire) =>
           if (wire.held !== 'none' && String(message).includes(`"operation":"${wire.held}"`)) wire.waiting.push(() => server.send(asked))
           else server.send(asked)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           if (String(message).includes('"_tag":"Pong"')) wire.pings--
           if (!wire.deaf) ws.send(message)
         })

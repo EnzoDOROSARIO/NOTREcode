@@ -1,28 +1,33 @@
-import { Effect, Exit, Fiber, Option, Queue, Schema, Stream } from 'effect'
+import { Effect, Exit, Fiber, Option, Predicate, Queue, Schema, Stream, type Types } from 'effect'
 import { agentReads, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
-import { messagesSend } from '@notrecode/threads/follow-contracts'
+import { messagesSend, threadsCreate } from '../send-contracts.ts'
+import { ThreadTitles } from '../titles.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { pageCode } from '@notrecode/web-plugin/page-part'
+import { toasts } from '@notrecode/web-plugin/toast'
 import type { Pending } from '@notrecode/threads/web/attachments'
-import { ThreadViewMessage, type SendInput, type QueueInput, type SteerInput, ThreadViewPart } from './thread-view-part.ts'
+import { ThreadViewMessage, type CreateInput, type SendInput, type QueueInput, type SteerInput, ThreadViewPart } from './thread-view-part.ts'
 
-const {
-  correlated,
-  naming,
-  attachmentIo,
-  unconfirmedChunk,
-  startChunk,
-  sendFailed,
-  wentUnanswered,
-  hostedElsewhere,
-  routeSetting,
-  decodeEffort,
-  unconfirmedAfter,
-} = ThreadViewPart.sending
+const { naming, attachmentIo, unconfirmedChunk, startChunk, hostedElsewhere, routeSetting, decodeEffort, unconfirmedAfter, modeSetting, roleSetting } =
+  ThreadViewPart.sending
+
+/** The server never said what became of a send: the connection went, or its files stopped moving. */
+const wentUnanswered = (error: unknown) => Predicate.isTagged(error, 'Disconnected') || Predicate.isTagged(error, 'UploadStalled')
+
+/** `key`: the press the server may hold after a lost connection; `''` when it posted, or cannot be sent again safely. */
+const sendFailed = (error: unknown, posted: boolean, key = ''): Effect.Effect<ThreadViewMessage> => {
+  if (key !== '' && wentUnanswered(error)) return Effect.succeed(ThreadViewMessage.SendUnanswered({ key }))
+  const said = explainError(error)
+  return Effect.succeed(ThreadViewMessage.SendFailed({ message: said.text, tag: said.tag, posted }))
+}
+
+/** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
+const correlated = (correlationId: string) => (correlationId === '' ? undefined : { correlationId })
 
 /**
  * Claims the shared draft's revision before a send leaves (`drafts.claim`, its contract loaded with the first shared send):
@@ -138,7 +143,79 @@ export class ThreadRouteSave {
   })
 }
 
+/**
+ * What the row of a message shows once its "Send now" was answered. A press reaches only a turn its own server drives: for
+ * any other the message is read when that turn ends, and the row says that. After Send all (`all`) nobody pressed on that
+ * one message: it waits like the ones sent with it, without a refusal of its own.
+ */
+export class SteerAnswer {
+  static readonly shown = (
+    messageId: string,
+    answer: { readonly delivered: boolean; readonly reason?: 'step-end' | 'turn-end' | 'not-answering' },
+    all = false,
+  ): ThreadViewMessage => {
+    if (answer.delivered) return ThreadViewMessage.SteerTaken()
+    if (answer.reason === 'not-answering') return ThreadViewMessage.SteerSlow({ messageId })
+    return all
+      ? ThreadViewMessage.SteerWaits({ messageId, readAt: answer.reason ?? 'turn-end' })
+      : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
+  }
+}
+
 export class ThreadSend {
+  /** A new thread's first message makes the thread (`CreateThread`): here, or on another machine. */
+  static readonly create = (client: typeof KernelClient.Service, { text, title, project, start, correlationId, textOnly, settings }: CreateInput) => {
+    const named = ThreadTitles.fromMessage(title)
+    const isolated = start.mode === 'workspace' && start.vcs !== null && project !== ''
+    // A drafted approval mode is written before the text is posted, so the create holds the text back for `SendMessage`:
+    // a refused write then finds the message still in the composer, never posted and never run.
+    const mode = settings[modeSetting]
+    const posted = textOnly && text !== '' && !isolated && mode === undefined
+    const setup = isolated ? { project, base: start.base } : undefined
+    // Asked by id: approvals' own contracts would make this plugin and tools-core import each other.
+    const writeMode = (threadId: string, drafted: string) =>
+      client
+        .invokeById('approvals.setMode', { level: 'thread', id: threadId, mode: drafted }, correlationId === '' ? undefined : { correlationId })
+        .pipe(Effect.asVoid)
+    // No folder is a plain chat: its tools ask for one instead of using the server's own folder. A new workspace
+    // is made by `SendMessage` before the first turn, so the thread switches at once.
+    if (start.host === '') {
+      const created: Types.Mutable<typeof threadsCreate.input.Type> = { title: named, ...(correlationId === '' ? {} : { idempotencyKey: correlationId }) }
+      if (project === '') created.folder = 'none'
+      if (project !== '') created.project = project
+      if (posted) created.message = text
+      return client.invoke(threadsCreate, created, correlated(correlationId)).pipe(
+        Effect.tap(thread => (mode === undefined ? Effect.void : writeMode(thread.id, mode))),
+        Effect.map(thread =>
+          ThreadViewMessage.CreatedThread({
+            threadId: thread.id,
+            title: thread.title,
+            text,
+            correlationId,
+            posted,
+            ...(setup === undefined ? {} : { setup }),
+          }),
+        ),
+        Effect.catch(error => sendFailed(error, false, correlationId)),
+      )
+    }
+    // Another machine: the paired server's operation, in a chunk of its own.
+    return startChunk.pipe(
+      Effect.flatMap(chunk =>
+        chunk.ThreadStart.startThread(client, {
+          title: named,
+          text,
+          project,
+          host: start.host,
+          workspace: isolated ? { base: start.base } : null,
+          correlationId,
+        }),
+      ),
+      Effect.map(started => ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link })),
+      Effect.catch(error => sendFailed(error, false)),
+    )
+  }
+
   static readonly send = (
     client: typeof KernelClient.Service,
     { threadId, text, agentId, model, effort, route, keepRoute, files, annotations, correlationId, claim, posted, workspace, settings }: SendInput,
@@ -326,4 +403,40 @@ export class ThreadSend {
       ),
     )
   }
+
+  /** The composer's agent pick, kept as the thread's own setting; `''` unsets it. */
+  static readonly keepAgent = (client: typeof KernelClient.Service, { thread, agent }: { readonly thread: string; readonly agent: string }) =>
+    (agent === '' ? pageSettings.of().unsetThread({ thread, key: roleSetting }) : pageSettings.of().setThread({ thread, key: roleSetting, value: agent })).pipe(
+      Effect.provideService(KernelClient, client),
+      Effect.as(ThreadViewMessage.RoleKept()),
+      Effect.catch(error =>
+        Effect.sync(() => {
+          toasts.show({ message: `The agent could not be saved: ${describeError(error)}. Pick it again to keep it for this thread.` })
+          return ThreadViewMessage.RoleKept()
+        }),
+      ),
+    )
+
+  static readonly sendQueue = Effect.fnUntraced(function* (
+    client: typeof KernelClient.Service,
+    { threadId, mode }: { readonly threadId: string; readonly mode?: 'next' | 'split' | undefined },
+  ) {
+    // The queue's contract loads with the queue's own changes (`queue-change-run.ts`), not with a send.
+    const { QueueChanges } = yield* pageCode(() => import('@notrecode/threads/web/queue-change-run'))
+    const result = yield* QueueChanges.sendAll(client, threadId, mode)
+
+    return mode ? ThreadViewMessage.GroupChanged({ threadId, error: result.error }) : ThreadViewMessage.AllQueuedSent(result)
+  })
+
+  static readonly takeSteer = (
+    client: typeof KernelClient.Service,
+    { runId, messageId, all }: { readonly runId: string; readonly messageId: string; readonly all: boolean },
+  ) =>
+    agentReads
+      .of()
+      .deliver(client, { runId, messageId })
+      .pipe(
+        Effect.map(answer => SteerAnswer.shown(messageId, answer, all)),
+        Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerRefused({ messageId, reason: `Still queued: ${describeError(error)}` }))),
+      )
 }

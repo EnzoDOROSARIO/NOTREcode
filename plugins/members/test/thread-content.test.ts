@@ -277,7 +277,12 @@ describe('what a thread did, changed and holds follows the right to read it', { 
           })
         for (const call of [...following(prepared.secret.id), ['fs.watch', { thread: prepared.secret.id }] as const])
           assert.strictEqual(yield* Effect.flatMap(follow(call), ({ ended }) => Fiber.join(ended)), 'OperationDenied', call[0])
+        const lateCards = kernel
+          .streamEncoded('ui.contextCardsLate', { threadId: prepared.secret.id, cards: ['example.card'] })
+          .pipe(Stream.runCollect, withInvocation(dave))
+        assert.strictEqual((yield* Effect.flip(lateCards))._tag, 'OperationDenied')
         yield* kernel.invoke(threadsShare, { thread: prepared.secret.id, with: 'dave', rights: ['read'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(yield* lateCards, [{ id: 'example.card', view: null }])
         const open = yield* Effect.forEach(following(prepared.secret.id), follow)
         for (const { started } of open) yield* Deferred.await(started)
         yield* kernel.invoke(threadsUnshare, { thread: prepared.secret.id, with: 'dave' }).pipe(withInvocation(alice))

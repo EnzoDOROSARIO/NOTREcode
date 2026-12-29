@@ -7,6 +7,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 import { readStoredCalls, type StoredCall } from './stored-calls.ts'
@@ -130,10 +131,14 @@ const readStoredNow = (threadId: string) =>
     ),
   )
 
-/** The stored calls, read at the start and again each time the server hears this thread's `agent.events` subscription. */
+/**
+ * Only the chip's history waits behind the messages. Live calls below arrive at once. When the server confirms the
+ * subscription before the opening read leaves, the read covering the gap replaces it in the line.
+ */
 const watchStored = (threadId: string) =>
   Stream.merge(heardAgain(threadId), Stream.make(undefined)).pipe(
-    Stream.mapEffect(() => readStoredNow(threadId)),
+    Stream.switchMap(() => Stream.fromEffect(readStoredNow(threadId))),
+    WaitingLine.provided,
     Stream.flatMap(Stream.fromIterable),
     Stream.catch(() => Stream.empty),
   )

@@ -1,13 +1,13 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { HeldRun, PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../follow-contracts.ts'
+import { HeldRun, PendingApproval, PendingWait, RunEvent, runsGet, runsSignal, runsWatch } from '../follow-contracts.ts'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
-import { Intent, KernelClient } from '@notrecode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { sameSlotPlace, SlotPlace } from '../slot-place.ts'
 import type { RunControlEvents } from './run-control-component.ts'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
@@ -110,7 +110,7 @@ export const RunControlMessage = UiSchema.TaggedEnum({
 export type RunControlMessage = typeof RunControlMessage.Type
 
 /** The card draws the words and carries the wire tag as data (`errors.ts`): the tag is not part of the sentence. */
-const failed = (error: unknown): RunControlMessage => {
+export const runFailed = (error: unknown): RunControlMessage => {
   const said = explainError(error)
   return RunControlMessage.Failed({ message: said.text, tag: said.tag })
 }
@@ -124,57 +124,28 @@ const cardCalls = Effect.map(
 /** A participant's display name, read with the card's chunk (`card-calls.ts`). */
 const nameOf = (client: KernelClient['Service'], participant: string) => cardCalls.pipe(Effect.flatMap(calls => calls.participantName(client, participant)))
 
-/** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D49). */
-const approveInput = (answer: { readonly runId: string; readonly approval: string; readonly request: string | null; readonly remember: boolean }) => {
-  // The same approval answered twice (two presses, a retry) is one intent: the server records it once.
-  const idempotencyKey = Intent.of('approve', answer.runId, answer.approval)
-  const bound =
-    answer.request === null
-      ? { runId: answer.runId, approval: answer.approval, idempotencyKey }
-      : { runId: answer.runId, approval: answer.approval, request: answer.request, idempotencyKey }
-  return answer.remember ? { ...bound, remember: 'thread' as const } : bound
-}
+/** `request`: the digest of the call the card showed (M6), so the approval holds for that call only; `null` binds nothing. */
+const ApprovalAnswer = Schema.Struct({
+  runId: Schema.String,
+  approval: Schema.String,
+  approve: Schema.Boolean,
+  request: Schema.NullOr(Schema.String),
+  /** "Allow for this thread" (D49). */
+  remember: Schema.Boolean,
+  /** A rejection's words for the agent; `''` sends the page's own line. */
+  reason: Schema.String,
+})
+export type ApprovalAnswer = typeof ApprovalAnswer.Type
 
 class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
-  /** `request`: the digest of the call the card showed (M6), so the approval holds for that call only; `null` binds nothing. */
-  args: {
-    runId: Schema.String,
-    approval: Schema.String,
-    approve: Schema.Boolean,
-    request: Schema.NullOr(Schema.String),
-    /** "Allow for this thread" (D49). */
-    remember: Schema.Boolean,
-    /** A rejection's words for the agent; `''` sends the page's own line. */
-    reason: Schema.String,
-  },
+  args: ApprovalAnswer.fields,
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, approval, approve, request, remember, reason }) =>
-        (approve
-          ? client.invoke(runsApprove, approveInput({ runId, approval, request, remember }))
-          : client.invoke(runsReject, {
-              runId,
-              approval,
-              reason: reason === '' ? 'rejected in the web UI' : reason,
-              idempotencyKey: Intent.of('reject', runId, approval),
-            })
-        ).pipe(
-          Effect.flatMap(result => {
-            const decision = result.decision
-            return result.recorded || decision === null
-              ? Effect.succeed(RunControlMessage.Answered({ approval, state: result.run.state, decided: null }))
-              : nameOf(client, decision.by).pipe(
-                  Effect.map(name => RunControlMessage.Answered({ approval, state: result.run.state, decided: { kind: decision.kind, name, race: true } })),
-                )
-          }),
-          // The call changed after the card drew it: the words the phone card uses (multiplayer §8.8), not the server's.
-          Effect.catchTag('ApprovalChanged', () => Effect.succeed(RunControlMessage.Failed({ message: 'Changed, review again', tag: 'ApprovalChanged' }))),
-          Effect.catch(error => Effect.succeed(failed(error))),
-        )
+      return input => Effect.flatMap(cardCalls, calls => calls.answerApproval(client, input))
     }),
   )
 }
@@ -196,11 +167,7 @@ class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: 
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId }) =>
-        client.invoke(runsRetry, { runId }).pipe(
-          Effect.map(run => RunControlMessage.Retried({ runId, state: run.state })),
-          Effect.catch(error => Effect.succeed(failed(error))),
-        )
+      return ({ runId }) => Effect.flatMap(cardCalls, calls => calls.retry(client, runId))
     }),
   )
 }
@@ -240,7 +207,7 @@ class InvokeOperation extends Command.Service<InvokeOperation>()('InvokeOperatio
       return ({ operation, input }) =>
         client.invokeById(operation, input).pipe(
           Effect.as(RunControlMessage.Delivered()),
-          Effect.catch(error => Effect.succeed(failed(error))),
+          Effect.catch(error => Effect.succeed(runFailed(error))),
         )
     }),
   )
@@ -279,26 +246,22 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
   )
 }
 
-const decodeNotes = Schema.decodeUnknownOption(Schema.Struct({ notes: Schema.Array(Schema.String) }))
+const NotesAsked = Schema.Struct({ approval: Schema.String, operationId: Schema.String, input: Schema.Json, asked: Schema.Array(Schema.String) })
+export type NotesAsked = typeof NotesAsked.Type
 
 /**
  * The notes of a change that move while it waits (how many threads it touches), read when a page gets the wait: the card
  * shows today's numbers. A query that is off or refuses leaves the ones the request was made with.
  */
 class ReadNotesNow extends Command.Service<ReadNotesNow>()('ReadNotesNow', {
-  args: { approval: Schema.String, operationId: Schema.String, input: Schema.Json, asked: Schema.Array(Schema.String) },
+  args: NotesAsked.fields,
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ approval, operationId, input, asked }) =>
-        client.invokeById(operationId, input, { readOnly: true }).pipe(
-          Effect.map(answer => Option.match(decodeNotes(answer), { onNone: () => asked, onSome: ({ notes }) => notes })),
-          Effect.catch(() => Effect.succeed(asked)),
-          Effect.map(notes => RunControlMessage.ReadChangeNotes({ approval, notes })),
-        )
+      return input => Effect.flatMap(cardCalls, calls => calls.notesNow(client, input))
     }),
   )
 }
@@ -323,7 +286,7 @@ class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('An
         pageCode(() => import('./waiting-question.ts')).pipe(
           Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom, attachments })),
           Effect.map(answer => RunControlMessage.AnsweredQuestion({ approval, answer })),
-          Effect.catch(error => Effect.succeed(failed(error))),
+          Effect.catch(error => Effect.succeed(runFailed(error))),
         )
     }),
   )
@@ -569,7 +532,7 @@ const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, Kernel
     KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId }, { linger: { key: 'run-control', duration: '5 seconds' } }))),
   ).pipe(
     Stream.map(event => RunControlMessage.ReceivedRunEvent({ event })),
-    Stream.catch(error => Stream.make(failed(error))),
+    Stream.catch(error => Stream.make(runFailed(error))),
   )
 
 /** Why the queued run waits, at once and then every 3 s. A read that fails keeps the last answer: the run's own stream reports a lost server. */

@@ -67,7 +67,7 @@ export const request = {
  * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
  * and operation contract fingerprints in `Welcome` / `Generation`. 3: a client may send several calls in one `Joined`,
  * answered with `Taken`. 4: the server says when a stream follows (`Following`). 5: the fingerprints leave out the help texts.
- * A peer that sends no range speaks 1 only.
+ * 6: the server may put several frames in one message, one per line. A peer that sends no range speaks 1 only.
  *
  * A range is ordered (`min <= max`): an inverted one names no version at all, so it is a malformed frame and decodes as
  * nothing, instead of reaching `negotiate` empty and being answered with a compatibility hint about a range the peer
@@ -79,7 +79,7 @@ export const ProtocolRange = Schema.Struct({
 }).check(Schema.makeFilter(range => range.min <= range.max, { message: 'a protocol range whose min is at most its max' }))
 export type ProtocolRange = typeof ProtocolRange.Type
 
-export const supportedProtocol: ProtocolRange = { min: 1, max: 5 }
+export const supportedProtocol: ProtocolRange = { min: 1, max: 6 }
 
 /** The version a peer speaks when its frames carry no range: the frames before negotiation existed. */
 export const legacyProtocol: ProtocolRange = { min: 1, max: 1 }
@@ -102,6 +102,9 @@ export const plainFingerprintVersion = 5
 
 /** What `{"_tag":"Joined",…}` adds around its calls, at most: a call that must fit a frame leaves this much free. */
 export const joinedEnvelope = 64
+
+/** The first version whose server may put several frames in one message, one per line (`frames.ts`). */
+export const joinedFramesVersion = 6
 
 /** The highest version both ranges contain, or `undefined` when they do not overlap. */
 export const negotiate = (server: ProtocolRange, client: ProtocolRange): number | undefined => {

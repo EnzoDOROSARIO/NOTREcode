@@ -140,6 +140,7 @@ config.search
 config.set
 config.undo
 config.unset
+config.values
 config.write
 context.compact
 decisions.recent

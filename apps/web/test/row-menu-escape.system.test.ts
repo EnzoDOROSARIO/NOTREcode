@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { onCalls, openSession, platform, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { onCalls, onFrames, openSession, platform, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * Dogfood 2026-12-05 d-web #8: Tab to a thread row's ⋯, Enter, Escape. The menu closed and the focus fell to `body`,
@@ -48,10 +48,12 @@ const holdsFacts = (page: Page) =>
           if (facts.holding && id !== undefined) asked.add(id)
           server.send(message)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           const id = typeof message === 'string' ? [...asked].find(each => message.includes(`"id":"${each}"`)) : undefined
           if (id === undefined) return ws.send(message)
           asked.delete(id)
+          // Asked while the facts were held and answered after they were let go: nobody would send a kept answer any more.
+          if (!facts.holding) return ws.send(message)
           facts.held.push(() => ws.send(message))
         })
       },

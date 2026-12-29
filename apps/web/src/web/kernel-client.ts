@@ -10,6 +10,7 @@ import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
 import { DrawnLayout } from './shell/drawn-layout.ts'
 import { webClients } from './web-clients.gen.ts'
+import { TabAnswers } from './tab-answers.ts'
 import { followSettingReads } from './web-settings.ts'
 import { Array, type Effect as EffectType, Effect, Layer, Option, Predicate, Stream } from 'effect'
 
@@ -133,8 +134,8 @@ const pageCatalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tool
 const deviceKeptReads = [...pageCatalogs, 'agents.list']
 
 /**
- * What an open thread asks again every 30 seconds, for the cards and bands that announce no change: the same answer costs
- * no body either. They say what the thread holds, so they stay in this page's memory.
+ * What an open thread asks again every 30 seconds and mostly hears unchanged, its cards and bands: the same answer costs no
+ * body either. They say what the thread holds, so they stay in this page's memory.
  */
 const pageKeptReads = ['ui.contextCards', 'ui.threadBands']
 
@@ -144,12 +145,27 @@ export const kernelClientLayer = (options: {
   readonly token: string
   /** A new credential when a server that took this one's place refuses the old one (`ConnectOptions.renewToken`). */
   readonly renewToken?: EffectType.Effect<Option.Option<string>>
-}) => {
-  const answers = makeConditionalReads({ revalidate: deviceKeptReads, inMemory: pageKeptReads, store: cacheAnswerStore(options.url) })
-  return Layer.effect(
+}) =>
+  Layer.effect(
     KernelClient,
     Effect.gen(function* () {
       const parts = Array.getSomes(yield* Effect.all(webClients))
+      const reads = makeConditionalReads({
+        revalidate: deviceKeptReads,
+        inMemory: pageKeptReads,
+        inTab: parts.flatMap(part => part.keptInTab ?? []),
+        held: TabAnswers.take(options.url),
+        store: cacheAnswerStore(options.url),
+      })
+      const answers = { ...reads, clear: Effect.andThen(Effect.sync(TabAnswers.clear), reads.clear) }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const keep = () => TabAnswers.keep({ server: options.url, answers: reads.tabAnswers() })
+          globalThis.addEventListener?.('pagehide', keep)
+          return keep
+        }),
+        keep => Effect.sync(() => globalThis.removeEventListener?.('pagehide', keep)),
+      )
       const probe = yield* syncProbe
       const socketClient = yield* connect(options.url, {
         token: options.token,
@@ -173,6 +189,7 @@ export const kernelClientLayer = (options: {
             answers.clear,
           ),
         ),
+        Effect.provide(answers.layer),
       )
       const client: TransportClient = { ...socketClient, inspect: probe.inspect }
 
@@ -186,11 +203,9 @@ export const kernelClientLayer = (options: {
       const forget = kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear)
       return { ...kept, forget: Effect.andThen(Effect.sync(DrawnLayout.clear), forget) }
     }).pipe(
-      Effect.provide(answers.layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(holdingEndedReads(client)))),
       Effect.map(ReadQueriesById.of),
       Effect.tap(followSettingReads),
       Effect.map(KernelClient.of),
     ),
   )
-}

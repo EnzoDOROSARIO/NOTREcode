@@ -87,7 +87,9 @@ const views: AgentReads = {
       Stream.map(agentReading),
       Stream.filter(reading => reading !== undefined),
     ),
-  agents: (client, input) => client.invoke(agentsList, input),
+  // The agent menu beside the composer reads the same list as a thread opens: whichever comes second takes that answer.
+  // With a model the list is read again because the route changed, so it is always asked for.
+  agents: (client, input) => client.invoke(agentsList, input, input.model === undefined ? { maxAge: 10_000 } : undefined),
   ofThread: (client, input) => client.invoke(agentsOfThread, input),
   accounts: client => client.invoke(accountsList, {}),
   queue: {

@@ -1,4 +1,5 @@
-import { fileInput, StoredPicture } from '@notrecode/threads/web/answer-files'
+import { fileInput } from '@notrecode/threads/web/answer-files'
+import { StoredPicture } from '@notrecode/threads/web/answer-pictures'
 import { Component, Subscription } from '@effect/ui'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'

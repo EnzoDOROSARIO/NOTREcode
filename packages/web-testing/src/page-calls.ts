@@ -1,3 +1,4 @@
+import { framesOf } from '@notrecode/transport/frames'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Option, Schedule, Schema } from 'effect'
 
@@ -29,7 +30,8 @@ export const onCalls = (route: WebSocketRoute, handle: (message: string | Buffer
 const decodeCall = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ _tag: Schema.Literals(['Invoke', 'Stream']), id: Schema.String, operation: Schema.String, input: Schema.Unknown })),
 )
-const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))
+const decodeAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String, _tag: Schema.String })))
+const utf8 = new TextEncoder()
 
 export interface Sent {
   readonly id: string
@@ -39,9 +41,27 @@ export interface Sent {
   readonly at: number
 }
 
-/** The page's connection: what it asks for, with the answers of the calls `held` names kept back until `release`. */
-export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page) {
+/** Call ids start over on a new socket. Keep only the sizes of selected replies, never their contents. */
+export const replySizes = (measure?: (operation: string) => boolean) => {
+  const calls = new Map<string, Sent>()
+  const received: Array<{ readonly call: Sent; readonly kind: string; readonly bytes: number }> = []
+  return {
+    received,
+    sent: (call: Sent) => void calls.set(call.id, call),
+    answered: (frame: string) => {
+      const answer = Option.getOrUndefined(decodeAnswer(frame))
+      if (answer === undefined) return
+      const call = calls.get(answer.id)
+      if (call !== undefined && measure?.(call.operation)) received.push({ call, kind: answer._tag, bytes: utf8.encode(frame).byteLength })
+      return call?.operation
+    },
+  }
+}
+
+/** The page's connection: hold selected answers until release and optionally count individual UTF-8 frames before compression. */
+export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page, measure?: (operation: string) => boolean) {
   const sent: Array<Sent> = []
+  const sockets: Array<ReturnType<typeof replySizes>> = []
   const kept: Array<() => void> = []
   let held: (operation: string) => boolean = () => false
   yield* Effect.promise(() =>
@@ -49,14 +69,19 @@ export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page)
       () => true,
       ws => {
         const server = ws.connectToServer()
+        const replies = replySizes(measure)
+        sockets.push(replies)
         ws.onMessage(message => {
           const calls = callsOf(message).flatMap(text => Option.toArray(decodeCall(text)))
-          for (const call of calls) sent.push({ id: call.id, operation: call.operation, input: JSON.stringify(call.input) ?? '', at: performance.now() })
+          for (const call of calls) {
+            const request = { id: call.id, operation: call.operation, input: JSON.stringify(call.input) ?? '', at: performance.now() }
+            sent.push(request)
+            replies.sent(request)
+          }
           server.send(message)
         })
-        server.onMessage(message => {
-          const id = Option.getOrUndefined(decodeAnswer(message))?.id
-          const operation = sent.findLast(call => call.id === id)?.operation
+        onFrames(server, message => {
+          const operation = replies.answered(message)
           if (operation !== undefined && held(operation)) kept.push(() => ws.send(message))
           else ws.send(message)
         })
@@ -70,6 +95,7 @@ export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page)
 
   return {
     sent,
+    received: () => sockets.flatMap(socket => socket.received),
     quiet,
     hold: (operations: (operation: string) => boolean) => void (held = operations),
     /** How many answers wait for `release`: each of their calls has ended on the server. */
@@ -80,3 +106,12 @@ export const watchesCalls = Effect.fn('page calls watch')(function* (page: Page)
     },
   }
 })
+
+/**
+ * `server.onMessage` for a test that reads, holds or drops single answers: the server joins frames it sends close
+ * together, so one message may carry an answer behind the updates of other streams. Each frame arrives here on its own.
+ */
+export const onFrames = (server: Pick<WebSocketRoute, 'onMessage'>, handle: (frame: string) => void): void =>
+  server.onMessage(message => {
+    for (const frame of framesOf(String(message))) handle(frame)
+  })

@@ -12,7 +12,6 @@ const minute = 60_000
 /** `count` turns `gap` apart, oldest at `start`. */
 const turnsOf = (count: number, gap: number, start = Date.UTC(2026, 11, 21, 18)): ReadonlyArray<TurnSummary> =>
   Array.from({ length: count }, (_, index) => ({
-    id: `m${String(index)}`,
     seq: index * 2 + 1,
     at: start + index * gap,
     label: `Question ${String(index + 1)}`,
@@ -92,16 +91,16 @@ describe('the turn rail’s time groups', () => {
   it('a mark of several turns holds the one whose agent worked longest, and none for work under half an hour', () => {
     const worked = (turn: TurnSummary, minutes: number): TurnSummary => ({
       ...turn,
-      work: { id: `${turn.id}-end`, seq: turn.seq, until: turn.at + minutes * minute, messages: 1, failures: 0, edits: 0, last: '' },
+      work: { seq: turn.seq, until: turn.at + minutes * minute, messages: 1, failures: 0, edits: 0, last: '' },
     })
     const turns = turnsOf(4, minute).map((turn, index) => worked(turn, [29, 40, 90, 60][index] ?? 0))
     assert.deepStrictEqual(
-      RailTurns.groupsOf(turns, { most: 1 }).map(group => group.worked?.id),
-      [turns[2]?.id],
+      RailTurns.groupsOf(turns, { most: 1 }).map(group => group.worked?.seq),
+      [turns[2]?.seq],
     )
     assert.deepStrictEqual(
-      RailTurns.groupsOf(turns).map(group => group.worked?.id),
-      [undefined, turns[1]?.id, turns[2]?.id, turns[3]?.id],
+      RailTurns.groupsOf(turns).map(group => group.worked?.seq),
+      [undefined, turns[1]?.seq, turns[2]?.seq, turns[3]?.seq],
     )
   })
 })

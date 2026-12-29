@@ -204,7 +204,7 @@ export const ThreadPanelModel = Schema.Struct({
   /** The Messages list: open or not, and when it was last opened (ms since the epoch; 0: never, so nothing loads it). */
   messages: Schema.Struct({ open: Schema.Boolean, at: Schema.Number }),
   /** Where the reader was before the first jump from that list, for Back; null at the newest message, which has its own arrow. */
-  returnTo: Schema.NullOr(Schema.Struct({ messageId: Schema.String, seq: Schema.Number })),
+  returnTo: Schema.NullOr(Schema.Struct({ seq: Schema.Number })),
   /**
    * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
    * panel keeps its own, and a new panel starts from the last one chosen (`localStorage`).
@@ -255,14 +255,14 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotRunControlMessage: { message: RunControlMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
   /** A rail mark was pressed: that turn's message, scrolled to — read around first when the page has not loaded it. */
-  PressedTurn: { messageId: Schema.String, seq: Schema.Number },
+  PressedTurn: { seq: Schema.Number },
   PickedTurnScope: { panel: Schema.String, scope: TurnScope },
   ReadTurnScope: { scope: TurnScope },
   SavedTurnScope: {},
   /** The Messages list opens or closes; without `open`, the other way round. */
   ToggledMessages: { open: Schema.optionalKey(Schema.Boolean) },
   /** A row of the list: that message scrolled to, read around first when the page has not loaded it. */
-  JumpedToMessage: { messageId: Schema.String, seq: Schema.Number },
+  JumpedToMessage: { seq: Schema.Number },
   /** Back: to where the reader was before the first jump. */
   ReturnedFromJump: {},
   /** The timeline scrolled, or glided, to where a mark or the bottom button asked for. */
@@ -350,10 +350,6 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   FoldedEmptyStatus: {},
 })
 
-/**
- * Scrolls one of the timeline's messages into view: the rail's binding. The message's element id is the timeline's own
- * (`msg-<id>`, scoped per tab), so the command needs nothing but that id.
- */
 /**
  * Runs one queued message's change (`QueueChange`) through `agent.queue.*` (`queue-change-run.ts`): the queue
  * contract and the code that calls it load with the first change, as they do with the first queue.
@@ -677,7 +673,7 @@ const closedMessages = { open: false, at: 0 }
 const readerAt = (model: ThreadPanelModel): ThreadPanelModel['returnTo'] => {
   if (isFollowing(model.reading)) return null
   const message = model.threadView.messages.find(each => each.id === model.reading?.messageId)
-  return message === undefined ? null : { messageId: message.id, seq: message.seq }
+  return message === undefined ? null : { seq: message.seq }
 }
 
 const init = (): ThreadPanelStep => {
@@ -837,7 +833,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     },
     // A rail mark: the thread view lands on that turn, reading the messages around it when the page has not loaded it.
     PressedTurn: (message): ThreadPanelStep =>
-      threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn({ messageId: message.messageId, seq: message.seq }))),
+      threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.OpenedTurn({ seq: message.seq }))),
     PickedTurnScope: (message): ThreadPanelStep => ({
       model: { ...model, turnScope: message.scope },
       commands: [saveTurnScope.make({ panel: message.panel, scope: message.scope })],
@@ -852,7 +848,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     // where the reader was before the first of several jumps, as Slack's and VS Code's do.
     JumpedToMessage: (message): ThreadPanelStep => {
       const left = { ...model, messages: { ...model.messages, open: false }, returnTo: model.returnTo ?? readerAt(model) }
-      return threadViewStepped(left, ThreadViewPart.update(left.threadView, ThreadViewMessage.OpenedTurn({ messageId: message.messageId, seq: message.seq })))
+      return threadViewStepped(left, ThreadViewPart.update(left.threadView, ThreadViewMessage.OpenedTurn({ seq: message.seq })))
     },
     ReturnedFromJump: (): ThreadPanelStep =>
       model.returnTo === null
@@ -1200,6 +1196,9 @@ const leavesCommand = (view: ThreadPanelModel['threadView']): boolean =>
 /** The queue rows among the newest messages: a row is posted under its own id, and stays drawn until the queue is read again. */
 const landedNow = (view: ThreadPanelModel['threadView']): ReadonlyArray<string> =>
   view.messages.slice(-30).flatMap(item => (item.author.kind === 'human' && item.correlationId !== '' ? [item.correlationId] : []))
+
+/** The states of a turn that ends well: none of them holds the queue of a thread at rest. */
+const wentWell: ReadonlyArray<ThreadPanelModel['runControl']['state']> = ['queued', 'running', 'completed']
 
 /** A stopped or failed turn sends nothing from the queue on its own (owner, council decision 9): the queue says so. */
 const queuePausedBy = (state: ThreadPanelModel['runControl']['state']): 'stopped' | 'failed' | null =>
@@ -2662,7 +2661,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     const sends = Record.filter(view.steers, steer => steer.row === true)
                                     const going = view.sendingAll !== null || Record.some(sends, steer => steer.taking !== undefined)
                                     // The turn's state too: one that starts to wait for a refill, or goes on after it, changes why the queue waits.
-                                    const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}:${model.runControl.state}`
+                                    // A thread opened at rest hears its last turn go by again (queued, running, completed): that is no change.
+                                    const turn = !view.busy && wentWell.includes(model.runControl.state) ? '' : model.runControl.state
+                                    const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}:${turn}`
                                     return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                                       pageThreadViews.of().queue(h, {
                                         key: `queue:${inputs.panel}:${view.threadId}`,
@@ -3335,7 +3336,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
           },
           onEmit: event => {
             if (event._tag === 'Closed') return inputs.wrap(ThreadPanelMessage.ToggledMessages({ open: false }))
-            if (event._tag === 'Jumped') return inputs.wrap(ThreadPanelMessage.JumpedToMessage({ messageId: event.messageId, seq: event.seq }))
+            if (event._tag === 'Jumped') return inputs.wrap(ThreadPanelMessage.JumpedToMessage({ seq: event.seq }))
             return inputs.wrap(ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.hidden ? 'users' : 'all' }))
           },
         }),
@@ -3385,7 +3386,7 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
             rowSuffix: scopedId(''),
           },
           onEmit: event => {
-            if (event._tag === 'Pressed') return inputs.wrap(ThreadPanelMessage.PressedTurn({ messageId: event.messageId, seq: event.seq }))
+            if (event._tag === 'Pressed') return inputs.wrap(ThreadPanelMessage.PressedTurn({ seq: event.seq }))
             if (event._tag === 'OpenedMessages') return inputs.wrap(ThreadPanelMessage.ToggledMessages({ open: true }))
             return inputs.wrap(ThreadPanelMessage.PickedTurnScope({ panel: inputs.panel, scope: event.scope }))
           },

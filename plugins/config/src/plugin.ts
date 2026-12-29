@@ -15,6 +15,7 @@ import {
   configExport,
   configGet,
   configImport,
+  configValues,
   configLocation,
   configSchema,
   configSearch,
@@ -266,6 +267,10 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               Effect.flatMap(settingsOf, config => config.get(input)),
               (answer, me) => ({ ...answer, settings: answer.settings.map(setting => PersonalFields.setting(setting, me)) }),
             ),
+        }),
+        contribute(configValues).impl({
+          name: 'store',
+          run: input => Effect.flatMap(settingsOf, config => config.values(input)),
         }),
         // A write answers with the whole setting before and after, so it narrows as a read does (PR #82 review 2, point 4).
         contribute(configSet).admit({

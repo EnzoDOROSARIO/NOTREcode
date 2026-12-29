@@ -53,8 +53,10 @@ export const queryAnswers = (query: {
         const snapshots = query.watchSnapshot === false ? 0 : 1
         const opened = yield* Latch.make(false)
         const mountRead = yield* Ref.make({ answered: false, early: 0 })
-        // A watch with no snapshot says only what changes from now, so a badge drawn later joins the stream already open.
-        const events = client.stream(encodedOperation(watch, 'subscription'), {}, snapshots === 0 ? { follow: { late: true } } : undefined).pipe(
+        // A declared snapshot can wake a new reader from the existing watch. A signal-only watch starts with the next
+        // change. An undeclared watch may send several entries at startup, so do not replay just its last one.
+        const options = query.watchSnapshot === true ? { replay: 'latest' as const } : snapshots === 0 ? { follow: { late: true } } : undefined
+        const events = client.stream(encodedOperation(watch, 'subscription'), {}, options).pipe(
           Stream.onStart(opened.open),
           Stream.filter(event => concerns(only, event)),
           Stream.filterEffect(() => Ref.modify(mountRead, state => (state.answered ? [true, state] : [false, { answered: false, early: state.early + 1 }]))),

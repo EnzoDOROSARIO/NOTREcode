@@ -5,6 +5,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { Effect, Schema } from 'effect'
 import { accountsNext, NextPick, SpentAccount } from '../contracts.ts'
 import { accountWatch } from './account-changes.ts'
@@ -18,6 +19,8 @@ import { accountWatch } from './account-changes.ts'
  */
 
 export const quotaRingKey = 'ai-accounts.quotaRing'
+/** The ring's setting, declared as this module loads: the page reads it with every other view's keys. */
+const ringSetting = readSettings([quotaRingKey])
 
 /** The answer `accounts.next` gives, as both quota views store it. */
 export const QuotaAnswer = Schema.Struct({
@@ -34,17 +37,11 @@ export const RingMessage = UiSchema.TaggedEnum({
 })
 export type RingMessage = typeof RingMessage.Type
 
-const ConfiguredRing = Schema.Struct({
-  settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(Schema.Boolean) })),
-})
-
 /** Reads `ai-accounts.quotaRing`, then `accounts.next {}` only when it is on. */
 export const readQuotaRing = Effect.gen(function* () {
   const client = yield* KernelClient
-  const configured = yield* client
-    .invokeById('config.get', { keys: [quotaRingKey] }, { readOnly: true })
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredRing)))
-  if (configured.settings[0]?.value !== true) return RingMessage.Hidden()
+  const [on] = yield* ringSetting
+  if (on !== true) return RingMessage.Hidden()
   const answer = yield* client.invoke(accountsNext, {})
 
   return RingMessage.Loaded({ next: answer.next, spent: answer.spent })

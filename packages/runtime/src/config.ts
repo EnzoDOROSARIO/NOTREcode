@@ -350,6 +350,11 @@ export const InstallationConfigFile = Schema.Struct({
       /** Invocations and streams one transport connection may run at once. Default 256; read when the server starts. */
       maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
       /**
+       * How long live updates wait for others so that they travel as one message, in milliseconds. Default 30; 0 sends each
+       * on its own; read when the server starts.
+       */
+      joinWindowMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 }))),
+      /**
        * How long a `notre serve` that handed its port to a successor keeps watching it: a successor that dies before it
        * binds or within this window gives the port back to this server. Default 30 s; `NOTRECODE_SERVE_PROBATION_MS` overrides it.
        */
@@ -409,6 +414,7 @@ export const NotrecodeConfig = Schema.Struct({
     expose: Schema.Array(Schema.String),
     maxFrameBytes: Schema.optionalKey(Schema.Int),
     maxInFlight: Schema.optionalKey(Schema.Int),
+    joinWindowMs: Schema.Int,
     probationMs: Schema.optionalKey(Schema.Int),
     /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
@@ -482,6 +488,7 @@ const serverSettings = (file: InstallationConfigFile['server']): NotrecodeConfig
     lan: lanOf(file),
     tokens: file?.tokens ?? [],
     expose: file?.expose ?? [defaultExposure],
+    joinWindowMs: file?.joinWindowMs ?? 30,
     restartReadyMs: file?.restartReadyMs ?? 2 * 60_000,
     busyWaitMs: file?.busyWaitMs ?? 2 * 60_000,
   }

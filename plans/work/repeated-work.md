@@ -63,6 +63,7 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 - [ ] 51 reads in 33 page files are still sent by name without `readOnly: true`, listed with their counts in `tooling/tree-rules/rules/read-marks.ts` (Usage panel 6, paired servers 4, inbox e-mail 3, Drop 3…). `problems.ts` also asks to keep its answer, which does nothing without the mark. Mark them file by file and lower the counts (ask em3p4h8g) ^r3rdm5rk
 - [ ] A finished tool row whose call is in no recorded turn asked `turns.timing` six times, one after the other. It asks once more after 500 ms now, then stays empty. With answers 1 s late the last side answer of an opened thread came 9.0 s after opening instead of 13.5 and 13.2 s (cachyos, 2 openings each, run 8f02b96bb801e302). Live, 2026-12-25: 163 such calls in at most 2 h, every answer with a known size was empty (ask em3p4h8g) ^r3tmg4rw
 - [ ] Opening one thread asks some things a second time, but not always: `ui.contributions` and `questions.pending` once or twice, `runs.get` none or once, `agent.events` two or three times (four openings on 4e90c1728991, cachyos, 2026-12-25). The browser test of the calls sits at its limit of 54 before the messages, so one of these can turn it red. Cause not looked up yet. Cost: a few small requests per opening (ask em3p4h8g) ^r3pn2dbw
+- [x] Measured the settings replies on both viewports in fleet run 9cc448c42043f2cf (ask 3d8knvx3). Each opening received 3,878 B of settings frames before compression, including the watch acknowledgement. The page read installation values twice across the start of the watch and thread values once. The later `config.get` still says where the setting came from. ^r3stwrvs
 - [ ] The time a `finalize` contribution takes is in no span and no total, and its calls name no caller: `threads.facts` is recorded at 6.5 ms while the caller waited about 303 ms (one trace, 2026-12-25 04:46). So the slow list and the totals miss it for every operation with finalizers. Next: let the operation's span and its totals cover the finalizers, and measure what that costs an operation without any (ask em3p4h8g) ^r3fnzt4m
 - [x] `leftovers.list` ran 144 times after the clean-up card went live at 03:36 on 2026-12-25 (709 s added up, slowest 31 s), at each opening of a thread. From 05:00 to 06:00 it ran 0 times, with more openings (context cards 172 against 117, thread bands 231 against 106): thread f5a683ca's card (271dbc774284, live 05:24) no longer asks when a thread opens (ask em3p4h8g) ^r3hft6vq
 - [ ] A turn resolves the same six thread settings four times (`ThreadSettings.overrides`): 144 of about 2,040 calls in six bench turns. Its four readers use 1, 1, 3 and 3 of the six, so asking only for those makes 24 reads a turn 8 (from the code). It saves calls, hardly time: 228 reads took 0.2 s from 02:00 to 03:00 on 2026-12-25 (ask em3p4h8g) ^r3tset6v
@@ -150,6 +151,32 @@ step alone. Board calls, bytes sent and live waiting time were not measured agai
 - [x] **DONE** Repeated misses (ngt4fn2d, 2026-12-27). Failed `triggers.get` samples were watchtower-weekly; failed `runs.get` samples were HTTP on one thread, caller unknown. The run chip and a disabled weekly schedule each read twice, now once, and still find a new run or an enabled schedule (9fcbf1ef1c875aa9 red, a925593892fbaa32 green). Before: 201 run and 82 trigger failures per hour. Owner 2026-12-23 18:06 "search for them all properly and fix them all" ^ngt4fn2d
 
 - [x] 37280c03e488971b and f2a3b97b479089d1 passed. Locate and repair the largest wait in `ui.contextCards` (12 enclosing traces, median 2.6 s). Measure on emi before and after, keeping each card independent. Owner em3p4h8g "search for them all properly and fix them all" ^crd7tm2d
+
+- [x] One stream for late context cards (ask 3d8knvx3). Fleet run 9cc448c42043f2cf recorded one late stream on each viewport, after one initial read on desktop and two distinct reads on phone. In bdd99b731ab6d0f0 the second card appeared while the first was still pending. ^n7bcard5
+
+### Sharing the process watch at thread opening (29 December)
+
+`DECIDED` An explicit `watchSnapshot: true` lets a badge or status item join a watch
+with its latest event. The process views use that event only to start their own
+read. Each still gets its own rows. A watch that declares no snapshot behaviour
+keeps its existing startup sequence.
+
+In `thread-open-calls.system.test.ts` (9cc448c42043f2cf), each viewport opened one
+process watch and asked for the accounts list once. A second turns read may be
+necessary when the first reports missing history.
+
+### How the page receives late cards (n7bcard5, 29 December)
+
+`DECIDED` Keep the first `ui.contextCards` read conditional so an unchanged column can still
+answer “not modified”. For the unread ids the page opens one `ui.contextCardsLate` stream.
+Each card joins its existing query and arrives as soon as it answers. A new column read
+replaces that stream. The strip still uses the column's answers.
+
+The same run measured 54 calls before messages and 116 overall on desktop, 43 and 100
+on phone. The limits remain 54 and 117. The tests use invented threads on a scratch server.
+
+`DECIDED` Read the installation identity only when the welcome lists federation or
+the client has no generation information. The page still skips this read for guests.
 
 ### What held the context cards (crd7tm2d, 27 December)
 

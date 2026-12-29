@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, Schema } from 'effect'
-import { DevSession, notreCli, SessionLayer, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { DevSession, notreCli, onFrames, SessionLayer, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The top of a long thread while its pages land. The reserve above the first message stands up to 8 panes tall so a
@@ -248,7 +248,7 @@ const holdsMessages = (page: Page) =>
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
         ws.onMessage(message => server.send(message))
-        server.onMessage(message => {
+        onFrames(server, message => {
           if (holding && String(message).includes('"_tag":"Snapshot"')) held.push(() => ws.send(message))
           else ws.send(message)
         })

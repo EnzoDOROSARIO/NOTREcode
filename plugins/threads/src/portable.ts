@@ -1,4 +1,5 @@
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, uiContributionsId } from '@notrecode/runtime-contracts/ui'
+import type { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import {
   draftThreadFallback,
   messagesPaletteScope,
@@ -33,7 +34,7 @@ import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contra
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
 import { repeatPass } from '@notrecode/storage/repeated-pass'
-import { Array, Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Array, Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, Struct, type Tracer, type Types } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -135,6 +136,15 @@ import { Purge } from './purge.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { TurnFillOptions } from './thread-turns.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
+
+/** What this installation's plugins draw from a message before it is opened; a kernel without the layout plugin declares nothing. */
+const pageFolds = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  // Looked up by id, so this module loads none of the UI kinds' schemas (as `contributeUi`).
+  const contributions: typeof uiContributions = { ...Struct.omit(yield* kernel.operation(uiContributionsId), ['error']), kind: 'query' }
+
+  return MessageViews.folds(yield* kernel.invoke(contributions, {}))
+}).pipe(Effect.orElseSucceed(() => MessageViews.folds([])))
 
 const defaultPageSize = 50
 
@@ -1931,9 +1941,11 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               yield* store.requireThread(input.thread)
               const limit = input.limit ?? defaultPageSize
-              const start =
-                input.around === undefined ? undefined : yield* store.seqAhead({ thread: input.thread, message: input.around, before: Math.floor(limit / 4) })
-              if (input.around !== undefined && start === undefined) return { messages: [], next: null }
+              const around = input.around ?? input.aroundSeq
+              const ahead = around === undefined ? undefined : yield* store.seqAhead({ thread: input.thread, message: around, before: Math.floor(limit / 4) })
+              // A place before the first message still has the messages after it.
+              const start = ahead ?? (typeof around === 'number' ? Math.max(1, around) : undefined)
+              if (around !== undefined && start === undefined) return { messages: [], next: null }
               // One extra row says whether another page exists without a COUNT.
               let goesOn: number | undefined
               // The tracing plugin already measures output.bytes. Accumulate across shared thread stretches.
@@ -1980,11 +1992,11 @@ export const makePortableThreadsPlugin = (
         // Thread by thread, so neither a burst on one thread nor a walk over many holds another thread's page behind all of it.
         contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.read(input.thread)(next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text and page views the
-        // same way. `page` cuts a tool payload body over `pageBodyBytes` and counts what it left out, which is what a tab
-        // draws from before the person opens a call.
+        // same way. `page` is what a tab draws before a row is opened, and counts what it left out.
         contribute(messagesList).finalize({
           name: 'text-view',
           map: (page, input) => {
+            if (input.view === 'page') return Effect.map(pageFolds, folds => ({ ...page, messages: MessageViews.page(page.messages, folds) }))
             const view = input.view === undefined ? undefined : MessageViews.byName[input.view]
 
             return Effect.succeed(view === undefined ? page : { ...page, messages: page.messages.flatMap(message => view(message) ?? []) })
@@ -1996,7 +2008,8 @@ export const makePortableThreadsPlugin = (
           name: 'byte-bound',
           band: 'resilience',
           map: (page, input) => {
-            if (input.around !== undefined) return Effect.succeed(MessageViews.around(page, { ...input, around: input.around }))
+            const around = input.around ?? input.aroundSeq
+            if (around !== undefined) return Effect.succeed(MessageViews.around(page, { ...input, around }))
             return Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes))
           },
         }),
@@ -2133,15 +2146,17 @@ export const makePortableThreadsPlugin = (
             ),
         }),
 
-        // The same page view on the live stream: a tab that opens on the newest page (and every delta after it) carries no
-        // tool payload body over the bound, so one message is read again when the person opens the call. `outline` is the
-        // page's second watch, which asks only whether the thread changed.
+        // The same page view on the live stream: a tab opens on the newest page folded, and a delta keeps what a person
+        // watching reads as it arrives, a tool payload body over the bound left out. `outline` is the page's second watch,
+        // which asks only whether the thread changed.
         contribute(messagesWatch).finalize({
           name: 'watch-view',
           map: (event, input) => {
             if (input.view === undefined || input.view === 'full') return Effect.succeed(event)
-            const view = input.view === 'page' ? MessageViews.page : MessageViews.outline
-            return Effect.succeed(event._tag === 'Snapshot' ? { ...event, messages: event.messages.map(view) } : { ...event, message: view(event.message) })
+            if (event._tag === 'Delta')
+              return Effect.succeed({ ...event, message: input.view === 'page' ? MessageViews.arriving(event.message) : MessageViews.outline(event.message) })
+            if (input.view === 'outline') return Effect.succeed({ ...event, messages: event.messages.map(MessageViews.outline) })
+            return Effect.map(pageFolds, folds => ({ ...event, messages: MessageViews.page(event.messages, folds) }))
           },
         }),
         contribute(presenceGet).impl({

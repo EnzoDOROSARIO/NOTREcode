@@ -241,6 +241,7 @@ export const agentRuntimesBuiltin = {
   config: AgentRuntimesConfig,
   // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
   threadSettings: ['quotaResume', 'claudeSummaryWords', 'claudeOutputCap', 'claudeAiSkillsByName'],
+  pageSettings: ['quotaResume'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

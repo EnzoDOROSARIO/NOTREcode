@@ -178,6 +178,8 @@ const answerTo = (id: string, changes: number): Schema.Json | undefined => {
       return { plugins: [{ id: 'demo', title: 'Demo', description: '', settings: [settingInfo] }] }
     case 'config.get':
       return { settings: [setting(`change-${changes}.`)] }
+    case 'config.values':
+      return { values: { 'demo.name': `change-${changes}.`, 'ai-accounts.statusBar': 'shown', 'ai-accounts.statusBarOff': [] } }
     case 'fs.list':
       return { path: '', entries: [{ name: `change-${changes}.`, kind: 'file', ignored: false }], total: 1, truncated: false }
     case 'fs.readText':

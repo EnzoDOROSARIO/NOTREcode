@@ -25,7 +25,7 @@ const Message = UiSchema.TaggedEnum({
 })
 const Event = UiSchema.TaggedEnum({
   Closed: {},
-  Jumped: { messageId: Schema.String, seq: Schema.Number },
+  Jumped: { seq: Schema.Number },
   /** The thread itself without its tool calls, or with them again (`turnScope`, the rail's own filter). */
   ToggledCalls: { hidden: Schema.Boolean },
 })
@@ -176,7 +176,7 @@ const sizeOf = (row: MessageRow) => {
 
 const jumpTo = (rows: ReadonlyArray<MessageRow>, key: string) => {
   const row = rows.find(each => each.key === key)
-  return row === undefined || row._tag === 'Day' ? undefined : Event.Jumped({ messageId: row.messageId, seq: row.seq })
+  return row === undefined || row._tag === 'Day' ? undefined : Event.Jumped({ seq: row.seq })
 }
 
 /** The active row: the one the keys moved to in this opening, else the one the reader is at. */

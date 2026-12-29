@@ -16,7 +16,6 @@ export const MessageRow = Schema.Union([
   /** A message the person sent. */
   Schema.TaggedStruct('Message', {
     key: Schema.String,
-    messageId: Schema.String,
     seq: Schema.Number,
     at: Schema.Number,
     title: Schema.String,
@@ -27,7 +26,6 @@ export const MessageRow = Schema.Union([
   /** The work that went on after the message under it: a press lands on its last words. */
   Schema.TaggedStruct('Work', {
     key: Schema.String,
-    messageId: Schema.String,
     seq: Schema.Number,
     from: Schema.Number,
     to: Schema.Number,
@@ -90,8 +88,7 @@ export class MessageRows {
       if (work !== null)
         push(work.until, {
           _tag: 'Work',
-          key: `work:${turn.id}`,
-          messageId: work.id,
+          key: `work:${String(turn.seq)}`,
           seq: work.seq,
           from: turn.at,
           to: work.until,
@@ -102,8 +99,7 @@ export class MessageRows {
         })
       push(turn.at, {
         _tag: 'Message',
-        key: turn.id,
-        messageId: turn.id,
+        key: String(turn.seq),
         seq: turn.seq,
         at: turn.at,
         title: turn.label,

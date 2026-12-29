@@ -30,9 +30,9 @@ export const answerTitles = contribute(threadsTurns).finalize({
       const turns = yield* Effect.forEach(page.turns, turn =>
         !answersLabel.test(turn.label)
           ? Effect.succeed(turn)
-          : kernel.invoke(messagesList, { thread: page.thread, around: turn.id, limit: 1 }).pipe(
+          : kernel.invoke(messagesList, { thread: page.thread, cursor: turn.seq - 1, limit: 1 }).pipe(
               Effect.map(({ messages: [message] }) => {
-                const lines = message === undefined ? undefined : (QuestionAnswers.linesFor(message.parts) ?? SubagentQuestions.linesFor(message.parts))
+                const lines = message?.seq === turn.seq ? (QuestionAnswers.linesFor(message.parts) ?? SubagentQuestions.linesFor(message.parts)) : undefined
                 return lines === undefined ? turn : { ...turn, label: oneLine(lines) }
               }),
               Effect.orElseSucceed(() => turn),

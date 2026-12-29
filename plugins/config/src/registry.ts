@@ -16,6 +16,8 @@ type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'instal
 export interface SettingDefinition {
   readonly info: SettingInfo
   readonly merge: MergeRule
+  /** The page's views read it, its value only: the plugin declared it in its `pageSettings` (`config.values`). */
+  readonly page?: boolean
   /** Only a person changes it: it decides what a person is asked. */
   readonly person: boolean
   /** How an agent asks a person for the change instead, when there is a card for it. */
@@ -445,6 +447,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           jsonSchema: fieldSchema,
         },
         merge: 'builtin-config',
+        ...((entry.pageSettings ?? []).includes(field) ? { page: true } : {}),
         person: person(field),
         personAsk: entry.personAsks?.[field],
       }

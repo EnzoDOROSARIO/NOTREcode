@@ -7,4 +7,5 @@ import { processesWatch } from '../contracts.ts'
  * or was heard of from another machine (`processes.watch`, one stream however many views of the page follow it), or the
  * connection is back after a drop.
  */
-export const processChanges = changeEvents({ watch: [watchOf(processesWatch, { retried: true })] })
+// The badge may have heard the first table mark already. Its latest mark starts this view's own read immediately.
+export const processChanges = changeEvents({ watch: [watchOf(processesWatch, { retried: true, replay: 'latest' })] })

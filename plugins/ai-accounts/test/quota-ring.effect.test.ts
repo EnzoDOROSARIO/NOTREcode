@@ -11,7 +11,7 @@ import { TestClock } from 'effect/testing'
 import { type AccountView, type NextPick } from '../src/contracts.ts'
 import { AiAccountsOptions } from '../src/options.ts'
 import { quotaPanel, quotaRing } from '../src/ui-metadata.ts'
-import { liveQuotaRing, QuotaRing, readQuotaRing, RingMessage } from '../src/ui/quota-ring.ts'
+import { liveQuotaRing, QuotaRing, quotaRingKey, readQuotaRing, RingMessage } from '../src/ui/quota-ring.ts'
 import { QuotaViewNoDeps, QuotaViewMessage, Reload } from '../src/ui/quota-view.ts'
 
 /** A command run by itself, with no page around it. */
@@ -93,7 +93,7 @@ const refuse = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, error: unk
 
 const lockedStore = { _tag: 'AccountStoreFailure', message: 'the store is locked', hint: 'try again' }
 
-/** A connection whose only work is the ring's own read: config.get answers the setting, accounts.next the account. */
+/** A connection whose only work is the ring's own read: config.values answers the setting, accounts.next the account. */
 const ringClient = (options: { readonly on: boolean; readonly next: NextPick | null; readonly fails?: boolean }) => {
   const asked: Array<string> = []
   const client = KernelClient.of({
@@ -108,7 +108,7 @@ const ringClient = (options: { readonly on: boolean; readonly next: NextPick | n
     invokeById: operation =>
       Effect.suspend(() => {
         asked.push(operation)
-        return Effect.succeed({ settings: [{ value: options.on }] })
+        return Effect.succeed({ values: { [quotaRingKey]: options.on } })
       }),
     stream: () => Stream.never,
     generations: Stream.empty,
@@ -164,13 +164,13 @@ describe('the quota ring', () => {
       const off = ringClient({ on: false, next: pick() })
       const hidden = yield* readQuotaRing.pipe(Effect.provideService(KernelClient, off.client))
       assert.strictEqual(hidden._tag, 'Hidden')
-      assert.deepStrictEqual(off.asked, ['config.get'])
+      assert.deepStrictEqual(off.asked, ['config.values'])
 
       const on = ringClient({ on: true, next: pick() })
       const loaded = yield* readQuotaRing.pipe(Effect.provideService(KernelClient, on.client))
       assert.strictEqual(loaded._tag, 'Loaded')
       assert.strictEqual(loaded._tag === 'Loaded' ? loaded.next?.account : null, 'claude-work')
-      assert.deepStrictEqual(on.asked, ['config.get', 'accounts.next'])
+      assert.deepStrictEqual(on.asked, ['config.values', 'accounts.next'])
 
       const broken = ringClient({ on: true, next: pick(), fails: true })
       const hiddenWhenBroken = yield* readQuotaRing.pipe(Effect.provideService(KernelClient, broken.client))
@@ -195,7 +195,7 @@ describe('the quota ring', () => {
         invokeById: operation =>
           Effect.suspend(() => {
             asked.push(operation)
-            return Effect.succeed({ settings: [{ value: on }] })
+            return Effect.succeed({ values: { [quotaRingKey]: on } })
           }),
         stream: operation =>
           operation.id === 'accounts.watch'

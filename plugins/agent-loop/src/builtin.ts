@@ -12,6 +12,7 @@ export const agentLoopBuiltin = {
   enabledByDefault: true,
   config: AgentLoopSettings,
   threadSettings: ThreadSettings.fields,
+  pageSettings: ['modelRoute'],
   threadOnlySettings: ThreadSettings.threadOnlyFields,
   personLoosens: { agents: agentsLoosen },
   manifest: {

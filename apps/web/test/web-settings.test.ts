@@ -1,20 +1,21 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type ConfigChange, configChanges, configGet, type EffectiveSetting } from '@notrecode/config/contracts'
+import { type ConfigChange, configChanges, configGet, configValues, type EffectiveSetting } from '@notrecode/config/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type GenerationInfo, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { TransportClient } from '@notrecode/transport/client'
-import { Deferred, Effect, PubSub, Queue, Ref, type Schema, Stream } from 'effect'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { Deferred, Effect, Exit, PubSub, Queue, Ref, type Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { followWebSettings } from '../src/web/web-settings.ts'
 
 /**
  * The page's `web.*` followers (where Settings opens, the theme, the thread view's preferences, the region layout) share
- * one `config.get { plugin: 'web' }` and one `config.changes`, and re-read only for a `web.*` change
+ * one `config.values` and one `config.changes`, and re-read only for a `web.*` change
  * (plans/work/web-load-and-fetch.md L2). Before, each follower read its own keys and re-read on every setting written
- * anywhere: 6 reads and 3 streams at start.
+ * anywhere: 6 reads and 3 streams at start; and each answer carried every setting's layers, where the page shows values.
  */
 
 const setting = (key: string, value: Schema.Json): EffectiveSetting => ({
@@ -41,7 +42,7 @@ const generation = (id: number): GenerationInfo => ({
   diagnostics: [],
 })
 
-/** `config.get` and `config.changes` over a map the test writes, as the config plugin answers them. */
+/** `config.values` and `config.changes` over a map the test writes, as the config plugin answers them. */
 const configFixture = Effect.gen(function* () {
   const values = yield* Ref.make(
     new Map<string, Schema.Json>([
@@ -59,7 +60,7 @@ const configFixture = Effect.gen(function* () {
   const plugin = definePlugin({
     id: 'config-fixture',
     version: '1.0.0',
-    operations: [configGet, configChanges],
+    operations: [configGet, configValues, configChanges],
     setup: Effect.succeed([
       contribute(configGet).impl({
         name: 'impl',
@@ -69,6 +70,10 @@ const configFixture = Effect.gen(function* () {
               .filter(([key]) => (input.key === undefined || key === input.key) && (input.plugin === undefined || key.startsWith(`${input.plugin}.`)))
               .map(([key, value]) => setting(key, value)),
           })),
+      }),
+      contribute(configValues).impl({
+        name: 'impl',
+        run: () => Effect.map(Ref.get(values), current => ({ values: Object.fromEntries(current) })),
       }),
       contribute(configChanges).impl({
         name: 'impl',
@@ -96,7 +101,11 @@ const counting = (kernel: KernelShape, calls: Ref.Ref<ReadonlyArray<string>>, ge
       Ref.update(calls, all => [...all, operation.id]),
       kernel.invoke(operation, input),
     ),
-  invokeById: (operation, input) => kernel.invokeEncoded(operation, input),
+  invokeById: (operation, input) =>
+    Effect.andThen(
+      Ref.update(calls, all => [...all, operation]),
+      kernel.invokeEncoded(operation, input),
+    ),
   stream: (operation, input) =>
     Stream.unwrap(
       Effect.as(
@@ -140,18 +149,18 @@ describe("the page's web settings", () => {
       assert.deepStrictEqual(yield* Queue.take(preferences), ['folded', 'queue', 14])
       const regions = yield* follow(['web.regions'])
       assert.deepStrictEqual(yield* Queue.take(regions), [undefined], 'a late follower gets the last values')
-      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.get'), 1, 'one read for every follower')
+      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.values'), 1, 'one read for every follower')
 
       yield* Deferred.await(config.subscribed)
       yield* config.write('server.port', 8081)
       yield* Effect.repeat(TestClock.adjust('1 second'), { times: 20 })
-      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.get'), 1, 'server.port read nothing')
+      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.values'), 1, 'server.port read nothing')
       yield* config.write('web.toolCalls', 'open')
       // The shared feed settles a burst of writes into one read: time passes until the write has reached it.
       const passing = Effect.forever(TestClock.adjust('1 second'))
       assert.deepStrictEqual(yield* Effect.raceFirst(Queue.take(preferences), passing), ['open', 'queue', 14])
       const after = yield* Ref.get(calls)
-      assert.strictEqual(countOf(after, 'config.get'), 2, 'the web.* change read once for every follower')
+      assert.strictEqual(countOf(after, 'config.values'), 2, 'the web.* change read once for every follower')
       assert.strictEqual(countOf(after, 'config.changes'), 1, 'one change stream for every follower')
       assert.strictEqual(yield* Queue.size(placement), 0, 'a follower whose key did not change hears nothing')
       assert.strictEqual(yield* Queue.size(theme), 0)
@@ -176,6 +185,26 @@ describe("the page's web settings", () => {
       yield* Queue.offer(reloads, generation(2))
       const passing = Effect.repeat(TestClock.adjust('1 second'), { times: 20 }).pipe(Effect.as('nothing was read again'))
       assert.deepStrictEqual(yield* Effect.raceFirst(Queue.take(values), passing), ['open'])
+    }),
+  )
+
+  it.effect('a failed `config.values` for one thread reaches the page as a failure, not as an unset value', () =>
+    Effect.gen(function* () {
+      const failing = definePlugin({
+        id: 'config-unreachable',
+        version: '1.0.0',
+        operations: [configValues],
+        setup: Effect.succeed([contribute(configValues).impl({ name: 'impl', run: () => Effect.die('the config plugin did not answer') })]),
+      })
+      const kernel = yield* makeKernel([failing])
+      const calls = yield* Ref.make<ReadonlyArray<string>>([])
+      const client = counting(kernel, calls)
+      const exit = yield* pageSettings
+        .of()
+        .thread({ thread: 'thread-1', key: 'agent-loop.modelRoute' })
+        .pipe(Effect.provideService(KernelClient, client), Effect.exit)
+      assert.isTrue(Exit.isFailure(exit), 'the thread read fails')
+      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.values'), 1, 'one read, which failed')
     }),
   )
 })

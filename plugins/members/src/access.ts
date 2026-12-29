@@ -259,6 +259,7 @@ const outlivesThread = new Set([
   'deviceCockpit.screenshot',
   'turns.summary',
   'ui.contextCards',
+  'ui.contextCardsLate',
   'ui.threadBands',
   'runs.replay',
   'shareLinks.preview',

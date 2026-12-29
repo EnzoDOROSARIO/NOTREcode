@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Duration, Effect, Schema, Scope, Stream } from 'effect'
 import { type HostStatusReading, hostStatus } from '../contracts.ts'
@@ -73,8 +74,9 @@ const readingOf = (metric: Metric, metrics: HostStatusReading): Reading | null =
 }
 
 const metersKey = 'host-monitor.statusMeters'
+/** Whether the meters draw, declared as this module loads: the page reads it with every other view's keys. */
+const metersSetting = readSettings([metersKey])
 const metersByDefault = false
-const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 /**
  * The meters setting once, then each reading the server pushes: one feed per page that every item shares, opened with
@@ -87,9 +89,9 @@ const feedOf = Effect.fn(function* (client: KernelClient['Service']) {
   if (known !== undefined) return known
   const source = Stream.unwrap(
     // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
-    client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-      Effect.map(found => found.settings[0]?.value === true),
+    metersSetting.pipe(
+      Effect.provideService(KernelClient, client),
+      Effect.map(([on]) => on === true),
       Effect.orElseSucceed(() => metersByDefault),
       Effect.map(meters => client.stream(hostStatus, {}).pipe(Stream.map(status => ({ status, meters })))),
     ),

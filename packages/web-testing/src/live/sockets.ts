@@ -1,8 +1,11 @@
+import { framesOf } from '@notrecode/transport/frames'
 import type { WebSocketRoute } from '@playwright/test'
 
 /**
  * The page's connections, as Playwright hands them to a test: `page.on('websocket')` hears the frames of the real
  * connection, and `page.routeWebSocket` stands between the page and the server, to hold, drop, change or cut them.
+ * Unlike Playwright, a server message that joins several frames is told one frame at a time, so a test that holds one
+ * answer holds nothing else.
  */
 
 type Payload = string | Uint8Array<ArrayBuffer>
@@ -31,6 +34,8 @@ export interface SocketRoute {
 const matches = (route: SocketRoute, url: string) =>
   typeof route.matches === 'function' ? route.matches(new URL(url)) : route.matches instanceof RegExp ? route.matches.test(url) : route.matches === url
 
+const framesIn = <Data>(data: Data): ReadonlyArray<Data | string> => (typeof data === 'string' ? framesOf(data) : [data])
+
 const message = (data: Payload) => Object.assign(new Event('message'), { data })
 const closed = (code: number, reason: string) => Object.assign(new Event('close'), { code, reason, wasClean: code === 1000 })
 
@@ -54,7 +59,9 @@ const dialed = (url: string, protocols: ReadonlyArray<string>, heard: (socket: H
   const socket = new WebSocket(url, [...protocols])
   const frames = new Heard(url)
   heard(frames)
-  socket.addEventListener('message', (event: MessageEvent) => frames.tell('framereceived', { payload: event.data }))
+  socket.addEventListener('message', (event: MessageEvent) => {
+    for (const payload of framesIn(event.data)) frames.tell('framereceived', { payload })
+  })
   socket.addEventListener('close', () => frames.tell('close', frames))
   /** Once the page is gone: what it still sends reaches nothing, as a browser's dead page sends nothing. */
   let gone: Promise<void> | undefined
@@ -138,7 +145,9 @@ class RoutedSocket implements PageSocket {
         server.addEventListener('open', () => this.#opened())
         // SAFETY: the page's socket is a WebSocket, which dispatches a MessageEvent for 'message' and a CloseEvent for
         // 'close'; the page socket type only carries the plain EventTarget signature.
-        server.addEventListener('message', (event: Event) => this.#fromServer?.((event as MessageEvent).data))
+        server.addEventListener('message', (event: Event) => {
+          for (const frame of framesIn((event as MessageEvent).data)) this.#fromServer?.(frame)
+        })
         // SAFETY: as above: the 'close' listener of a WebSocket always receives a CloseEvent.
         server.addEventListener('close', (event: Event) => this.#end((event as CloseEvent).code, (event as CloseEvent).reason))
         return {

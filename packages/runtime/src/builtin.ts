@@ -18,6 +18,7 @@ type BuiltinOptions<A, Live extends keyof A & string = never> = {
   /** See `BuiltinPlugin.liveSettings`. `load` and `plugins` never receive these fields. */
   readonly liveSettings?: ReadonlyArray<Live>
   readonly machineSettings?: ReadonlyArray<string>
+  readonly pageSettings?: ReadonlyArray<string>
   readonly personSettings?: ReadonlyArray<string>
   readonly personAsks?: Readonly<Record<string, string>>
   readonly personLoosens?: Readonly<Record<string, Loosens>>
@@ -120,6 +121,7 @@ export const builtin = <A extends object, const Live extends keyof A & string = 
   if (options.threadOnlySettings !== undefined) entry.threadOnlySettings = options.threadOnlySettings
   if (options.liveSettings !== undefined) entry.liveSettings = options.liveSettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
+  if (options.pageSettings !== undefined) entry.pageSettings = options.pageSettings
   if (options.personSettings !== undefined) entry.personSettings = options.personSettings
   if (options.personAsks !== undefined) entry.personAsks = options.personAsks
   if (options.personLoosens !== undefined) entry.personLoosens = options.personLoosens

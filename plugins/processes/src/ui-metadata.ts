@@ -12,7 +12,7 @@ export const processesPanel = {
   icon: 'play',
   multiple: false,
   // The processes running now, read again each time the supervisor records a change (`processes.watch`), never on a timer.
-  badge: { operation: 'processes.count', field: 'running', watch: 'processes.watch' },
+  badge: { operation: 'processes.count', field: 'running', watch: 'processes.watch', watchSnapshot: true },
   // The view's own actions in the frame round it (VS Code's view title actions): a terminal and the thread's preview
   // inline, the machine's load in the bar's ⋯. Each opens a panel; none acts on a process.
   actions: [
@@ -193,7 +193,7 @@ export const processesStatusItem = {
   id: 'running',
   title: 'Processes',
   icon: 'terminal',
-  query: { operation: 'processes.statusLines', field: 'lines', watch: 'processes.watch' },
+  query: { operation: 'processes.statusLines', field: 'lines', watch: 'processes.watch', watchSnapshot: true },
   label: ['{words}'],
   lines: 'lines',
   hiddenByDefault: true,

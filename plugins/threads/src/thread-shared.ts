@@ -260,8 +260,10 @@ export const sharing = (options: {
       whole: store.seqAhead(input),
       parts: stretches =>
         Effect.gen(function* () {
+          const { message } = input
+          if (typeof message === 'number') return yield* placeBack(stretches, message, input.before + 1)
           const own = yield* store.seqAhead({ ...input, before: 0 })
-          const shared = seqOfSharedId(input.thread, input.message)
+          const shared = seqOfSharedId(input.thread, message)
           const isShared = shared !== undefined && stretches.some(each => each.thread !== input.thread && shared > each.after && shared <= each.upto)
           const seq = own ?? (isShared ? shared : undefined)
 

@@ -45,6 +45,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     threadsPersonWaits: 'state',
     threadsWatch: 'state',
     triggersWatch: 'state',
+    uiContextCardsLate: 'state',
     usageWatchThread: 'state',
     // Requests still waiting are sent again; one that ended has nothing left to show.
     viewerWatch: 'state',

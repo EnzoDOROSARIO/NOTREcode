@@ -84,9 +84,47 @@ const wash = (input: {
   return true
 }
 
+/** What a reader does to go elsewhere, or a jump that sends them there: whatever still holds a row lets go of it. */
+const readerActs = ['wheel', 'touchstart', 'pointerdown', 'keydown', ScrollPlace.sentEvent] as const
+
+/**
+ * Keeps an opened row in the middle while what it holds is drawn: its body comes a few frames after its head and is
+ * taller than it, so the row put in place first would end up out of the pane. Ends with the reader's next act.
+ */
+const centred = (row: Element): Effect.Effect<void> =>
+  Effect.callback<void>(resume => {
+    const box = ScrollPlace.boxOf(row)
+    if (box === null) return resume(Effect.void)
+    let height = row.getBoundingClientRect().height
+    let own = false
+    const resized = new ResizeObserver(() => {
+      const now = row.getBoundingClientRect().height
+      if (Math.abs(now - height) <= 1) return
+      height = now
+      own = true
+      ScrollPlace.show(row, { block: 'center', behavior: 'instant' })
+      own = false
+    })
+    const acted = () => {
+      if (!own) resume(Effect.void)
+    }
+    for (const act of readerActs) box.ownerDocument.addEventListener(act, acted, { capture: true, passive: true })
+    resized.observe(row)
+    return Effect.sync(() => {
+      resized.disconnect()
+      for (const act of readerActs) box.ownerDocument.removeEventListener(act, acted, { capture: true })
+    })
+  }).pipe(Effect.timeoutOption(revealWaitMs), Effect.asVoid)
+
+/**
+ * Placed at once: the row's body is drawn under a glide, and the browser drops it there. It answers then, and the row is
+ * held in the middle on its own: a later jump must not wait for it.
+ */
 const reveal = (input: { readonly root: string; readonly callId: string }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-call="${CSS.escape(input.callId)}"]:has([data-part="tool-body"])`, waitMs: revealWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="tool-head"]', as: 'words', root: input.root })),
+    Effect.tap(row => Effect.sync(() => wash({ row, part: '[data-part="tool-head"]', as: 'words', glide: false, root: input.root }))),
+    Effect.tap(row => (row === undefined ? Effect.void : Effect.forkDetach(centred(row)))),
+    Effect.map(row => row !== undefined),
   )
 
 /**

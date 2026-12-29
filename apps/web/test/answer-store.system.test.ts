@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Option, Schedule, Schema } from 'effect'
+import { framesOf } from '@notrecode/transport/frames'
 import { callsOf, openSession, platform } from '@notrecode/web-testing'
 
 /**
@@ -11,6 +12,8 @@ import { callsOf, openSession, platform } from '@notrecode/web-testing'
 const answerCacheName = 'notrecode-answers-v1'
 const catalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tools.list']
 const bootCatalogs = ['ui.contributions', 'ui.operations']
+const tabKept = ['threads.list', 'threads.facts']
+const notOnDevice = [...tabKept, 'onboarding.status']
 const credentialField = /(token|secret|password|passwd|apikey|api_?key|credential|private_?key|oauth|access_?token|refresh_?token|cookie)$/iu
 
 const StoredEntry = Schema.Struct({ url: Schema.String, body: Schema.String })
@@ -82,8 +85,11 @@ describe('answer store', () => {
               }
             })
             socket.on('framereceived', frame => {
-              const decoded = decodeFrame(String(frame.payload))
-              if (Option.isSome(decoded) && decoded.value.id !== undefined) answered.set(decoded.value.id, decoded.value._tag)
+              // One message may carry several frames.
+              for (const text of framesOf(String(frame.payload))) {
+                const decoded = decodeFrame(text)
+                if (Option.isSome(decoded) && decoded.value.id !== undefined) answered.set(decoded.value.id, decoded.value._tag)
+              }
             })
           })
           yield* Effect.promise(() => first.reload())
@@ -96,6 +102,32 @@ describe('answer store', () => {
             catalogAnswers.filter(answer => answer.endsWith(' Result')),
             [],
             'a catalog the first tab stored came back whole after the reload',
+          )
+
+          // The tab hands its thread lists to the page it loads next, once this one has them.
+          const listAnswers = () =>
+            [...sent].filter(([, operation]) => tabKept.includes(operation)).map(([id, operation]) => `${operation} ${answered.get(id)}`)
+          const listsAnswered = Effect.sync(listAnswers).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('100 millis'),
+              until: answers => answers.length > 0 && answers.every(answer => !answer.endsWith(' undefined')),
+            }),
+            Effect.timeout('30 seconds'),
+          )
+          yield* listsAnswered
+          sent.clear()
+          answered.clear()
+          yield* Effect.promise(() => first.reload())
+          const reloadedLists = yield* listsAnswered
+          assert.include(reloadedLists, 'threads.list NotModified', `the reloaded page's list reads: ${reloadedLists.join(', ')}`)
+          assert.isNull(yield* Effect.promise(() => first.evaluate(() => sessionStorage.getItem('notrecode.tab-answers'))), 'taken once')
+
+          // Their answers name threads, and a setup check may read a secret: none of them is in the device's lasting store.
+          const onDevice = (yield* storedEntries(first)).map(entry => decodeURIComponent(entry.url))
+          assert.deepStrictEqual(
+            onDevice.filter(key => notOnDevice.some(operation => key.includes(`\n${operation}\n`))),
+            [],
+            'an answer kept for this page or tab only reached the device',
           )
         }),
       { timeout: 180_000 },

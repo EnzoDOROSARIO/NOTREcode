@@ -27,7 +27,7 @@ describe('the host status items', () => {
       const client = KernelClient.of({
         participant: { id: 'local', kind: 'human' },
         invoke: () => Effect.die('unused'),
-        invokeById: id => Effect.sync(() => (calls.push(id), { settings: [] })),
+        invokeById: id => Effect.sync(() => (calls.push(id), { values: {} })),
         stream: operation =>
           Stream.suspend(() => {
             calls.push(operation.id)
@@ -55,7 +55,7 @@ describe('the host status items', () => {
         Effect.retry(Schedule.spaced('10 millis')),
         Effect.timeout('5 seconds'),
       )
-      assert.deepStrictEqual(calls.toSorted(), ['config.get', 'host.status'])
+      assert.deepStrictEqual(calls.toSorted(), ['config.values', 'host.status'])
     }).pipe(Effect.scoped),
   )
 })

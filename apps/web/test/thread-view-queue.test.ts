@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Option, Predicate } from 'effect'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
-import { openThread, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import { SteerAnswer } from '@notrecode/threads/web/thread-send'
+import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
  * A message with pictures sent while a turn runs (plans/work/claude-runtime.md S6): the whole message goes to the

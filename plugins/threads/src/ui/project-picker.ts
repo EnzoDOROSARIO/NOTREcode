@@ -11,6 +11,7 @@ import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { HostCall } from '@notrecode/web-plugin/host-call'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { projectName, projectNames } from './project-names.ts'
@@ -445,16 +446,13 @@ const FocusElement = Command.make('project-picker/FocusElement', { args: { id: S
   Effect.sync(() => document.getElementById(id)?.focus()).pipe(Effect.as(Component.noop)),
 )
 
-/** `threads.projectTiles` (`config.get`, read-only, one key): a server that cannot say keeps the rows. */
+/** `threads.projectTiles`: a server that cannot say keeps the rows. */
 const projectTilesKey = 'threads.projectTiles'
-const ConfiguredProjectTiles = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 const readProjectTiles = Stream.fromEffect(
-  Effect.gen(function* () {
-    const answer = yield* KernelClient.use(client => client.invokeById('config.get', { keys: [projectTilesKey] }, { readOnly: true }))
-    const { settings } = yield* Schema.decodeUnknownEffect(ConfiguredProjectTiles)(answer)
-
-    return PickerMessage.LoadedProjectTiles({ projectTiles: settings[0]?.value === true })
-  }).pipe(Effect.catch(() => Effect.succeed(PickerMessage.LoadedProjectTiles({ projectTiles: false })))),
+  readSettings([projectTilesKey]).pipe(
+    Effect.map(([value]) => PickerMessage.LoadedProjectTiles({ projectTiles: value === true })),
+    Effect.catch(() => Effect.succeed(PickerMessage.LoadedProjectTiles({ projectTiles: false }))),
+  ),
 )
 
 const PickerDef = Html.component({ name: 'ProjectPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: ProjectPickerEvents })

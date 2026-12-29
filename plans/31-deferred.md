@@ -1393,6 +1393,17 @@ From the comparison with Pi Roam, [the plan](work/pages-that-remember.md):
 | Backups on a schedule from one switch                        | DEFERRED | A trigger that calls `installation.backup` does it today                               | 2026-12-27 |
 | Tools and skills switched per thread, a translated interface | DEFERRED | Nobody asked                                                                           | 2026-12-27 |
 
+## Network traffic (2026-12-23)
+
+| Item                                                         | Status   | Why                                                                                                                                                                                                                                  | Date       |
+| ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| Dropping an update a newer one replaces                      | DEFERRED | Two updates of one row inside a join window both travel. Dropping the first needs the transport to know a row's key                                                                                                                  | 2026-12-23 |
+| Terminal echo outside the join window                        | DEFERRED | While agents run, a typed character's echo can wait up to 30 ms with the frames before it. Nobody has measured it as felt; `server.joinWindowMs: 0` removes it                                                                       | 2026-12-23 |
+| Folding live deltas                                          | DEFERRED | A message that arrives on an open page keeps its words, and a tool payload up to 2 kB per string. The person is often reading it, and a stream already joins its frames                                                              | 2026-12-23 |
+| Shorter message headers and step stamps                      | DEFERRED | Headers are 23 % of a page's raw bytes and `agent.step` 17 %, but they repeat, so deflate leaves 6 % and 4 % to win (calculated on the 60 newest threads). It changes the message contract for little                                | 2026-12-23 |
+| A slower pace for hidden tabs, and updates paced by the page | DEFERRED | A tab nobody looks at could wait 250 to 1,000 ms between updates, and a slow page could say when it is ready. Both need the page to report its state to the server                                                                   | 2026-12-23 |
+| Fewer security headers on the page's hashed files            | DEFERRED | The policy headers repeat on each of the 183 files of a first load, about 39 kB before the browser caches them (calculated). They stay on every file: one rule is safer than a list of exceptions, and a second load does not pay it |
+
 ## One list over separate work plugins: what waits (2026-12-27)
 
 From [one-work-model](work/one-work-model.md).

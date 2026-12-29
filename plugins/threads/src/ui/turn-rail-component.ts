@@ -57,7 +57,7 @@ const drawnOf = (props: typeof TurnRailProps.Type, model: typeof TurnRailModel.T
   railOf({ turns: props.turns, scope: props.turnScope, failedLatest: props.failedLatest, rowSuffix: props.rowSuffix, held: heldOf(props, model) })
 
 const TurnRailMessage = UiSchema.TaggedEnum({
-  Pressed: { messageId: Schema.String, seq: Schema.Number },
+  Pressed: { seq: Schema.Number },
   Scrolled: { current: Schema.String },
   /** The pointer, a finger or the keyboard focus is in the rail: its marks stay as they were drawn. */
   Held: {},
@@ -73,7 +73,7 @@ const TurnRailMessage = UiSchema.TaggedEnum({
 })
 
 const TurnRailEvents = UiSchema.TaggedEnum({
-  Pressed: { messageId: Schema.String, seq: Schema.Number },
+  Pressed: { seq: Schema.Number },
   ScopePicked: { scope: TurnScope },
   /** The filter's last row: the person's messages as a list (`message-list-component.ts`). */
   OpenedMessages: {},
@@ -421,7 +421,7 @@ export const TurnRail = TurnRailDef.make({
   subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
-    Pressed: ($, { messageId, seq }) => $.emit(TurnRailEvents.Pressed({ messageId, seq })),
+    Pressed: ($, { seq }) => $.emit(TurnRailEvents.Pressed({ seq })),
     Scrolled: ($, { current }) => $.evolve({ current }),
     // A hold that still counts is kept: the hand that rests in the rail meets the marks it came to.
     Held: $ => {
@@ -440,7 +440,7 @@ export const TurnRail = TurnRailDef.make({
       // From the mark in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
       const next = at === -1 ? (delta < 0 ? marks.at(-1) : marks[0]) : marks[at + delta]
       // The mark stepped to counts at once: a second press before the scroll is read goes one further.
-      return next === undefined ? $ : $.evolve({ current: next.elementId }).emit(TurnRailEvents.Pressed({ messageId: next.messageId, seq: next.seq }))
+      return next === undefined ? $ : $.evolve({ current: next.elementId }).emit(TurnRailEvents.Pressed({ seq: next.seq }))
     },
   },
   view: (h, model) => {
@@ -571,7 +571,7 @@ export const TurnRail = TurnRailDef.make({
                     .attr('aria-label', scope === 'users' ? mark.title : `${mark.kind}: ${mark.title}`)
                     .attr('aria-description', mark.at > 0 ? TextKit.fullDate({ at: mark.at }) : undefined)
                     .attr('aria-current', mark.elementId === model.current ? 'true' : undefined)
-                    .on('click', TurnRailMessage.Pressed({ messageId: mark.messageId, seq: mark.seq }))
+                    .on('click', TurnRailMessage.Pressed({ seq: mark.seq }))
                     .children(
                       h.span
                         .class(styles.card)

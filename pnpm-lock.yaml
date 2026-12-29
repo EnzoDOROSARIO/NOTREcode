@@ -2237,6 +2237,9 @@ importers:
       '@notrecode/serve-testing':
         specifier: workspace:*
         version: link:../serve-testing
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../ui-scenes
@@ -12969,6 +12972,9 @@ importers:
       '@notrecode/sdk':
         specifier: workspace:*
         version: link:../packages/sdk
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../packages/transport
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../packages/web-testing

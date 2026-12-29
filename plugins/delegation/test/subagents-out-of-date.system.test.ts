@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { Effect, Path } from 'effect'
-import { fill, liveTimeout, openSession, openStatus, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, liveTimeout, onFrames, openSession, openStatus, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A server that answers no read of a thread's subagents for a while, in the real app at 1280 and 390 px (owner 2026-12-26:
@@ -42,8 +42,8 @@ const listen = (page: Page, wire: Wire) =>
           if (wire.silent && /"operation":"delegation\.(?:pageTurnChildren|threadSubagents|running)"/u.test(text)) wire.held.push(() => server.send(message))
           else server.send(message)
         })
-        server.onMessage(message => {
-          if (String(message).includes('"_tag":"Pong"')) wire.pings--
+        onFrames(server, message => {
+          if (message.includes('"_tag":"Pong"')) wire.pings--
           ws.send(message)
         })
       },

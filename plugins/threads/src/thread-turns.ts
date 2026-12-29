@@ -114,8 +114,8 @@ export interface TurnFillOptions {
 }
 
 const Tools = Schema.fromJsonString(Schema.Array(Schema.String))
-/** The failures are the turn's own column (`failed`). */
-const Work = Schema.NullOr(Schema.fromJsonString(TurnWork.mapFields(Struct.omit(['failures']))))
+/** The failures are the turn's own column (`failed`). The message's id is kept, not sent: its place names it. */
+const Work = Schema.NullOr(Schema.fromJsonString(TurnWork.mapFields(fields => ({ id: Schema.String, ...Struct.omit(fields, ['failures']) }))))
 
 const TurnRow = Schema.Struct({
   /** Null for a turn kept before its author was, once its message is in the archive. */
@@ -213,7 +213,6 @@ const turnState = (tools: ReadonlyArray<string>): TurnState => {
 
 /** `whole`: every message of the turn is folded, so its work is known. */
 const toTurn = (row: TurnRow, whole: boolean): TurnSummary => ({
-  id: row.id,
   seq: row.seq,
   at: row.at,
   ...(row.by === null ? {} : { by: row.by }),
@@ -222,7 +221,7 @@ const toTurn = (row: TurnRow, whole: boolean): TurnSummary => ({
   state: turnState(row.tools),
   failed: row.failed !== 0,
   question: row.tools.some(tool => questionTools.has(tool)),
-  ...(whole ? { work: row.work === null ? null : { ...row.work, failures: row.failed } } : {}),
+  ...(whole ? { work: row.work === null ? null : { ...Struct.omit(row.work, ['id']), failures: row.failed } } : {}),
 })
 
 const partOf = (row: typeof FoldedRow.Type): TurnPart => ({

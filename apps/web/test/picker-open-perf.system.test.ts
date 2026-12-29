@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { notreCli, onCalls, openSession, platform, seeAttached, seeGone, stubCli, type Viewport } from '@notrecode/web-testing'
+import { notreCli, onCalls, onFrames, openSession, platform, seeAttached, seeGone, stubCli, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Opening the composer's model picker never freezes the page (owner round 13, r13-img4). A Playwright trace of the
@@ -52,7 +52,7 @@ const holdCatalog = (page: Page, plan: HoldPlan) =>
           if (id !== undefined) watched.add(id)
           server.send(message)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           const held = typeof message === 'string' ? [...watched].find(id => message.includes(`"id":"${id}"`)) : undefined
           if (held === undefined) {
             ws.send(message)

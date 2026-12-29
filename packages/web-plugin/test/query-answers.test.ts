@@ -168,14 +168,16 @@ describe('queryAnswers at mount', () => {
       const events = yield* Queue.unbounded<Schema.Json>()
       const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
       const generations = yield* Queue.unbounded<GenerationInfo>()
+      const replay: Array<boolean | 'latest' | undefined> = []
       const client = KernelClient.of({
         ...countingClient(yield* Ref.make(0)),
         status: SubscriptionRef.changes(status),
         generations: Stream.fromQueue(generations),
         invokeById: () => Ref.update(steps, done => [...done, 'read']).pipe(Effect.andThen(Deferred.await(answer)), Effect.as('ok')),
-        stream: operation =>
+        stream: (operation, _input, options) =>
           Stream.fromQueue(events).pipe(
             Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)),
+            Stream.onStart(Effect.sync(() => void replay.push(options?.replay))),
             Stream.onStart(Ref.update(steps, done => [...done, 'watch'])),
           ),
       })
@@ -187,8 +189,18 @@ describe('queryAnswers at mount', () => {
       yield* TestClock.adjust('10 millis')
       const reads = Ref.get(steps).pipe(Effect.map(done => done.filter(step => step === 'read').length))
 
-      return { steps, answer, events, status, generations, answering, reads }
+      return { steps, answer, events, status, generations, answering, reads, replay }
     })
+
+  it.effect('joins with the last snapshot only when the declaration says it can', () =>
+    Effect.gen(function* () {
+      const declared = yield* mounted({ watchSnapshot: true })
+      const ordinary = yield* mounted()
+      const signals = yield* mounted({ watchSnapshot: false })
+      assert.deepStrictEqual([declared.replay, ordinary.replay, signals.replay], [['latest'], [undefined], [undefined]])
+      for (const view of [declared, ordinary, signals]) yield* Fiber.interrupt(view.answering)
+    }),
+  )
 
   it.effect('opens the watch before the mount read, and a snapshot arriving while that read is in flight reads nothing more', () =>
     Effect.gen(function* () {

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Console, Effect, Fiber, Schema } from 'effect'
-import { fill, openSession, platform, press, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, onFrames, openSession, platform, press, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { windowLimit } from '../src/ui/message-window.ts'
 
 /**
@@ -303,7 +303,7 @@ const heldPages = (page: Page) =>
     const waiting: Array<HeldAnswer & { readonly isHeld: () => void }> = []
     await page.routeWebSocket(/.*/u, socket => {
       const server = socket.connectToServer()
-      const asked = new Map<string, { readonly answer: HeldAnswer & { readonly isHeld: () => void }; readonly frames: Array<string | Buffer> }>()
+      const asked = new Map<string, { readonly answer: HeldAnswer & { readonly isHeld: () => void }; readonly frames: Array<string> }>()
       socket.onMessage(said => {
         for (const [, id = ''] of String(said).matchAll(/"id":"([^"]+)","operation":"messages\.list"/gu)) {
           const answer = waiting.shift()
@@ -311,15 +311,14 @@ const heldPages = (page: Page) =>
         }
         server.send(said)
       })
-      server.onMessage(said => {
-        const text = String(said)
+      onFrames(server, text => {
         const own = [...asked].find(([id]) => text.includes(`"id":"${id}"`))
         if (own !== undefined) {
-          own[1].frames.push(said)
+          own[1].frames.push(text)
           own[1].answer.isHeld()
           return
         }
-        socket.send(said)
+        socket.send(text)
         for (const [id, { answer, frames }] of asked) {
           if (frames.length === 0 || !text.includes(answer.until)) continue
           asked.delete(id)

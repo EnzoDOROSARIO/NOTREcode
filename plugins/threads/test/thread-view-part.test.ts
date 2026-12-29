@@ -6,7 +6,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { earlyDrops } from '@notrecode/threads/web/attachments'
-import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import { SteerAnswer } from '@notrecode/threads/web/thread-send'
+import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage, windowItems } from '@notrecode/threads/timeline'
 import { FindInThread } from '@notrecode/threads/find-in-thread'
 
@@ -894,7 +895,6 @@ const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:
 
 describe('thread view turns', () => {
   const turn = (seq: number, preview = ''): TurnSummary => ({
-    id: `m${seq}`,
     seq,
     at: seq,
     label: `#${seq}`,
@@ -972,20 +972,20 @@ describe('thread view turns', () => {
       received({ _tag: 'Snapshot', thread: 't1', messages: [message(8), message(9)], cursor: 9, earlier: 8 }),
     ).model
     const reveals = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'RevealMessage').map(argsOf)
-    const near = send(open, { _tag: 'OpenedTurn', messageId: message(9).id, seq: 9 })
+    const near = send(open, { _tag: 'OpenedTurn', seq: 9 })
     assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: false, glide: false }, 'put there: no mark and no glide')
     assert.strictEqual(near.model.jumpedTo, message(9).id, 'in the change that draws it')
 
-    const far = send(open, { _tag: 'OpenedTurn', messageId: message(3).id, seq: 3 })
+    const far = send(open, { _tag: 'OpenedTurn', seq: 3 })
     assert.deepStrictEqual(
       [reveals(far), far.commands.map(argsOf)],
-      [[], Array.from({ length: 2 }, () => ({ threadId: 't1', opened: open.opened, messageId: message(3).id, seq: 3, tries: 1 }))],
+      [[], Array.from({ length: 2 }, () => ({ threadId: 't1', opened: open.opened, messageId: '', seq: 3, tries: 1 }))],
     )
     const landed = send(far.model, {
       _tag: 'ReceivedAround',
       threadId: 't1',
       opened: open.opened,
-      messageId: message(3).id,
+      messageId: '',
       seq: 3,
       messages: [message(1), message(2), message(3), message(4)],
       next: 5,
@@ -1704,7 +1704,7 @@ describe('the bounded first page', () => {
     })
     const model = openedOnPage(41)
     const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
-    const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
+    const near = send(here, { _tag: 'OpenedTurn', seq: 130 })
     assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: false, glide: false })
     assert.strictEqual(near.model.jumpedTo, 'm129', 'the view is put at it')
     const linked = send(here, { _tag: 'RevealedMessage', messageId: 'm130', root: 'thread-scroll' })
@@ -1913,7 +1913,6 @@ describe('thread view "Since you left" line', () => {
   it('your last message is found in the turns when no page holds it, and read with one read', () => {
     const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
     const turn = (seq: number, by: string) => ({
-      id: `turn-${seq}`,
       seq,
       at: seq,
       by,
@@ -1927,7 +1926,7 @@ describe('thread view "Since you left" line', () => {
     const known = { ...open, turns: [turn(40, 'alice'), turn(300, 'alice'), turn(900, 'bea')] }
     const asked = send(known, ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' }))
     assert.deepStrictEqual(reads(asked), ['LoadAround'])
-    assert.deepInclude(asked.model.seek, { messageId: 'turn-300', seq: 300 })
+    assert.deepInclude(asked.model.seek, { messageId: '', seq: 300 })
     assert.strictEqual(ThreadViewPart.goingWords(asked.model), 'Going to the message')
     const none = send(open, ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' }))
     assert.isNull(none.model.seek)

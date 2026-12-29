@@ -100,7 +100,8 @@ export type PanelPlacement = typeof PanelPlacement.Type
  * the `watch` subscription, or only on those whose fields equal `watchOnly` (a badge counting one kind of row follows
  * that kind's changes; an event that does not name the field counts), or every 5 min while the page is visible when the kind names none. The watch opens before the first
  * read, and its first event is taken for the snapshot that read answers: `watchSnapshot: false` names a watch that sends
- * none (one that streams only what changes from now), so any event before that read answers reads again. Zero
+ * none (one that streams only what changes from now), so any event before that read answers reads again. Set
+ * `watchSnapshot: true` when the last event can serve as that first snapshot for another reader of the open watch. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
  * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
  * the revisions to fetch, otherwise the revisions a restart runs).

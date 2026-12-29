@@ -10,25 +10,20 @@ import {
   Thread,
   ThreadArchived,
   ThreadNotFound,
-  ThreadParentRefused,
-  ThreadProjectUnavailable,
   ThreadsStorageFailure,
   ThreadTitleChanged,
   Title,
   messagesList,
-  messagesSend,
   messagesWatch,
-  threadsCreate,
-  threadsCreateTemporary,
-  threadsReplay,
   threadsTurns,
   threadsWatch,
   ThreadFork,
+  ThreadReplay,
 } from './follow-contracts.ts'
 import { ModelChange, ModelRef } from './model-changes.ts'
+import { ThreadParentRefused, ThreadProjectUnavailable, messagesSend, threadsCreate, threadsCreateTemporary } from './send-contracts.ts'
 
 export {
-  AttachmentInput,
   Message,
   MessageAnchor,
   MessageAttachmentFailed,
@@ -45,8 +40,6 @@ export {
   ThreadFork,
   ThreadImport,
   ThreadNotFound,
-  ThreadParentRefused,
-  ThreadProjectUnavailable,
   ThreadReplay,
   ThreadsEvent,
   ThreadsStorageFailure,
@@ -56,17 +49,14 @@ export {
   TurnWork,
   messageAnchorKind,
   messagesList,
-  messagesSend,
   messagesWatch,
   cutOffLine,
   cutOffPartKind,
   participantKinds,
-  threadsCreate,
-  threadsCreateTemporary,
-  threadsReplay,
   threadsTurns,
   threadsWatch,
 } from './follow-contracts.ts'
+export { AttachmentInput, messagesSend, ThreadParentRefused, ThreadProjectUnavailable, threadsCreate, threadsCreateTemporary } from './send-contracts.ts'
 export { ModelChange, ModelChanges, modelChangePartKind, ModelRef } from './model-changes.ts'
 export { Interrupt, Interrupts, interruptPartKind } from './interrupts.ts'
 export { RemoteStalls, remoteStallPartKind } from './remote-stalls.ts'
@@ -508,6 +498,22 @@ export const ThreadModel = Schema.Struct({
   origin: Schema.Literals(['own', 'inherited', 'overridden']),
 })
 export type ThreadModel = typeof ThreadModel.Type
+
+export const threadsReplay = defineOperation({
+  id: 'threads.replay',
+  kind: 'query',
+  // A tool call is an edit when its operation is a write, read from every registered operation: one left out reads as no edit.
+  callsOthersById: true,
+  exposure: ['default'],
+  description:
+    "What happened in a thread, oldest first, as replay markers: turns, tool calls (start, end, failed), file edits, model switches and approvals, each with who did it and the last message seq the transcript holds at it. Read as the caller, through the same redactions as `messages.list`. `through` is the last seq read, the replay's frozen end. Read-only.",
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread to replay.' }),
+    through: Schema.optionalKey(Seq).annotate({ description: 'Stop at this seq instead of the newest message: the end of a replay opened earlier.' }),
+  }),
+  output: ThreadReplay,
+  error: ReadError,
+})
 
 export const threadsModel = defineOperation({
   id: 'threads.model',

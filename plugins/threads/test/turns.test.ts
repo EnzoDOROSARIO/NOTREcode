@@ -119,6 +119,11 @@ describe('threads.turns', () => {
       const clipped = yield* turns(kernel, thread.id)
       assert.strictEqual(clipped.turns.at(-1)?.label.length, 120)
       assert.match(clipped.turns.at(-1)?.label ?? '', /…$/u)
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('a'.repeat(400))] }).pipe(withInvocation(agent))
+      const answered = yield* turns(kernel, thread.id)
+      // The place names the turn: a message id is 36 random characters no compression shortens, on every row.
+      assert.deepStrictEqual(Object.keys(answered.turns[0] ?? {}).sort(), ['at', 'by', 'failed', 'label', 'preview', 'question', 'seq', 'state', 'work'])
+      assert.notProperty(answered.turns.at(-1)?.work, 'id')
     }).pipe(Effect.provide(database)),
   )
 

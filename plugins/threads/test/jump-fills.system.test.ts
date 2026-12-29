@@ -77,7 +77,7 @@ const proxied = (page: Page, link: Link) =>
         const server = ws.connectToServer()
         onCalls(ws, message => {
           const text = message.toString()
-          if (link.held && text.includes('"messages.list"') && !text.includes('"around"')) {
+          if (link.held && text.includes('"messages.list"') && !text.includes('"around')) {
             link.asked.push({ order: /"order":"(\w+)"/u.exec(text)?.[1] ?? 'none', cursor: Number(/"cursor":(\d+)/u.exec(text)?.[1] ?? 0) })
             return
           }

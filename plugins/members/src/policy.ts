@@ -123,6 +123,7 @@ export const defaultOperationRights = {
   'deviceCockpit.screenshot': 'read',
   'turns.summary': 'read',
   'ui.contextCards': 'read',
+  'ui.contextCardsLate': 'read',
   'ui.threadBands': 'read',
   'runs.replay': 'read',
   'shareLinks.preview': 'read',

@@ -6,13 +6,13 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Exit, Fiber, Queue, Ref, Schema, Scope, Stream } from 'effect'
+import { Deferred, Duration, Effect, Exit, Fiber, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
 import { makeConnectionRegistry, type SessionRecord } from '../src/connections.ts'
 import { Unauthenticated } from '../src/errors.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
-import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
+import { type Authenticated, JoinWindow, layerStaticTokens, serve } from '../src/index.ts'
 
 /**
  * A press whose page goes away: the frame reached the server whole, and the socket closed before the work ended. A
@@ -38,7 +38,7 @@ const leavingTail = defineOperation({ id: 'test.leaving.tail', kind: 'mutation',
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 
 /** What one case reads: the write started, the gate that holds it, and the row it reaches at its end. */
-const harness = (options: { readonly maxInFlight?: number } = {}) =>
+const harnessOf = (options: { readonly window: Duration.Duration; readonly maxInFlight?: number }) =>
   Effect.gen(function* () {
     const registry = yield* makeConnectionRegistry()
     const closed = yield* Queue.unbounded<SessionRecord>()
@@ -181,9 +181,17 @@ const harness = (options: { readonly maxInFlight?: number } = {}) =>
       port: 0,
       connections: registry,
       ...(options.maxInFlight === undefined ? {} : { maxInFlight: options.maxInFlight }),
-    }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)), Scope.provide(serverScope))
+    }).pipe(
+      Effect.provideService(Kernel, kernel),
+      Effect.provideService(JoinWindow, options.window),
+      Effect.provide(layerStaticTokens(tokens)),
+      Scope.provide(serverScope),
+    )
     yield* Effect.addFinalizer(() => Scope.close(serverScope, Exit.void).pipe(Effect.ignore, Effect.timeoutOption('5 seconds'), Effect.asVoid))
     const make = yield* Effect.service(Socket.WebSocketConstructor)
+
+    // Only a client that reads joined messages is served with the window; without one, the version before it.
+    const protocol = Duration.isZero(options.window) ? 5 : 6
 
     /** One connection of its own, as a page's tab opens one: its socket, what the server says, and the server's close. */
     const open = (token = 'alice-token') =>
@@ -192,11 +200,12 @@ const harness = (options: { readonly maxInFlight?: number } = {}) =>
         const heard = yield* Queue.unbounded<string>()
         socket.addEventListener('message', event => Queue.offerUnsafe(heard, String(event.data)))
         yield* Effect.callback<void>(resume => socket.addEventListener('open', () => resume(Effect.void), { once: true }))
-        socket.send(encodeClientFrame({ _tag: 'Hello', token, protocol: { min: 5, max: 5 } }))
+        socket.send(encodeClientFrame({ _tag: 'Hello', token, protocol: { min: protocol, max: protocol } }))
         const welcome = yield* Queue.take(heard).pipe(Effect.timeout('5 seconds'))
         assert.strictEqual((yield* decodeServerFrame(welcome))._tag, 'Welcome')
 
         return {
+          heard,
           send: socket.send.bind(socket),
           close: Effect.sync(() => socket.close(1000)),
           /** Frames a page's tab writes and leaves in one turn: what the server may read either way. */
@@ -272,7 +281,12 @@ const stayedUnset = (deferred: Deferred.Deferred<void>) =>
     Effect.orElseSucceed(() => true),
   )
 
-describe('a write whose caller left', () => {
+describe.each([
+  { sent: 'each frame as its own message', window: Duration.zero },
+  { sent: 'frames joined within 50 ms', window: Duration.millis(50) },
+])('a write whose caller left, $sent', ({ window }) => {
+  const harness = (options: { readonly window?: Duration.Duration; readonly maxInFlight?: number } = {}) => harnessOf({ window, ...options })
+
   it.layer(NodeSocket.layerWebSocketConstructor, { excludeTestServices: true })(it => {
     it.effect('runs a mutation to its end after the caller left, once the server has ended the connection', () =>
       Effect.gen(function* () {
@@ -543,6 +557,45 @@ describe('a write whose caller left', () => {
         yield* arrived(readEnded, 'the end of the stream')
         assert.isFalse(yield* Ref.get(readCompleted), 'the stream was interrupted, not completed')
         assert.strictEqual(registry.snapshot().length, 0, 'no session is left open for that connection')
+      }),
+    )
+
+    it.effect('runs a mutation to its end when its caller left while the window was open', () =>
+      Effect.gen(function* () {
+        // A minute, so the window the first element opens is surely still open when the page leaves and the write ends.
+        const { open, closed, gate, started, ended } = yield* harness({ window: Duration.minutes(1) })
+        const page = yield* open()
+        page.send(encodeClientFrame({ _tag: 'Invoke', id: 'w4', operation: leavingWrite.id, input: {} }))
+        yield* arrived(started, 'the write')
+        page.send(encodeClientFrame({ _tag: 'Stream', id: 's3', operation: leavingRead.id, input: {} }))
+        yield* Queue.take(page.heard).pipe(Effect.timeout('5 seconds'))
+        yield* page.close
+        yield* serverEnded(closed)
+        yield* Deferred.succeed(gate, undefined)
+        yield* arrived(ended, 'the end of the write')
+      }),
+    )
+
+    // The answer to a refused call has nobody left to read it. It must not end the closing step either, which still owes
+    // the running writes their wait.
+    it.effect('keeps the running writes when a queued call is refused as the page leaves', () =>
+      Effect.gen(function* () {
+        const { open, closed, gate2, tailBoth, tailBothDone, tailInterrupted } = yield* harness({ maxInFlight: 64 })
+        const page = yield* open()
+        for (const id of ['t1', 't2']) page.send(encodeClientFrame({ _tag: 'Invoke', id, operation: leavingTail.id, input: {} }))
+        yield* arrived(tailBoth, 'both writes')
+        // The reads take the loop a turn each, so the close arrives before the second message starts; its last calls find
+        // no place among the 64 and are refused.
+        const reads = Array.from({ length: 40 }, (_, index) => ({ _tag: 'Stream' as const, id: `r${index}`, operation: leavingRead.id, input: {} }))
+        const writes = Array.from({ length: 24 }, (_, index) => ({ _tag: 'Invoke' as const, id: `q${index}`, operation: leavingJoined.id, input: {} }))
+        yield* page.sendThenClose([
+          encodeClientFrame({ _tag: 'Joined', id: 'batch4', calls: reads }),
+          encodeClientFrame({ _tag: 'Joined', id: 'batch5', calls: writes }),
+        ])
+        yield* serverEnded(closed)
+        assert.isTrue(yield* stayedUnset(tailInterrupted), 'the running writes are kept')
+        yield* Deferred.succeed(gate2, undefined)
+        yield* arrived(tailBothDone, 'the end of both running writes')
       }),
     )
 

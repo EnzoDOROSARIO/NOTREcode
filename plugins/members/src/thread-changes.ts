@@ -453,7 +453,7 @@ export const makeThreadChanges = (options: ThreadChangesOptions): ReadonlyArray<
         return row.thread === undefined ? Effect.succeed(false) : knows(who, row.thread)
       }),
     ),
-    ...['config.get', 'config.search', 'config.diff', 'config.resolve'].map(readsSettings),
+    ...['config.get', 'config.values', 'config.search', 'config.diff', 'config.resolve'].map(readsSettings),
     // The feed says that a setting changed, so a page reads it again; a thread's value stays with who may read it there.
     contributeEach({
       select: operation => operation.id === 'config.changes',

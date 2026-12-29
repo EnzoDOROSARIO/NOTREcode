@@ -11,7 +11,7 @@ import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } fro
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
 import { messagesWatch, ThreadNotFound } from '@notrecode/threads/contracts'
 import { openThread, ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
-import type { SceneFixtureEntry } from '@notrecode/web-testing/scenes/contracts'
+import type { SceneFixtureEntry, SceneReply } from '@notrecode/web-testing/scenes/contracts'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
@@ -102,14 +102,15 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
 
 const Host = hostWith('ThreadPanelHost', model => model)
 
-/** The two new-page settings as the server answers `config.get`, one setting per key in order. */
-const newPageSettings = (heading: boolean, tint: boolean): ReadonlyArray<SceneFixtureEntry> => [
-  {
-    operation: 'config.get',
-    input: { keys: ['threads.newPageHeading', 'threads.newPageTint'] },
-    reply: { ok: true, output: { settings: [{ value: heading }, { value: tint }] } },
-  },
-]
+type Settings = Readonly<Record<string, boolean | string>>
+
+const newPageSettings = (heading: boolean, tint: boolean) => ({ 'threads.newPageHeading': heading, 'threads.newPageTint': tint })
+
+/** `config.values` as the server answers it: every setting this page's views draw, by key and value only. */
+const answerSettings =
+  (settings: Settings) =>
+  (operation: string): SceneReply | undefined =>
+    operation === 'config.values' ? { ok: true, output: { values: { ...settings } } } : undefined
 
 const alphaPicture = 'data:image/png;base64,iVBORw0KGgo='
 
@@ -156,13 +157,7 @@ const NewPageNoProjectHost = newPageHost('ThreadPanelNewPageNoProjectHost', '')
 const NewPagePhoneHost = newPageHost('ThreadPanelNewPagePhoneHost', '/srv/alpha', true)
 
 /** `threads.phoneHeader: 'project'` answered for an open thread's phone panel. */
-const phoneHeaderProject: ReadonlyArray<SceneFixtureEntry> = [
-  {
-    operation: 'config.get',
-    input: { keys: ['threads.phoneHeader'] },
-    reply: { ok: true, output: { settings: [{ value: 'project' }] } },
-  },
-]
+const phoneHeaderProject = { 'threads.phoneHeader': 'project' }
 const OpenPhoneHost = hostWith('ThreadPanelOpenPhoneHost', model => ({ ...model, phoneHeader: 'project' }), true)
 
 /** The run parked on a question its agent asked, as the run control holds it once the question view loaded. */
@@ -253,9 +248,9 @@ const BatchHost = hostWith('ThreadPanelBatchHost', model => {
   }
 })
 
-const mountWith = (host: typeof FailedHost, scene: string, fixtures: ReadonlyArray<SceneFixtureEntry> = []) =>
+const mountWith = (host: typeof FailedHost, scene: string, fixtures: ReadonlyArray<SceneFixtureEntry> = [], settings: Settings = {}) =>
   Effect.gen(function* () {
-    const kernel = Layer.succeed(KernelClient, KernelClient.of((yield* SceneKernel.make({ scene, fixtures })).client))
+    const kernel = Layer.succeed(KernelClient, KernelClient.of((yield* SceneKernel.make({ scene, fixtures, call: answerSettings(settings) })).client))
     const element = document.createElement('div')
     document.body.append(element)
     yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
@@ -264,6 +259,7 @@ const mountWith = (host: typeof FailedHost, scene: string, fixtures: ReadonlyArr
     return element
   })
 
+// The tests that read settings run on the live clock: the page waits a moment to join its views' reads into one.
 describe('the thread panel part drawn by an Effect UI host', () => {
   const dot = { name: 'dot.txt', mediaType: 'text/plain', size: 1, dataUrl: 'data:text/plain;base64,Lg==' }
   const row = {
@@ -609,9 +605,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('a new page with both settings off draws as today: no heading, no mark and no project hue', () =>
+  it.live('a new page with both settings off draws as today: no heading, no mark and no project hue', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageOffHost, 'thread-panel-new-off', newPageSettings(false, false))
+      const element = yield* mountWith(NewPageOffHost, 'thread-panel-new-off', [], newPageSettings(false, false))
       const panel = yield* appeared(element, '[data-thread-panel=""][data-thread-empty="true"]')
       yield* appeared(element, '[data-part="composer-card"]')
       assert.isNull(panel.querySelector('[data-part="new-page-heading"]'), 'no heading when the setting is off')
@@ -620,9 +616,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('a new page with the heading and tint on draws the project mark, the project heading and its hue', () =>
+  it.live('a new page with the heading and tint on draws the project mark, the project heading and its hue', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-on', newPageSettings(true, true))
+      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-on', [], newPageSettings(true, true))
       const heading = yield* appeared(element, '[data-part="new-page-heading"] h2', 'What should change in alpha?')
       const panel = heading.closest('[data-thread-panel]')
       assert.instanceOf(panel, HTMLElement)
@@ -636,9 +632,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('the heading draws the project’s picture once it is read, and the badge of a project that has none', () =>
+  it.live('the heading draws the project’s picture once it is read, and the badge of a project that has none', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-picture', [...newPageSettings(true, true), ...projectPictures])
+      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-picture', [...projectPictures], newPageSettings(true, true))
       const picture = yield* appeared(element, '[data-part="new-page-heading"] [data-project-mark="icon"] img')
       assert.strictEqual(picture.getAttribute('src'), alphaPicture)
       const chose = element.querySelector('#chose-gamma')
@@ -648,9 +644,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('a new page without a project says "What should change?" with no mark and no tint', () =>
+  it.live('a new page without a project says "What should change?" with no mark and no tint', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageNoProjectHost, 'thread-panel-new-no-project', newPageSettings(true, true))
+      const element = yield* mountWith(NewPageNoProjectHost, 'thread-panel-new-no-project', [], newPageSettings(true, true))
       const heading = yield* appeared(element, '[data-part="new-page-heading"] h2', 'What should change?')
       const panel = heading.closest('[data-thread-panel]')
       assert.instanceOf(panel, HTMLElement)
@@ -659,9 +655,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('only the heading on with a project draws the mark but no tint hue on the panel', () =>
+  it.live('only the heading on with a project draws the mark but no tint hue on the panel', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageHeadingOnlyHost, 'thread-panel-new-heading-only', newPageSettings(true, false))
+      const element = yield* mountWith(NewPageHeadingOnlyHost, 'thread-panel-new-heading-only', [], newPageSettings(true, false))
       const heading = yield* appeared(element, '[data-part="new-page-heading"] h2', 'What should change in alpha?')
       const panel = heading.closest('[data-thread-panel]')
       assert.instanceOf(panel, HTMLElement)
@@ -670,9 +666,9 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('changing the project updates the heading and the tint hue at once, and sending the first message leaves both with the empty state', () =>
+  it.live('changing the project updates the heading and the tint hue at once, and sending the first message leaves both with the empty state', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-change-project', newPageSettings(true, true))
+      const element = yield* mountWith(NewPageOnHost, 'thread-panel-new-change-project', [], newPageSettings(true, true))
       const before = yield* appeared(element, '[data-part="new-page-heading"] h2', 'What should change in alpha?')
       const panel = before.closest('[data-thread-panel]')
       assert.instanceOf(panel, HTMLElement)
@@ -695,15 +691,16 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect(
+  it.live(
     'on a phone the new page with the heading on shows the project picture in its chooser and keeps the machine, with the default works choice out of the row',
     () =>
       Effect.gen(function* () {
-        const element = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-phone', [
-          ...newPageSettings(true, true),
-          ...projectPictures,
-          startOptions('folder', ''),
-        ])
+        const element = yield* mountWith(
+          NewPagePhoneHost,
+          'thread-panel-new-phone',
+          [...projectPictures, startOptions('folder', '')],
+          newPageSettings(true, true),
+        )
         const picture = yield* appeared(element, '[data-part="start-bar-row"] [data-project-chip] [data-project-mark="icon"] img')
         assert.strictEqual(picture.getAttribute('src'), alphaPicture)
         yield* appeared(element, '[data-part="start-bar-row"] button[data-start-host]')
@@ -712,53 +709,51 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       }).pipe(Effect.scoped),
   )
 
-  it.effect('on a phone with the heading on, a chosen workspace stays on the chooser row', () =>
+  it.live('on a phone with the heading on, a chosen workspace stays on the chooser row', () =>
     Effect.gen(function* () {
-      const element = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-phone-workspace', [
-        ...newPageSettings(true, true),
-        startOptions('workspace', 'main'),
-      ])
+      const element = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-phone-workspace', [startOptions('workspace', 'main')], newPageSettings(true, true))
       const where = yield* appeared(element, '[data-part="start-bar-row"] button[data-start-where="workspace"]')
       assert.isFalse(where.hasAttribute('hidden'), 'a workspace that is not the default stays on the row')
       assert.include(where.textContent ?? '', 'New workspace · main')
     }).pipe(Effect.scoped),
   )
 
-  it.effect('with the heading off or on a wide page the chooser row draws as today: the folder icon and the works chip in place', () =>
+  it.live('with the heading off or on a wide page the chooser row draws as today: the folder icon and the works chip in place', () =>
     Effect.gen(function* () {
-      const off = yield* mountWith(NewPageOffHost, 'thread-panel-new-phone-off', [
-        ...newPageSettings(false, false),
-        ...projectPictures,
-        startOptions('folder', ''),
-      ])
+      const off = yield* mountWith(
+        NewPageOffHost,
+        'thread-panel-new-phone-off',
+        [...projectPictures, startOptions('folder', '')],
+        newPageSettings(false, false),
+      )
       const offWhere = yield* appeared(off, '[data-part="start-bar-row"] button[data-start-where="folder"]')
       assert.isFalse(offWhere.hasAttribute('hidden'))
       assert.isNull(off.querySelector('[data-part="start-bar-row"] [data-project-chip] [data-project-mark]'), 'no project mark without the heading')
-      const wide = yield* mountWith(NewPageOnHost, 'thread-panel-new-wide', [...newPageSettings(true, true), ...projectPictures, startOptions('folder', '')])
+      const wide = yield* mountWith(NewPageOnHost, 'thread-panel-new-wide', [...projectPictures, startOptions('folder', '')], newPageSettings(true, true))
       const wideWhere = yield* appeared(wide, '[data-part="start-bar-row"] button[data-start-where="folder"]')
       assert.isFalse(wideWhere.hasAttribute('hidden'), 'a wide page keeps the works chip in the row')
       assert.isNull(wide.querySelector('[data-part="start-bar-row"] [data-project-chip] [data-project-mark]'), 'only a phone shows the picture in the chooser')
     }).pipe(Effect.scoped),
   )
 
-  it.effect('a phone New page with the heading on marks its panel for the quiet controls, and only there', () =>
+  it.live('a phone New page with the heading on marks its panel for the quiet controls, and only there', () =>
     Effect.gen(function* () {
-      const on = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-quiet-on', newPageSettings(true, false))
+      const on = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-quiet-on', [], newPageSettings(true, false))
       yield* appeared(on, '[data-thread-panel=""][data-new-page-choosers]')
-      const off = yield* mountWith(NewPageOffHost, 'thread-panel-new-quiet-off', newPageSettings(false, false))
+      const off = yield* mountWith(NewPageOffHost, 'thread-panel-new-quiet-off', [], newPageSettings(false, false))
       yield* appeared(off, '[data-thread-panel=""][data-thread-empty="true"]')
       assert.isNull(off.querySelector('[data-thread-panel][data-new-page-choosers]'), 'the quiet marker follows the heading setting')
-      const wide = yield* mountWith(NewPageOnHost, 'thread-panel-new-quiet-wide', newPageSettings(true, true))
+      const wide = yield* mountWith(NewPageOnHost, 'thread-panel-new-quiet-wide', [], newPageSettings(true, true))
       yield* appeared(wide, '[data-thread-panel=""][data-thread-empty="true"]')
       assert.isNull(wide.querySelector('[data-thread-panel][data-new-page-choosers]'), 'a wide page keeps today’s composer')
     }).pipe(Effect.scoped),
   )
 
-  it.effect('the phone composer names the quiet placeholder on a New page and an idle open thread', () =>
+  it.live('the phone composer names the quiet placeholder on a New page and an idle open thread', () =>
     Effect.gen(function* () {
-      const fresh = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-placeholder', newPageSettings(true, true))
+      const fresh = yield* mountWith(NewPagePhoneHost, 'thread-panel-new-placeholder', [], newPageSettings(true, true))
       yield* appeared(fresh, '[data-part="composer-editor"][data-quiet-placeholder="Describe it in your words"]')
-      const open = yield* mountWith(OpenPhoneHost, 'thread-panel-open-placeholder', phoneHeaderProject)
+      const open = yield* mountWith(OpenPhoneHost, 'thread-panel-open-placeholder', [], phoneHeaderProject)
       yield* appeared(open, '[data-part="composer-editor"][data-quiet-placeholder="Reply"]')
     }).pipe(Effect.scoped),
   )

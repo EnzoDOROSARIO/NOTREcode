@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { answerPictures } from '@notrecode/threads/web/answer-files'
+import { answerPictures } from '@notrecode/threads/web/answer-pictures'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'

@@ -1,7 +1,7 @@
 import { HtmlFiles } from '@effect/ui/html'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { Effect, Option, Predicate, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Predicate, Schema, Stream } from 'effect'
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
@@ -212,6 +212,19 @@ const notAPicture = (id: string, artifact: { readonly mediaType: string; readonl
   Effect.fail(
     new NotAPicture({ id, mediaType: artifact.mediaType, name: artifact.name ?? id.slice(0, 12), hint: 'Press the file to open it in File preview.' }),
   )
+
+class ImageNotSent extends Schema.TaggedError<ImageNotSent>()('ImageNotSent', { message: Schema.String, hint: Schema.String }) {}
+
+/** A drawn picture whose address failed, read again for a fresh one; an address still valid that fails is refused, never read in a loop. */
+export const refreshImage = Effect.fn('image refresh')(function* (
+  client: KernelClient['Service'],
+  input: { readonly uri: string; readonly src: string; readonly threadId: string },
+) {
+  if (!ImageHandles.expired({ src: input.src, now: yield* Clock.currentTimeMillis }))
+    return yield* Effect.fail(new ImageNotSent({ message: 'The server did not send this picture.', hint: 'reload the page' }))
+
+  return yield* loadImage(client, { uri: input.uri, threadId: input.threadId, size: 'thumbnail', fresh: true })
+})
 
 /** The paths of `paths` a read would refuse, each with the refusal said as the hover card says it, in one call. */
 export const checkImages = Effect.fn('images check')(function* (

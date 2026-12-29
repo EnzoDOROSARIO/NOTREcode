@@ -6,12 +6,15 @@ import type { Effect, Option, Scope } from 'effect'
  * page's generated `web-clients.gen.ts` and built before the page connects. `wrap` takes the connected client and returns
  * the one the page reads through; `forget` empties what the part keeps on the device once the server refuses the token.
  * `readsAtOnce` names the reads a person looks at while they arrive: they leave at once, never behind the page's side
- * reads. A part this browser cannot run builds to none.
+ * reads. `keptInTab` names the reads a reload mostly hears unchanged: this tab keeps their answers for its next page, which
+ * asks the server whether they still hold, so never one whose answer can carry a credential. A part this browser cannot run
+ * builds to none.
  */
 interface WebClientPart {
   readonly wrap: (client: TransportClient) => Effect.Effect<TransportClient, never, Scope.Scope>
   readonly forget: Effect.Effect<void>
   readonly readsAtOnce?: ReadonlyArray<string>
+  readonly keptInTab?: ReadonlyArray<string>
 }
 
 export type WebClientModule = Effect.Effect<Option.Option<WebClientPart>, never, Scope.Scope>

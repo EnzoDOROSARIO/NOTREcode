@@ -49,6 +49,7 @@
     "plugins/threads/src/model-changes.ts": 1199,
     "plugins/threads/src/quotes.ts": 1199,
     "plugins/threads/src/remote-stalls.ts": 1199,
+    "plugins/threads/src/send-contracts.ts": 1152,
     "plugins/threads/src/titles.ts": 1152,
     "plugins/threads/src/tool-content-redaction.ts": 1152
   }

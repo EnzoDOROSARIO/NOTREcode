@@ -4,6 +4,7 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { readThreadSettings } from '@notrecode/web-plugin/setting-reads'
 import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
 
 /** The `web.*` settings by key, as `config.get { plugin: 'web' }` answers them (an unset one carries its default). */
@@ -19,7 +20,12 @@ export const configContracts = loadChunk(() => import('@notrecode/config/contrac
  */
 export const followSettingReads = (client: TransportClient) =>
   configContracts.pipe(
-    Effect.flatMap(contracts => followRead({ client, follow: { read: contracts.configGet.id, changes: contracts.configChanges.id, writes: 'config.' } })),
+    Effect.flatMap(contracts =>
+      Effect.andThen(
+        followRead({ client, follow: { read: contracts.configGet.id, changes: contracts.configChanges.id, writes: 'config.' } }),
+        followRead({ client, follow: { read: contracts.configValues.id, changes: contracts.configChanges.id, writes: 'config.' } }),
+      ),
+    ),
     Effect.ignore,
   )
 
@@ -31,9 +37,8 @@ const follow = (client: TransportClient): Stream.Stream<WebSettings> =>
   Stream.unwrap(
     configContracts.pipe(
       Effect.map(contracts => {
-        const read = client
-          .invoke(contracts.configGet, { plugin: 'web' })
-          .pipe(Effect.map((result): WebSettings => new Map(result.settings.map(setting => [setting.key, setting.value]))))
+        // The values the page draws, and nothing of where each came from: one `config.values` for every `web.*` setting.
+        const read = client.invoke(contracts.configValues, {}).pipe(Effect.map((result): WebSettings => new Map(Object.entries(result.values))))
         const webChanges = changeSignals({ settings: key => key.startsWith('web.'), reloads: true }).pipe(Stream.provideService(KernelClient, client))
         // A failed read keeps the last values.
         return Stream.concat(Stream.make(undefined), webChanges).pipe(Stream.flatMap(() => Stream.fromEffect(read).pipe(Stream.catch(() => Stream.empty))))
@@ -104,6 +109,7 @@ export const followWebSettings = (keys: ReadonlyArray<string>): Stream.Stream<Re
 // What a plugin's panel reads of the same settings (`@notrecode/web-plugin/page-settings`): the `web.*` values it follows,
 // and one thread's setting (a thread's model route) as Settings stores it. A plugin may not depend on `config`
 // (`config → plugin-manager → threads` is a cycle), and the panel moves into `plugins/threads` (`4f-panel`).
+// Where a settings value came from is not a value: `threadSets` alone reads the setting itself.
 const threadSetting = (options: { readonly thread: string; readonly key: string }) =>
   configContracts.pipe(
     Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configGet, { thread: options.thread, key: options.key }))),
@@ -112,7 +118,7 @@ const threadSetting = (options: { readonly thread: string; readonly key: string 
 
 pageSettings.provide({
   follow: followWebSettings,
-  thread: options => Effect.map(threadSetting(options), setting => setting?.value),
+  thread: options => readThreadSettings(options.thread, [options.key]).pipe(Effect.map(([value]) => value)),
   threadSets: options => Effect.map(threadSetting(options), setting => setting?.source === 'thread'),
   setThread: options =>
     configContracts.pipe(

@@ -7,7 +7,7 @@ import { type Message, type MessagesEvent, type ThreadModel, threadsModel } from
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
-import { accountsThread } from '../src/contracts.ts'
+import { accountsList, accountsThread } from '../src/contracts.ts'
 import { RouteChip } from '../src/ui/route-chip.ts'
 
 /**
@@ -78,6 +78,7 @@ describe('the reads of the route chip', () => {
       yield* opened.says({ _tag: 'Delta', message: answer, cursor: 2 })
       yield* PageTime.pass(5_000)
       assert.deepStrictEqual(reads(), [2, 2])
+      assert.notInclude(opened.asked, accountsList.id, 'no routed account needs a display name')
     }).pipe(Effect.scoped),
   )
 })

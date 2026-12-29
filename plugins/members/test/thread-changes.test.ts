@@ -367,6 +367,16 @@ describe('changing a thread’s agent or budget', () => {
           assert.deepStrictEqual(yield* read(alice, 'budgets.status', { thread: theirs }), [])
           for (const who of [alice, bob, guest, dave, root])
             assert.include(JSON.stringify(yield* read(who, 'agentPresets.resolve', { threadId: mine })), 'reviewer', who.participant.id)
+          // `config.values` follows the same reading rules as `config.get`: a thread's model route is answered to whoever may read that thread.
+          assert.strictEqual(
+            yield* answer(dave, 'config.set', {
+              key: 'agent-loop.modelRoute',
+              value: { model: 'scripted/default', account: null, effort: 'high' },
+              thread: theirs,
+            }),
+            'done',
+          )
+          assert.include(JSON.stringify(yield* read(dave, 'config.values', { thread: theirs })), '"effort":"high"')
           for (const who of [alice, bob, erin, guest, agentOf(alice)]) {
             const refused = yield* answer(who, 'agentPresets.resolve', { threadId: theirs })
             assert.include(refused, 'you may read')
@@ -374,6 +384,7 @@ describe('changing a thread’s agent or budget', () => {
             for (const [operation, input, at] of [
               ['config.resolve', { key: setting }, 'threadId'],
               ['config.get', { key: setting }, 'thread'],
+              ['config.values', {}, 'thread'],
               ['config.search', { query: setting }, 'thread'],
               ['config.diff', { plugins: ['agent-presets'] }, 'thread'],
             ] as const)
@@ -383,8 +394,19 @@ describe('changing a thread’s agent or budget', () => {
                 operation,
               )
             assert.notInclude(JSON.stringify(yield* read(who, 'config.get', { key: setting, thread: theirs })), 'reviewer')
+            assert.notInclude(JSON.stringify(yield* read(who, 'config.values', { thread: theirs })), '"effort":"high"')
           }
           assert.include(JSON.stringify(yield* read(bob, 'config.get', { key: setting, thread: mine })), 'reviewer')
+          // A member who may read the thread is answered its model route by `config.values`, as by `config.get`.
+          assert.strictEqual(
+            yield* answer(alice, 'config.set', {
+              key: 'agent-loop.modelRoute',
+              value: { model: 'scripted/default', account: null, effort: 'low' },
+              thread: mine,
+            }),
+            'done',
+          )
+          assert.include(JSON.stringify(yield* read(bob, 'config.values', { thread: mine })), '"effort":"low"')
         }),
       ),
     60_000,

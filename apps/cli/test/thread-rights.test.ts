@@ -83,7 +83,10 @@ describe('what names a thread has a right on it', () => {
                   ({ phase, contribution }) =>
                     contribution.startsWith('members/') &&
                     !contribution.startsWith('members/agent-change-') &&
-                    (phase === 'admit' || (contribution.startsWith('members/filter-') && !id.startsWith('config.'))),
+                    (phase === 'admit' ||
+                      // This read has no key selector. Members removes an unreadable thread before resolving any values.
+                      (phase === 'prepare' && id === 'config.values' && contribution === 'members/narrow-config.values') ||
+                      (contribution.startsWith('members/filter-') && !id.startsWith('config.'))),
                 ),
               })),
               // Declared here and implemented by a plugin that is not part of this set.

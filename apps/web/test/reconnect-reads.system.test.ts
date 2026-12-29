@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Fiber } from 'effect'
-import { onCalls, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { onCalls, onFrames, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -92,7 +92,7 @@ const routesSockets = (page: Page) =>
           if (request !== undefined) link.unanswered.set(request, operation)
           for (const watcher of Array.from(link.watchers)) watcher(operation)
         })
-        server.onMessage(message => {
+        onFrames(server, message => {
           if (link.stalled) return
           const request = requestOf(message)
           if (request !== undefined) link.unanswered.delete(request)

@@ -6,6 +6,7 @@ import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
@@ -71,7 +72,6 @@ import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelModel, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
-import { configContracts } from '../web-settings.ts'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
 /**
@@ -94,10 +94,10 @@ class ReadInstallationRoute extends Command.Service<ReadInstallationRoute>()('Re
       const client = yield* KernelClient
 
       return () =>
-        configContracts.pipe(
-          Effect.flatMap(config => client.invoke(config.configGet, { key: 'agent-loop.modelRoute' })),
-          Effect.map(found => ShellMessage.ReceivedInstallationRoute({ route: Option.getOrNull(readRoute(found.settings[0]?.value)) })),
+        readSettings(['agent-loop.modelRoute']).pipe(
+          Effect.map(([route]) => ShellMessage.ReceivedInstallationRoute({ route: Option.getOrNull(readRoute(route)) })),
           Effect.orElseSucceed(() => ShellMessage.ReceivedInstallationRoute({ route: null })),
+          Effect.provideService(KernelClient, client),
         )
     }),
   )

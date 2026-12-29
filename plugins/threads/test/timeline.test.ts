@@ -1132,6 +1132,7 @@ describe('timeline model changes', () => {
           key: 'part:m5:0',
           kind: 'test.answers',
           messageId: 'm5',
+          seq: 5,
           data: null,
           at: 6,
           text: '[answer] A',

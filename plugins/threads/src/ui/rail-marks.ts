@@ -1,4 +1,5 @@
 import { TurnScope } from './turn-scope.ts'
+import { turnRowId } from '@notrecode/web-plugin/turn-list'
 import type { TurnSummary } from '../contracts.ts'
 import { LongWork } from './long-work.ts'
 import { type RailGroup, RailTurns } from './rail-buckets.ts'
@@ -6,10 +7,9 @@ import { turnKind } from './turn-kind.ts'
 
 /** A mark, as the rail draws it. */
 interface RailMark {
-  /** The oldest turn of the mark, as a row id (`msg-<id>`, scoped to its panel): what a press lands on. */
+  /** The oldest turn of the mark, as a row id (`turnRowId`, scoped to its panel): what a press lands on. */
   readonly elementId: string
-  /** The same turn as `messages.list` names it: what the panel reads around when the page does not hold it. */
-  readonly messageId: string
+  /** The same turn's place in the thread: what the panel reads around when the page does not hold it. */
   readonly seq: number
   /** The mark's own identity and the day it starts on (`2026-12-22`). */
   readonly key: string
@@ -68,7 +68,7 @@ const workOf = ({ first, worked }: RailGroup, runFailed: boolean): Pick<RailMark
   if (worked === null || work === null) return { kind: own, work: null }
   const time = LongWork.worked(work.until - worked.at)
   const detail = { hours: LongWork.hours({ from: worked.at, to: work.until }), counts: LongWork.counts(work), last: work.last }
-  if (worked.id !== first.id) return { kind: own, work: { own: false, said: `Then the agent worked ${time}`, ...detail } }
+  if (worked.seq !== first.seq) return { kind: own, work: { own: false, said: `Then the agent worked ${time}`, ...detail } }
   const said = runFailed ? `Error after ${time}` : `Agent worked ${time}`
   return { kind: said, work: { own: true, said, ...detail } }
 }
@@ -95,8 +95,7 @@ export const railOf = (input: {
   const turns = held === null ? known : known.filter(turn => turn.seq >= held.from && turn.seq <= held.to)
   const slot = held?.slot ?? RailTurns.slotOf(turns)
   const marks = RailTurns.groupsOf(turns, { slot }).map(group => ({
-    elementId: `msg-${group.first.id}${input.rowSuffix}`,
-    messageId: group.first.id,
+    elementId: `${turnRowId(group.first.seq)}${input.rowSuffix}`,
     seq: group.first.seq,
     key: group.key,
     day: group.day,
@@ -105,7 +104,7 @@ export const railOf = (input: {
     turns: group.turns,
     title: group.first.label,
     preview: group.first.preview,
-    ...workOf(group, input.failedLatest && group.first.id === last?.id),
+    ...workOf(group, input.failedLatest && group.first.seq === last?.seq),
     changed: group.changed,
     failed: group.failed,
     question: group.first.question,

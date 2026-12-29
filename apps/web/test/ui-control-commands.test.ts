@@ -130,9 +130,9 @@ describe('the web command catalog', () => {
     assert.isTrue(run('thread.messages', { open: true }, opened).messages.open, 'open: true never closes it')
 
     // A jump closes the list. The reader was at the newest message, which has its own arrow, so there is no way back.
-    const jumped = run('thread.messages.jump', { messageId: 'm1', seq: 1 }, opened)
+    const jumped = run('thread.messages.jump', { seq: 1 }, opened)
     assert.deepEqual(rows(jumped), ['list:false'])
-    const away = { ...jumped, returnTo: { messageId: 'm9', seq: 9 } }
+    const away = { ...jumped, returnTo: { seq: 9 } }
     assert.deepEqual(rows(away), ['list:false', 'back:undefined'])
     assert.isNull(run('thread.messages.back', {}, away).returnTo)
     assert.isFalse(model.threads.p2.messages.open, 'the other panel keeps its own')

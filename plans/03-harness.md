@@ -77,7 +77,7 @@ interned-string columnar is 6.56 MB plain and 837 kB compressed, and leaving the
 with a 5.4–5.7 ms decode. The paging half of this is no longer a candidate — `messages.watch`'s `tail` landed and is
 measured in [`verification/bench/thread-open`](../verification/bench/thread-open/README.md) — so what stays open is narrower: `perMessageDeflate`
 (or a protocol v3 binary codec) for a frame that must stay large, rejected for today's sizes by these numbers, and
-`previews` for a thread that must arrive whole. The Node host has since negotiated `perMessageDeflate` with every browser
+`previews` for a thread that must arrive whole (a page folds since 2026-12-23: `view: 'page'`, [plans/09](09-decisions.md)). The Node host has since negotiated `perMessageDeflate` with every browser
 (`packages/transport/src/node-server.ts`).
 
 **No compression on the same machine (`DECIDED`, 2026-12-25).** A page on the server's own machine gets plain text frames.

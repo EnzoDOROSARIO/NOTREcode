@@ -1,10 +1,14 @@
 import { Effect, type Fiber, Layer, Option, Schema } from 'effect'
 import { Socket } from 'effect/socket'
+import { framesOf, separator } from './frames.ts'
 
 export interface StoredAnswer {
   readonly etag: string
   readonly value: Schema.Json
 }
+
+/** An answer with the key it is held under, which starts with the participant it was given to. */
+export type HeldAnswer = readonly [key: string, answer: StoredAnswer]
 
 /** Where conditional reads keep their answers beyond the page, so a reload or a second tab revalidates instead of reading. */
 export interface AnswerStore {
@@ -53,6 +57,8 @@ export interface ConditionalReads {
   readonly layer: Layer.Layer<Socket.WebSocketConstructor, never, Socket.WebSocketConstructor>
   /** Forgets every answer, in memory and in `store`. */
   readonly clear: Effect.Effect<void>
+  /** The answers in memory of the reads `inTab` names, oldest first: what the page's owner hands to the next page. */
+  readonly tabAnswers: () => ReadonlyArray<HeldAnswer>
 }
 
 /**
@@ -66,9 +72,13 @@ export const makeConditionalReads = (options: {
   readonly revalidate: ReadonlyArray<string>
   /** Reads named like `revalidate`'s whose answers stay in memory: a thread's content never reaches `store`. */
   readonly inMemory?: ReadonlyArray<string>
+  /** Like `inMemory`, and `tabAnswers` gives them out, for a page that reloads. */
+  readonly inTab?: ReadonlyArray<string>
+  /** Answers an earlier page gave out: each is still checked by the server before a view reads it. */
+  readonly held?: ReadonlyArray<HeldAnswer>
   readonly store?: AnswerStore | undefined
 }): ConditionalReads => {
-  const memory = new Map<string, StoredAnswer>()
+  const memory = new Map<string, StoredAnswer>(options.held)
   const clear = Effect.suspend(() => {
     memory.clear()
     return options.store?.clear ?? Effect.void
@@ -134,7 +144,7 @@ export const makeConditionalReads = (options: {
       if (invoke === undefined) return frame
       const names = (patterns: ReadonlyArray<string> | undefined) => patterns?.some(pattern => matches(invoke.operation, pattern)) === true
       const stored = names(options.revalidate)
-      if (!stored && !names(options.inMemory)) return frame
+      if (!stored && !names(options.inMemory) && !names(options.inTab)) return frame
       const key = `${participant}\n${invoke.operation}\n${JSON.stringify(invoke.input ?? null)}`
       return withHeld(key, stored, answer => {
         pending.set(invoke.id, { key, stored, held: answer })
@@ -180,8 +190,9 @@ export const makeConditionalReads = (options: {
         if (type !== 'message') return socket.addEventListener(type, listener, listenerOptions)
         const onMessage = (event: Socket.WebSocketEvent) => {
           if (typeof event.data !== 'string') return listener(event)
-          const frame = answered(event.data)
-          listener(frame === event.data ? event : { type: 'message', data: frame })
+          // A message can hold several frames, and an answer to one of these reads can be any of them.
+          const message = framesOf(event.data).map(answered).join(separator)
+          listener(message === event.data ? event : { type: 'message', data: message })
         }
         listeners.set(listener, onMessage)
         socket.addEventListener(type, onMessage, listenerOptions)
@@ -211,5 +222,6 @@ export const makeConditionalReads = (options: {
       }),
     ),
     clear,
+    tabAnswers: () => [...memory].filter(([key]) => options.inTab?.some(pattern => matches(key.split('\n')[1] ?? '', pattern)) === true),
   }
 }

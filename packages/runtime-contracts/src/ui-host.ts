@@ -8,7 +8,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
 import { exposeTools } from './exposure.ts'
 import { StatusItems } from './status-items.ts'
-import { uiContextCards, uiContextCardsChanges } from './context-cards.ts'
+import { uiContextCards, uiContextCardsChanges, uiContextCardsLate } from './context-cards.ts'
 import { uiStatusItems } from './status-items.ts'
 import { ThreadBands, uiThreadBands, uiThreadBandsChanges } from './thread-bands.ts'
 import { uiModule, UiModuleUnavailable, uiOperations } from './ui.ts'
@@ -201,6 +201,7 @@ const uiHostOperations = [
   uiStatusItems,
   uiContextCards,
   uiContextCardsChanges,
+  uiContextCardsLate,
   uiThreadBands,
   uiThreadBandsChanges,
   uiModule,
@@ -234,6 +235,11 @@ const exposures = exposeTools({
           },
         ],
       },
+    },
+    {
+      _tag: 'Internal',
+      operation: uiContextCardsLate.id,
+      reason: 'the page follows unfinished cards together. The CLI reads them with `notre ui context-cards`',
     },
     {
       _tag: 'Internal',
@@ -306,6 +312,16 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
                 timeoutMillis: input.timeoutMillis,
                 cards: input.cards,
               }),
+            ),
+        }),
+        contribute(uiContextCardsLate).impl({
+          name: 'context-cards',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.map(Kernel, kernel =>
+                ContextCards.late(shared(readBy(kernel)), { threadId: input.threadId, since: input.since ?? null, cards: input.cards }),
+              ),
             ),
         }),
         contribute(uiContextCardsChanges).impl({

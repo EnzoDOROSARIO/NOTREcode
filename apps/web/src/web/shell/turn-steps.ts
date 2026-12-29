@@ -4,6 +4,7 @@ import { webServerTurns } from '@notrecode/paired-servers/contracts'
 import { threadsPersonWaits } from '@notrecode/threads/facts'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import { Effect, Result, Stream } from 'effect'
 
 /** A fleet row sees only agent events, not the paired server's cancelled run lifecycle. */
@@ -173,10 +174,13 @@ export const turnSteps = Stream.unwrap(
             Effect.orElseSucceed(() => null),
           ),
       })
-      const fleet = client.stream(webServerTurns, {}).pipe(
-        Stream.map(event => ({ runId: event.runId, step: turnStepOf(event) })),
-        Stream.catch(() => Stream.empty),
-      )
+      // Another server's threads: followed after the messages of the thread being opened here.
+      const fleet = WaitingLine.of(client)
+        .watch(client.stream(webServerTurns, {}))
+        .pipe(
+          Stream.map(event => ({ runId: event.runId, step: turnStepOf(event) })),
+          Stream.catch(() => Stream.empty),
+        )
       const waits = client.stream(threadsPersonWaits, {}).pipe(Stream.catch(() => Stream.empty))
       const returns = Connection.returns(client).pipe(Stream.as(returned))
       return Stream.merge(heldSteps(Stream.merge(Stream.merge(Stream.merge(Stream.merge(turns, answers), fleet), waits), returns)), pageTurns.answeredHere)

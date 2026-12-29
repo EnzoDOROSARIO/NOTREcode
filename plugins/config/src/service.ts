@@ -534,6 +534,31 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     return { settings: definitions.map(definition => resolveSetting(definition, layers)) }
   })
 
+  /**
+   * The values a page's views draw, and nothing of where each came from: every setting a plugin declared for the page
+   * (`pageSettings`), at the installation with the project's layer, or with `thread` only those a thread may set and the
+   * thread's own value over the installation's. A switched-off plugin holds no definition, so its keys are absent.
+   */
+  const values = Effect.fn('config values')(function* (where: Where) {
+    const layers = yield* readLayers(where)
+    const switched = new Map<string, boolean>()
+    /** A plugin whose switch is off draws nothing: its keys are absent, never an error that fails the others. */
+    const off = (plugin: string) => {
+      const known = switched.get(plugin)
+      if (known !== undefined) return known
+      const switcher = registry.find(`${plugin}.enabled`)
+      const enabled = switcher === undefined || resolveSetting(switcher, layers).value !== false
+      switched.set(plugin, !enabled)
+
+      return !enabled
+    }
+    const declared = registry.settings.filter(
+      definition => definition.page === true && !off(definition.info.plugin) && (where.thread === undefined || definition.info.scopes.includes('thread')),
+    )
+
+    return { values: Object.fromEntries(declared.map(definition => [definition.info.key, resolveSetting(definition, layers).value])) }
+  })
+
   const schema = Effect.fn('config schema')(function* (input: { readonly key?: string | undefined; readonly plugin?: string | undefined }) {
     if (input.key !== undefined) {
       const definition = yield* definitionOf(input.key)
@@ -1538,6 +1563,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   return {
     schema,
     get,
+    values,
     set: (input: Where & { readonly key: string; readonly value: Schema.Json; readonly scope?: WriteScope | undefined }) => change(input),
     unset: (input: Where & { readonly key: string; readonly scope?: WriteScope | undefined }) => change({ ...input, value: undefined }),
     undo,

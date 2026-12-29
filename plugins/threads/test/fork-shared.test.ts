@@ -128,11 +128,9 @@ describe('a fork refers to the messages it starts with', () => {
 
       const all = yield* read(kernel, child)
       for (const at of [3, 5]) {
-        const around = yield* page(kernel, child, { limit: 4, around: all[at - 1]?.id ?? '' })
-        assert.deepStrictEqual(
-          around.messages.map(each => each.seq),
-          [at - 1, at, at + 1, at + 2].filter(seq => seq <= 6),
-        )
+        const wanted = [at - 1, at, at + 1, at + 2].filter(seq => seq <= 6)
+        assert.deepStrictEqual(yield* seqsOf(kernel, child, { limit: 4, around: all[at - 1]?.id ?? '' }), wanted)
+        assert.deepStrictEqual(yield* seqsOf(kernel, child, { limit: 4, aroundSeq: at }), wanted, 'named by its place')
       }
       assert.deepStrictEqual(yield* seqsOf(kernel, child, { around: 'nobody' }), [])
 
@@ -160,7 +158,7 @@ describe('a fork refers to the messages it starts with', () => {
         turns.map(turn => turn.seq).toSorted((left, right) => left - right),
         [1, 3, 5, 7],
       )
-      assert.isTrue(turns.every(turn => all.some(message => message.id === turn.id && message.seq === turn.seq)))
+      assert.isTrue(turns.every(turn => all.some(message => message.seq === turn.seq)))
       assert.deepStrictEqual((yield* kernel.invoke(threadsExport, { threadId: child })).messages, all)
 
       yield* kernel.invoke(threadsArchive, { thread: child })

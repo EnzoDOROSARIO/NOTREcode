@@ -50,7 +50,7 @@ interface WebThreadTab {
   readonly turnScope: TurnScope
   /** The Messages list (`page.thread.messages`), and the place Back returns to after a jump from it. */
   readonly messages: { readonly open: boolean }
-  readonly returnTo: { readonly messageId: string } | null
+  readonly returnTo: { readonly seq: number } | null
   /** Its Status, open over the end of the messages (`page.thread.status`). */
   readonly status: { readonly open: boolean }
   readonly threadView: {

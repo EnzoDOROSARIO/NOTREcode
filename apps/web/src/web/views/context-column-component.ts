@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema, type View } from '@e
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { cardStillReading, ContextCardView, uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
+import { cardStillReading, ContextCardView, uiContextCards, uiContextCardsChanges, uiContextCardsLate } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
@@ -12,7 +12,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity, Meta } from '@notrecode/web-plugin/identity'
-import { Clock, Duration, Effect, Layer, Predicate, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Predicate, Queue, Schema, Stream } from 'effect'
 import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { classes, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -237,7 +237,7 @@ const readBudget = Duration.seconds(15)
 
 /**
  * How long the column waits for its cards before it draws the ones that answered. The rest come in on their own
- * (`LoadLateCards`): on 2026-12-24 twelve cards were ready in 0.2 s and drew after 5.3 s, behind the Branch map's counts.
+ * through one stream. On 2026-12-24 twelve cards were ready in 0.2 s and drew after 5.3 s, behind the Branch map's counts.
  */
 const firstAnswerMillis = 400
 
@@ -258,20 +258,27 @@ const readAsked = Effect.gen(function* () {
     )
 })
 
-/** Reads the late cards. The server shares a query that still runs, so this waits for the read already under way and starts none. */
-export class LoadLateCards extends Command.Service<LoadLateCards>()('context-column/LoadLateCards', {
-  args: cardsAsked,
-  success: ContextColumnMessage,
-  mode: 'switch',
-  group: ['cards'],
-}) {
-  static readonly layer = this.toLayer(readAsked)
+/** The first read stays conditional, so a timer need not transfer unchanged cards. Only unread ids need the stream. */
+const finishCards = (threadId: string, since: number | null, message: ContextColumnMessage) => {
+  const first = Stream.make(message)
+  if (message._tag !== 'Loaded') return first
+  const cards = message.cards.filter(card => card.unread === true).map(card => card.id)
+  if (cards.length === 0) return first
+  const late = Stream.unwrap(Effect.map(KernelClient, client => client.stream(uiContextCardsLate, { threadId, cards, ...(since === null ? {} : { since }) })))
+  return Stream.concat(
+    first,
+    late.pipe(
+      Stream.timeout(readBudget),
+      Stream.mapEffect(({ id, view }) =>
+        dated(view === null ? [] : [view]).pipe(Effect.map(cards => ContextColumnMessage.LoadedLate({ threadId, asked: [id], cards }))),
+      ),
+      // A lost stream leaves the first answer in place. The usual unread-card timer asks again.
+      Stream.catch(() => Stream.empty),
+    ),
+  )
 }
 
-/**
- * Reads the cards of the actions at work. A command of its own: a new run stops the one before, so as `LoadLateCards` the
- * read of each second would stop a slow card's, which then loads on for as long as the action works.
- */
+/** An action refreshes its own cards without interrupting the column's stream. */
 export class RereadCards extends Command.Service<RereadCards>()('context-column/RereadCards', {
   args: cardsAsked,
   success: ContextColumnMessage,
@@ -336,7 +343,7 @@ const cardsRead = ({ panel, threadId, since, alreadyRead }: CardsRead) =>
       Effect.map(cards => ContextColumnMessage.Loaded({ threadId, cards })),
     ),
     failed: error => ContextColumnMessage.LoadFailed({ message: describeError(error) }),
-  })
+  }).pipe(Stream.switchMap(message => finishCards(threadId, since, message)))
 
 /** Says why nothing is drawn yet, while the read is tried again: a skeleton for good tells nobody that the server is stuck. */
 const unanswered = PageVisibility.follow(
@@ -2539,6 +2546,13 @@ const share = ($: Update, model: ContextColumnModel) => {
   rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards: model.cards, order: model.order })
 }
 
+/** An empty reply for one late card says nothing about the others still on their way. */
+const showCards = ($: Update, model: ContextColumnModel, late: ReadonlyArray<string>) => {
+  const waits = !$.model.loaded && late.length > 0 && !model.cards.some(card => hasSomethingToShow(card, $.props.threadId))
+  if (!waits) share($, model)
+  return $.set({ ...model, loaded: !waits, late })
+}
+
 export const ContextColumnNoDeps = ContextColumnDef.make({
   init: $ => {
     const empty = {
@@ -2615,22 +2629,16 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     ]
   },
   update: {
-    Loaded: ($, { threadId, cards }) => {
+    Loaded: ($, { cards }) => {
       const asked = cards.filter(card => card.unread === true).map(card => card.id)
-      const model = withCards($.model, cards)
-      // Nothing to draw yet and cards still out: the column loads on, it does not say the thread has nothing to show.
-      const waits = !$.model.loaded && asked.length > 0 && !model.cards.some(card => hasSomethingToShow(card, threadId))
-      if (!waits) share($, model)
-      const next = $.set({ ...model, loaded: !waits, late: asked })
-      return next.run(...asked.map(id => LoadLateCards.make({ threadId, since: $.props.since, cards: [id] })))
+      return showCards($, withCards($.model, cards), asked)
     },
     LoadedLate: ($, { threadId, asked, cards }) => {
       if (threadId !== $.props.threadId) return $.evolve({ rereading: false })
       // A card still late, or one read again for an action at work; any other came with a newer answer meanwhile.
       const open = asked.filter(id => $.model.late.includes(id) || $.model.working.some(each => each.card === id))
-      const model = { ...withLateCards($.model, open, cards), late: $.model.late.filter(id => !open.includes(id)), rereading: false }
-      share($, model)
-      return $.set(model)
+      const late = $.model.late.filter(id => !open.includes(id))
+      return showCards($, { ...withLateCards($.model, open, cards), rereading: false }, late)
     },
     LoadFailed: ($, { message }) => $.evolve({ failure: message }),
     PressedRetry: $ => $.evolve({ failure: '', asks: $.model.asks + 1 }),
@@ -2752,4 +2760,4 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
 })
 
 /** The context column on Effect UI: its reads go through the page's connection, provided by the panel at mount. */
-export const ContextColumn = ContextColumnNoDeps.pipe(Component.provide(Layer.merge(LoadLateCards.layer, RereadCards.layer)))
+export const ContextColumn = ContextColumnNoDeps.pipe(Component.provide(RereadCards.layer))

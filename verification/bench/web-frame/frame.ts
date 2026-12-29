@@ -276,9 +276,12 @@ const program = Effect.gen(function* () {
             heard.add(this)
             this.addEventListener('message', event => {
               if (typeof event.data !== 'string') return
-              const id = /^\{"_tag":"(?:Result|Failure)","id":"([^"]+)"/u.exec(event.data)?.[1]
-              const call = calls.find(entry => entry.id === id)
-              if (call !== undefined) call.answeredAt = performance.now()
+              // One line per frame: the server joins frames it sends close together.
+              for (const frame of event.data.split('\n')) {
+                const id = /^\{"_tag":"(?:Result|Failure)","id":"([^"]+)"/u.exec(frame)?.[1]
+                const call = calls.find(entry => entry.id === id)
+                if (call !== undefined) call.answeredAt = performance.now()
+              }
             })
           }
           if (typeof data === 'string') {

@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ContextCards } from '../src/context-cards.ts'
-import { uiContextCards } from '../src/context-cards.ts'
+import { uiContextCards, uiContextCardsLate } from '../src/context-cards.ts'
 import { uiThreadBands } from '../src/thread-bands.ts'
 import { contributeUi, type UiDeclaration } from '../src/ui.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
@@ -557,6 +557,41 @@ describe('reading the context cards', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('one stream delivers ready cards past a hung card, once per id, and names empty answers', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      const cards = ['demo-hang.hang', 'demo.where', 'demo.empty', 'demo.where', 'gone.card']
+      // With the test clock stopped, only the three independent replies can arrive.
+      const answers = yield* kernel.stream(uiContextCardsLate, { threadId: 't9', cards }).pipe(Stream.take(3), Stream.runCollect)
+      assert.sameDeepMembers(
+        answers.map(({ id, view }) => [id, view?.summary ?? null]),
+        [
+          ['demo.where', 't9'],
+          ['demo.empty', null],
+          ['gone.card', null],
+        ],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a late stream ends after a timed-out card and emits a repeated id once', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      const cards = ['demo-hang.hang', 'demo.plan', 'demo.plan']
+      const reading = yield* Effect.forkChild(kernel.stream(uiContextCardsLate, { threadId: 't9', cards }).pipe(Stream.runCollect))
+      yield* sleeping(1)
+      yield* TestClock.adjust('5 seconds')
+      const answers = yield* Fiber.join(reading)
+      assert.deepStrictEqual(
+        answers.map(({ id, view }) => [id, view?.unread ?? false]),
+        [
+          ['demo.plan', false],
+          ['demo-hang.hang', true],
+        ],
+      )
+    }).pipe(Effect.scoped),
+  )
+
   // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card. Owner
   // 2026-12-16: a slow query keeps its card with a quiet marker, so the card set never changes with load.
   it.live('keeps a card whose query never answers, marked unread with no words, so the card set stays the same', () =>
@@ -702,10 +737,13 @@ describe('reading the context cards', () => {
       yield* sleeping(2)
       yield* TestClock.adjust('5 seconds')
       yield* Fiber.join(pending)
-      const retry = yield* Effect.forkChild(kernel.invoke(uiContextCards, { threadId: 't9', cards: ['demo-six.six'] }))
+      const retry = yield* Effect.forkChild(kernel.stream(uiContextCardsLate, { threadId: 't9', cards: ['demo-six.six'] }).pipe(Stream.runCollect))
       yield* sleeping(2)
       yield* TestClock.adjust('1 second')
-      assert.deepStrictEqual(summaries(yield* Fiber.join(retry)), ['answer 3'])
+      assert.deepStrictEqual(
+        (yield* Fiber.join(retry)).map(answer => answer.view?.summary),
+        ['answer 3'],
+      )
       assert.deepStrictEqual(summaries(yield* column), ['answer 4'])
     }).pipe(Effect.scoped),
   )

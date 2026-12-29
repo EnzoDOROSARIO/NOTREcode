@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Console, Deferred, Effect, Schema } from 'effect'
+import { Console, Deferred, Effect, Schedule, Schema } from 'effect'
 import { onCalls, openSession, platform, pressKey, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -77,7 +77,7 @@ interface Link {
   holdFind: boolean
   holdAround: boolean
   readonly held: Array<() => void>
-  readonly calls: Array<{ readonly operation: string; readonly input: string }>
+  readonly calls: Array<{ readonly operation: string; readonly input: string; readonly at: number }>
   onFind?: () => void
   onAround?: () => void
 }
@@ -92,7 +92,7 @@ const proxied = (page: Page, link: Link) =>
         onCalls(ws, message => {
           const text = message.toString()
           const operation = /"operation":"([^"]+)"/u.exec(text)?.[1] ?? ''
-          link.calls.push({ operation, input: text })
+          link.calls.push({ operation, input: text, at: performance.now() })
           if (link.holdFind && operation === 'messages.find') {
             link.held.push(() => server.send(message))
             link.onFind?.()
@@ -254,6 +254,12 @@ describe('find in thread', { timeout: 120_000 }, () => {
             yield* proxied(page, link)
             yield* Effect.promise(() => page.reload())
             yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${longMessages}.")`, 60_000)
+            // The composer reads the newest calls after the rows appear. Start the measurement once opening is quiet,
+            // before the shortcut, so every page read from then on still counts.
+            yield* Effect.sync(() => performance.now() - (link.calls.at(-1)?.at ?? Number.POSITIVE_INFINITY) > 500).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: quiet => quiet }),
+              Effect.timeout('30 seconds'),
+            )
             link.calls.length = 0
             yield* pressKey(page, 'ControlOrMeta+f')
             yield* Effect.promise(() => page.locator('[data-find-input]:focus').waitFor({ state: 'visible' }))

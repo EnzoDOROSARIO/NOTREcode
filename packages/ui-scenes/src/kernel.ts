@@ -58,7 +58,7 @@ export interface SceneKernelInput {
   readonly scene: string
   readonly fixtures: ReadonlyArray<SceneFixtureEntry>
   /** Answers a call the fixtures do not name; `undefined` leaves that call refused. */
-  readonly call?: ((operation: string) => SceneReply | undefined) | undefined
+  readonly call?: ((operation: string, input: SceneRefusal['input']) => SceneReply | undefined) | undefined
   /**
    * Keeps one call open until the test settles it: the scene's `loading` state is the real UI waiting on a real read. A
    * parked call is never answered and never refused, so the test proves what the view shows while it waits.
@@ -122,7 +122,7 @@ export class SceneKernel {
     const resolve = (operation: string, callInput: SceneRefusal['input']): SceneReply | undefined =>
       input.fixtures.find(
         fixture => fixture.operation === operation && (fixture.input === undefined || JSON.stringify(fixture.input) === JSON.stringify(callInput)),
-      )?.reply ?? input.call?.(operation)
+      )?.reply ?? input.call?.(operation, callInput)
 
     // A fixture's answer is the operation's own value; a refusal is what a client can see fail (never the plugin's error).
     const invoke = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, callInput: I): Effect.Effect<O, E | InvokeError> => {

@@ -13,6 +13,7 @@
     "./client": "./src/client.ts",
     "./conditional-reads": "./src/conditional-reads.ts",
     "./contracts": "./src/contracts.ts",
+    "./frames": "./src/frames.ts",
     "./health": "./src/health.ts",
     "./http-mount": "./src/http-mount.ts",
     "./node-server": "./src/node-server.ts",

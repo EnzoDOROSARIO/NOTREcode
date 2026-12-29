@@ -58,6 +58,7 @@ import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
+import { readSettings } from '@notrecode/web-plugin/setting-reads'
 import { ThreadSort } from '../thread-sort.ts'
 import {
   layoutChanges,
@@ -255,26 +256,25 @@ const readKnownProjects = (_version: number) =>
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
 
-/** `threads.listSort` (`config.get`, read-only, one key): the order a list starts on when the address names none. A server that cannot say leaves newest first. */
+/** `threads.listSort`: the order a list starts on when the address names none. A server that cannot say leaves newest first. */
 const listSortKey = 'threads.listSort'
-const ConfiguredSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+const listSortSetting = readSettings([listSortKey])
 const readListSort = Stream.fromEffect(
   Effect.gen(function* () {
-    const answer = yield* KernelClient.use(client => client.invokeById('config.get', { keys: [listSortKey] }, { readOnly: true }))
-    const { settings } = yield* Schema.decodeUnknownEffect(ConfiguredSettings)(answer)
-    const sort = Option.getOrElse(Option.flatMap(Option.fromNullishOr(settings[0]?.value), Schema.decodeUnknownOption(ThreadSort)), () => 'recent' as const)
+    const [value] = yield* listSortSetting
+    const sort = Option.getOrElse(Option.flatMap(Option.fromNullishOr(value), Schema.decodeUnknownOption(ThreadSort)), () => 'recent' as const)
 
     return ThreadListMessage.LoadedListSort({ sort })
   }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedListSort({ sort: 'recent' as const })))),
 )
 
-/** `threads.listDisplay` (`config.get`, read-only, one key): the defaults of the Display menu. A server that cannot say leaves today's list. */
+/** `threads.listDisplay`: the defaults of the Display menu. A server that cannot say leaves today's list. */
 const listDisplayKey = 'threads.listDisplay'
+const listDisplaySetting = readSettings([listDisplayKey])
 const readListDisplayConfig = Stream.fromEffect(
   Effect.gen(function* () {
-    const answer = yield* KernelClient.use(client => client.invokeById('config.get', { keys: [listDisplayKey] }, { readOnly: true }))
-    const { settings } = yield* Schema.decodeUnknownEffect(ConfiguredSettings)(answer)
-    const display = Option.getOrElse(Option.flatMap(Option.fromNullishOr(settings[0]?.value), Schema.decodeUnknownOption(InstallationDisplay)), () => ({}))
+    const [value] = yield* listDisplaySetting
+    const display = Option.getOrElse(Option.flatMap(Option.fromNullishOr(value), Schema.decodeUnknownOption(InstallationDisplay)), () => ({}))
 
     return ThreadListMessage.LoadedListDisplay({ display })
   }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedListDisplay({ display: {} })))),

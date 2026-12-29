@@ -129,7 +129,7 @@ export class RailTurns {
     // Two turns a minute apart stay two marks.
     if (slot === 0)
       return turns.map(turn => ({
-        key: turn.id,
+        key: String(turn.seq),
         day: RailTurns.dayKey(turn.at),
         first: turn,
         turns: 1,
