@@ -181,6 +181,7 @@ describe('local profile', () => {
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
+              'codemode',
             ],
           })
           assert.isNumber(info.bootMillis)
