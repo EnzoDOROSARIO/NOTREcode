@@ -11,6 +11,8 @@ export interface KeptSession {
   readonly instructions: SessionInstructions | null
   readonly compactWindow: number | null
   readonly outputCap: number | null
+  /** Whether the session was opened with the claude.ai skill names listed (a marker that lacks the field says no). */
+  readonly skillNamesOnly: boolean
 }
 
 export class SessionKept {
@@ -46,6 +48,23 @@ export class SessionKept {
     if (input.session !== null && input.session === input.sessionId) return input.sessionCap
     const match = SessionKept.keptFor(input.kept, input.session)
     return match === null ? input.opened : (match.outputCap ?? undefined)
+  }
+
+  /**
+   * Whether a session's launch lists the skill names: the turn's own value for the session the input names, else the value
+   * the latest marker keeps for that same session (a wake or a replay), else what this turn opened the session with. A
+   * session the marker does not name inherits nothing.
+   */
+  static skillNamesFor(input: {
+    readonly kept: KeptSession | null
+    readonly session: string | null
+    readonly sessionId: string | null
+    readonly sessionSkillNamesOnly: boolean | undefined
+    readonly opened: boolean | undefined
+  }): boolean | undefined {
+    if (input.session !== null && input.session === input.sessionId) return input.sessionSkillNamesOnly
+    const match = SessionKept.keptFor(input.kept, input.session)
+    return match === null ? input.opened : match.skillNamesOnly
   }
 
   /**

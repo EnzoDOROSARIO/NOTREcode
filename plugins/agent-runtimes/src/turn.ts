@@ -1143,7 +1143,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     // The output cap a session keeps: the one it was opened with (its marker), a new session's is the one drawn for it.
     // SAFETY: a fresh record has no cap yet; `undefined` is the value a session that is not opened in this turn keeps.
-    const opened = { cap: undefined as number | undefined, skillNames: undefined as boolean | undefined }
+    // A session that neither the input nor a marker names was opened by an earlier drive of this run: the run's input holds its value.
+    const opened = {
+      cap: undefined as number | undefined,
+      skillNames: (input.sessionId ?? null) === null ? input.skillNamesOnly : input.sessionSkillNamesOnly,
+    }
     const capOf = (session: string | null) =>
       SessionKept.capFor({ kept, session, sessionId: input.sessionId ?? null, sessionCap: input.sessionOutputCap, opened: opened.cap })
     /**
@@ -1156,7 +1160,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return skillNamesOnlyFor({
         opening,
         asked: input.skillNamesOnly,
-        kept: resumed === input.sessionId ? input.sessionSkillNamesOnly : opened.skillNames,
+        kept: SessionKept.skillNamesFor({
+          kept,
+          session: resumed,
+          sessionId: input.sessionId ?? null,
+          sessionSkillNamesOnly: input.sessionSkillNamesOnly,
+          opened: opened.skillNames,
+        }),
       })
     }
     /**

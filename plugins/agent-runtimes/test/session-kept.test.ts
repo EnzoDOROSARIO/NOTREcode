@@ -7,7 +7,7 @@ import { type KeptSession, SessionKept } from '../src/session-kept.ts'
  * nothing changed. A session the marker does not name keeps nothing.
  */
 const instructions = { system: 'Instructions from notrecode:cards:\n\nDraw a card.', told: { 'notrecode:cards': 'c1' } }
-const latest: KeptSession = { sessionId: 'session-1', account: 'work', instructions, compactWindow: 150_000, outputCap: null }
+const latest: KeptSession = { sessionId: 'session-1', account: 'work', instructions, compactWindow: 150_000, outputCap: null, skillNamesOnly: false }
 
 describe('the session and account a turn starts on', () => {
   it('is the latest marker’s pair when it names one, over the input’s (a wake carried to another account)', () => {
@@ -76,6 +76,44 @@ describe('whether a session marker is written again', () => {
   it('a turn that starts with no latest marker marks its own session once', () => {
     assert.isTrue(SessionKept.markerChanged({ session: 'session-1', account: 'work', marked: { session: null, account: null } }))
     assert.isFalse(SessionKept.markerChanged({ session: 'session-1', account: 'work', marked: { session: 'session-1', account: 'work' } }))
+  })
+})
+
+describe('the skill names a session keeps', () => {
+  const named: KeptSession = { ...latest, skillNamesOnly: true }
+  const namesOf = (input: {
+    kept: KeptSession | null
+    session: string | null
+    sessionId: string | null
+    sessionSkillNamesOnly?: boolean | undefined
+    opened?: boolean | undefined
+  }) =>
+    SessionKept.skillNamesFor({
+      kept: input.kept,
+      session: input.session,
+      sessionId: input.sessionId,
+      sessionSkillNamesOnly: input.sessionSkillNamesOnly,
+      opened: input.opened,
+    })
+
+  it('a wake keeps the skill names its session was opened with, and so does a replay after a restart', () => {
+    // A wake or a replay names no session: the session is the marker's, and the turn's input has no value for it.
+    assert.isTrue(namesOf({ kept: named, session: 'session-1', sessionId: null }))
+    assert.isTrue(namesOf({ kept: named, session: 'session-1', sessionId: null, opened: undefined }))
+  })
+
+  it('a session the turn names keeps the value the turn was given, over the marker’s', () => {
+    assert.isFalse(namesOf({ kept: named, session: 'session-1', sessionId: 'session-1', sessionSkillNamesOnly: false }))
+    assert.isTrue(namesOf({ kept: latest, session: 'session-1', sessionId: 'session-1', sessionSkillNamesOnly: true }))
+  })
+
+  it('a new session id inherits none of the skill names of the session before it, and keeps those drawn for it', () => {
+    assert.isUndefined(namesOf({ kept: named, session: 'session-2', sessionId: null }))
+    assert.isTrue(namesOf({ kept: named, session: 'session-2', sessionId: null, opened: true }))
+  })
+
+  it('an old marker without the field keeps the skill names off', () => {
+    assert.isFalse(namesOf({ kept: latest, session: 'session-1', sessionId: null }))
   })
 })
 
