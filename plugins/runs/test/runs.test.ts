@@ -93,6 +93,7 @@ describe.concurrent('durable runs across in-process restarts', () => {
             const fresh = yield* session.kernel.invoke(runsApprove, { runId: answer.runId, approval: pending.pendingApproval?.key ?? '' })
             assert.strictEqual(fresh.run.state, 'completed')
             assert.deepStrictEqual(session.appended(), ['deploy-selected:appended'])
+
             return fresh
           }),
       })

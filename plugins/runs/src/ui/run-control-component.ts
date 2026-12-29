@@ -1107,15 +1107,10 @@ export const RunControl = RunControlDef.make({
     // A change names everything it touches here, and whom it reaches below: the rows may need scrolling, these lines do not.
     const changedRows = change?.rows.filter(row => row.now !== row.after) ?? []
     const count = changedRows.length === 1 ? '1 thing changes' : `${changedRows.length} things change`
-    const things =
-      change === undefined
-        ? null
-        : changedRows.length === 0 ? 'No visible differences'
-        : change.preserveRowOrder
-          ? count
-          : `${count}: ${shortFirst({ rows: changedRows, max: 72 })
-            .map(row => row.label.toLowerCase())
-            .join(', ')}`
+    const summary = change?.preserveRowOrder
+      ? count
+      : `${count}: ${shortFirst({ rows: changedRows, max: 72 }).map(row => row.label.toLowerCase()).join(', ')}`
+    const things = change === undefined ? null : changedRows.length === 0 ? 'No visible differences' : summary
     const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])
     const saysAsker = agent !== null && (change !== undefined || alike.length > 0)
     // A call on another machine names it first: the folder alone reads as one of this machine.

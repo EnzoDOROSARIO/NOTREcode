@@ -9,7 +9,7 @@ import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-b
 import { effectiveMode } from '@notrecode/runtime-contracts/approval-mode'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { migrate } from '@notrecode/storage'
+import { migrate, rewriteInBatches } from '@notrecode/storage'
 import { type Duration, Effect, Option, Record, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -154,14 +154,19 @@ const migrations = [
       yield* sql`ALTER TABLE mcp_servers ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0`
     }),
   },
-  {
+  rewriteInBatches({
     id: '006-server-revision',
-    run: Effect.gen(function* () {
+    table: 'mcp_servers',
+    prepare: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* sql`ALTER TABLE mcp_servers ADD COLUMN revision TEXT NOT NULL DEFAULT ''`
-      yield* sql`UPDATE mcp_servers SET revision = hex(randomblob(16))`
     }),
-  },
+    rewrite: ({ after, upTo }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`UPDATE mcp_servers SET revision = hex(randomblob(16)) WHERE rowid > ${after} AND rowid <= ${upTo} AND revision = ''`
+      }),
+  }),
 ]
 
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */

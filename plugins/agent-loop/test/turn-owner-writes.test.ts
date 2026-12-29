@@ -45,6 +45,7 @@ const run = (
           version: '1',
           setup: Effect.gen(function* () {
             yield* Deferred.succeed(database, yield* SqlClient.SqlClient)
+
             return []
           }),
         })

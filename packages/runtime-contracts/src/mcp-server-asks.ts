@@ -574,10 +574,8 @@ const askedChange = (options: {
     after: afterSecrets.length === 0 ? 'none' : afterSecrets.join('\n'),
   })
   const replacements = options.servers.filter(each => Option.isSome(each.stored)).length
-  const verb = options.servers.some(each => each.switching) ? 'Switch on'
-    : replacements === 0 ? 'Add'
-    : replacements === options.servers.length ? 'Replace'
-    : 'Add and replace'
+  const action = replacements === 0 ? 'Add' : replacements === options.servers.length ? 'Replace' : 'Add and replace'
+  const verb = options.servers.some(each => each.switching) ? 'Switch on' : action
   return {
     title: options.servers.length === 1 ? `${verb} the MCP server ${names}` : `${verb} ${options.servers.length} MCP servers`,
     target: `${options.operation}:${names}`,
@@ -728,8 +726,8 @@ export class McpServerAsks {
   static historyInput(tool: string, input: Schema.Json): Schema.Json {
     if (isAdd.test(tool)) return {}
     if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
-      if ('operation' in input && input.operation === 'mcp.servers.add') return { operation: input.operation }
-      if ('operationId' in input && input.operationId === 'mcp.servers.add') return { operationId: input.operationId }
+      if ('operation' in input && typeof input.operation === 'string' && isAdd.test(input.operation)) return { operation: input.operation }
+      if ('operationId' in input && typeof input.operationId === 'string' && isAdd.test(input.operationId)) return { operationId: input.operationId }
     }
     return input
   }

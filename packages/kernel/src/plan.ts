@@ -414,6 +414,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
               ...(worst.verdict.covers === undefined ? {} : { covers: worst.verdict.covers }),
             })
           }
+
           return undefined
         })
 

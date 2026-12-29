@@ -7,6 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Kernel as KernelService } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList, mcpServersRefresh, mcpServersRemove } from '../src/contracts/servers.ts'
 import { McpServerAsks, McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { mcpPlugin } from '../src/index.ts'
@@ -94,7 +95,7 @@ type Refusal = {
   readonly _tag?: string
   readonly reason?: string
   readonly target?: string
-  readonly change?: { readonly rows: ReadonlyArray<{ readonly label: string; readonly now: string; readonly after: string }> }
+  readonly change?: { readonly title: string; readonly rows: ReadonlyArray<{ readonly label: string; readonly now: string; readonly after: string }> }
 }
 
 /** The call as `participant` in `thread`; `undefined` when it went through, the refusal otherwise. */
@@ -137,6 +138,23 @@ const seed = (kernel: Kernel, server: McpServerLike) =>
   withInvocation({ participant: local, scope: {}, correlationId: 'seed' })(kernel.invoke(mcpServersAdd, { server } as never))
 
 describe('an MCP server added or enabled by an agent asks first', () => {
+  it.live('keeps existing server configurations when assigning revisions across batches', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`CREATE TABLE mcp_servers (name TEXT PRIMARY KEY, config TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+        const first = JSON.stringify(docs)
+        const second = JSON.stringify({ ...docs, name: 'guide' })
+        yield* sql`INSERT INTO mcp_servers (rowid, name, config, updated_at) VALUES (1, 'docs', ${first}, 1), (501, 'guide', ${second}, 2)`
+        yield* kernelIn('ask')
+        const rows = yield* sql<{ config: string; revision: string }>`SELECT config, revision FROM mcp_servers ORDER BY rowid`
+        assert.deepStrictEqual(rows.map(row => row.config), [first, second])
+        for (const row of rows) assert.isNotEmpty(row.revision)
+        assert.notStrictEqual(rows[0]?.revision, rows[1]?.revision)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it('subscription warnings identify the server and count only', () => {
     assert.strictEqual(ServerProblems.subscription('docs', 1), 'MCP server docs declined 1 resource subscription (remote error).')
     assert.notInclude(ServerProblems.subscription('invalid/value', 1), 'invalid/value')
@@ -203,6 +221,7 @@ describe('an MCP server added or enabled by an agent asks first', () => {
                   yield* withInvocation({ participant: local, scope: {}, correlationId: 'replace' })(
                     kernel.invoke(mcpServersAdd, { server: { ...docs, tools: ['read'] }, replace: true }),
                   ).pipe(Effect.orDie)
+
                   return input
                 }),
             }),

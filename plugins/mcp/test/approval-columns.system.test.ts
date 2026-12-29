@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { fill, phone, platform, press, seeText, openSession, notreCli } from '@notrecode/web-testing'
-import { openThreadId, showThread } from './fixtures/boxes.ts'
+import { fill, phone, platform, press, seeText, openSession, notreCli } from '@notrecode/web-plugin/testing'
 
 describe('approval columns', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -21,7 +20,7 @@ describe('approval columns', () => {
             { match: 'Add', toolCalls: [{ name: 'mcp_servers_add', params: { server: { ...server, ...selection, name: 'guide' } } }] },
             { text: ['Done.'] },
           ])
-          const { open, paths, home, invoke } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'sessions' } })
+          const { open, openAt, paths, home, invoke } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'sessions' } })
           yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['mcp.servers.add', 'sessions.settings.apply'] }])])
           yield* invoke('mcp.servers.add', { server: { ...server, ...selection, transport: { _tag: 'Http', url: 'http://127.0.0.1:9/mcp' } } })
           const desktop = yield* open({ name: 'desktop', width: 1280, height: 800 })
@@ -32,9 +31,9 @@ describe('approval columns', () => {
             yield* fill(desktop, '#message-draft', action + ' the ' + name + ' server')
             yield* press(desktop, '#message-draft', 'Enter')
             yield* seeText(desktop, '#approval', 'Server ' + name)
-            const thread = yield* openThreadId(desktop)
-            const small = yield* open(phone)
-            yield* showThread(small, thread)
+            const thread = yield* Effect.promise(() => desktop.locator('[data-thread-panel]:visible').first().getAttribute('data-thread-panel'))
+            if (!thread) return assert.fail('expected a visible thread')
+            const small = yield* openAt(phone, '/?thread=' + encodeURIComponent(thread))
             yield* seeText(small, '#approval', 'Server ' + name)
             for (const [page, size] of [[desktop, 'desktop'], [small, 'phone']] as const) {
               yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="thread-meter"],[data-meter]{visibility:hidden!important}' }))
