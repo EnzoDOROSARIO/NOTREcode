@@ -5,6 +5,9 @@ import { FilterFields, WorkstreamFilters } from './filters.ts'
 import { workstreamRows, workstreamSources } from './sources.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
 
+/** A work item's id, exported for the review rows of a plugin that reads work items by id. */
+export { WorkId }
+
 /**
  * The workstream operations (plans/work/work-hierarchy.md §4): the recap and the changelog computed from what landed,
  * the check the lander and `plans:check` share, and which workstreams, phases, plans and items a thread works on. Every

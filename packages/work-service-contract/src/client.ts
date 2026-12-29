@@ -11,7 +11,7 @@ class WorkServiceFailed extends Schema.TaggedError<WorkServiceFailed>()('WorkSer
 
 /** The machine itself: the only place where a token may travel without encryption. */
 const here = new Set(['localhost', '127.0.0.1', '[::1]'])
-const isPrivate = (address: string) => {
+export const isWorkServiceAddress = (address: string) => {
   const url = URL.parse(address)
 
   return url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && here.has(url.hostname)))
@@ -27,7 +27,7 @@ export const makeWorkService = Effect.fnUntraced(function* (input: {
   readonly token?: Redacted.Redacted
   readonly timeout?: Duration.Input
 }) {
-  if (!isPrivate(input.url))
+  if (!isWorkServiceAddress(input.url))
     return yield* new WorkServiceFailed({
       message: 'The address of a work service starts with https://.',
       hint: 'Use the https address the maintainer gave you. Plain http works only for a service on this computer (localhost).',

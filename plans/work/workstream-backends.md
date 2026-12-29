@@ -59,18 +59,20 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
-- [x] The first deploy needs NOTREcode's own state store, `notrecode-state`: a person runs
+- [x] The first deploy needs NOTREcode's own state store, `notrecode-state` ^wst9bd2r
+      A person runs
       `node --run state -- bootstrap notrecode-state --profile <profile>` in `apps/work-service` once, before the
       first plan. Read in the installed source: with a name, Alchemy makes that Worker and two secrets named after it and
       leaves the account's default store alone; without one it acts on the default store, so the command refuses a
       missing or misspelled name. `teardown` with the same name undoes it. Done 2026-12-27: the bootstrap ran, the
-      default store read the same before and after, and a second `plan` after the first deploy changes nothing. ^wst9bd2r
-- [x] Export the list and restore it once, before real work goes in (ask `0mt5rd42`): the whole list read out, written
+      default store read the same before and after, and a second `plan` after the first deploy changes nothing.
+- [x] Export the list and restore it once, before real work goes in (ask `0mt5rd42`) ^x3vqwk2m
+      The whole list read out, written
       back into an empty workspace, and the rows compared. Built: `node --run backup -- export|restore <file>` in
       `apps/work-service`, compared row by row in workerd with invented items. A restore gives access to the maintainer
       who restores and to nobody else. The full restore is proven in workerd with
       invented items only, not on the live service. Done there 2026-12-27: one export of the empty workspace, and a
-      restore of another workspace's backup that was refused and wrote nothing. ^x3vqwk2m
+      restore of another workspace's backup that was refused and wrote nothing.
 - [ ] Share picked work with contributors, through a small service of our own ^k4synca7
       They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
       below. The owner chose the service on 2026-12-26. Built and tested:
@@ -156,6 +158,60 @@ to run, but up to 321 public issues and slower, less strict taking. The words of
 
 **Where it is built.** `apps/work-service` and one plugin in this repository, after the pattern of
 `apps/landing-store-worker`; the Worker imports only its contract, so it can move to a repository of its own later.
+
+### First connection for ^k4synca7
+
+- [x] Plan the connection from the Work sheet to the service (ask `ehmyszb2`). ^crwcn27k
+      Checked the calls against
+      `packages/work-service-contract/src/{contract,client}.ts` and `apps/work-service/src/{worker,object,store}.ts`.
+
+1. **Connect once.** One protected field says “Paste your invite link”. Joining fills the address, workspace and token.
+   One small arrow reveals the details. Only a secret reference goes into settings.
+   Check the connection and show the workspace and current count, including zero.
+2. **Choose what to share.** Pick open items in Work. Review “Others will see” for each one,
+   then press Share. Closing the preview sends nothing. Editing a work file later publishes nothing.
+3. **Invite a contributor.** Confirm their login and give them the invite link privately.
+   They join from their installation, open Shared in Work, take a task and hand in a pull request number.
+   The owner sees that number on the task. Only landing closes it.
+
+**Drawing only until the owner decides on one Work entry.** Work opens Shared from its header. A back arrow
+returns to Work. A free row offers Take. A held row shows the person’s avatar and name. Use the same rows on
+desktop and phone. Server slice 6 prepares the data only. Keep the screen on hold.
+
+The drawing the owner reviews is
+[`artifacts/2026-12-27-shared-work-drawing.png`](artifacts/2026-12-27-shared-work-drawing.png), desktop 1440 and phone
+390 side by side: a tick means done in the lists, a checkbox means chosen under Choose tasks, “Others will see” names
+the project rather than an item id, and the invite field carries a link icon while Join carries none.
+
+**Reuse what exists.** The Worker already handles membership, whole-list replacement, claims and hand-in.
+`apps/work-service/src/backup-main.ts` uses `makeWorkService` outside tests. The Work sheet in
+`plugins/workstream/src/ui/work.ts` reads the local board. The Tasks panel in `plugins/task-collab/src/ui/tasks.ts`
+reads backlog contributions and receipts. Keep those separate. Add the client to `plugins/shared-work/package.json`.
+Register the following Schema operations in `plugins/shared-work/src/plugin.ts` under `sharedWork.*`. Expose each once for CLI,
+agents and web commands. Keep approval with the person. Use scratch installations and the Worker fixture from
+`apps/work-service/test/worker.system.test.ts` throughout. Paths below are relative to `plugins/shared-work` (the plugin moved out of `plugins/workstream`).
+
+- [x] Connect and list (fleet e8bebb8b63bd1826, ask `ehmyszb2`). ^crw27a1x
+- [x] Preview picked work (fleet 012372b54434f724, ask `ehmyszb2`). ^crw27a2x
+- [x] Share approved text (fleet 3bdfe311ab54317c and b0cb26c56fcf1898, ask `ehmyszb2`). ^crw27a3x
+- [x] Invite and join (fleet 502d029fd6cd1a68 and 387100fb644ef2be, ask `ehmyszb2`). ^crw27a4x
+- [x] Take and hand in (fleet 3f471151b25533c6, ask `ehmyszb2`). ^crw27a5x
+- [x] Prepare shared rows for the Work sheet on the server (fleet 225af30713b1e49d, ask `ehmyszb2`). ^crw27a7x
+- [ ] Build the Work sheet and protected field after the owner decides on one Work entry (ask `ehmyszb2`). ^crw27a6x
+- [ ] Shared work plugin (`plugins/shared-work`): the plugin and its nine `sharedWork.*` operations are built and a person can switch it off alone. What remains is its item in the `workstream.item` slot, which calls `sharedWork.*` while `plugins/workstream` names none of its ids; it waits for the line that holds that slot. Proof: with shared-work off the sheet opens and works, with no empty row and no dead button. ^shwpkgn2
+- [ ] Test `sharedWork.preview` with tasks picked while no program answers. It waits there for a fresh board read on purpose, so nobody approves outdated text; `packages/runtime/test/reads-without-programs.test.ts` covers only the empty selection. The test states what a person sees during the wait, and that an outdated text is never offered for approval. Waits for the handover of the shared-work line. ^shprvwt1
+
+| Slice | Write this failing test first | Implement and stop when it passes |
+| --- | --- | --- |
+| 1. Connect and list | `test/shared.system.test.ts` connects, restarts and reads an empty list. A failed replacement leaves the first connection usable. | In `plugins/shared-work/src/client.ts`, resolve the alias on the host, call `makeWorkService` at the origin plus `/workspaces/<workspace>` and verify with `list()`. Save only the address, workspace and reference in installation settings. Disconnect clears them. Local Work still opens offline. |
+| 2. Preview | `plugins/shared-work/test/shared-preview.test.ts` selects two open ids beside an ask, a closed item and a private note. Assert the exact output and zero writes. | In `src/preview.ts` read explicit `Public title:` and `Public text:` fields from each board row's `body` (`workstream.board`, `changelog: false`). Apply the exclusions above, reject missing fields and duplicate ids, and show only id, title and text. Start with nothing selected. |
+| 3. Share | Extend `shared.system.test.ts`. Assert agent calls to Share, Invite and Disconnect are refused. Seed A, preview B, change B before approval. Nothing changes remotely. Repeat with a concurrent publish. Fresh approval leaves A and B. | In `plugins/shared-work/src/client.ts` merge by id into the full remote list, preserving untouched public fields. Bind approval to the destination, version and exact preview. Rebuild and compare on Share. Send `Publish` with that version as `replaces`. On mismatch or `Moved`, reopen review. Only a person may press Share, Invite or Disconnect. Agents can prepare previews only. |
+| 4. Invite and join | In the same fixture a second installation joins once, restarts and lists B. Reusing the invitation fails. Check logs, traces, command results and test output for both secrets without printing either. | Map invite to `Invite` with contributor role. Show the invitation and token once each in their protected field only. Join calls `Join`, stores the returned token in the host secret store and reuses slice 1. Ordinary results show identity and expiry where applicable. |
+| 5. Take and hand in | Race two members for B, retry the winner's request, reject a stale claim and PR zero, then read the winning PR from the owner's list. | Map take to `Take` with one operation id per attempt, reused on retry. Show `Held` and refresh on refusal. Pass the granted epoch, item id and claim number to `HandIn` with a positive integer. Keep hand-in distinct from done. |
+| 6. Work sheet | `test/shared-work.system.test.ts` drives both roles on desktop and phone, renders literal markup as text and compares results with CLI and agent calls. | Bind `src/ui/work.ts` to those commands. Show Shared independently of local rows, including on an installation without local work files. Show holder, expiry and PR. Capture both sizes and CLI output. |
+
+Keep completion separate. A later `PublishDone` needs the complete landed id set including reversions. Never
+infer it from a filtered board or from a hand-in. Multiple collaborators follow in ^g2zr6mxa.
 
 ## A shared task and its threads (DECIDED 2026-12-26: together in one thread, in your own, or continue)
 

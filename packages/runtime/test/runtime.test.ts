@@ -139,6 +139,7 @@ describe('local profile', () => {
               'assist',
               'launcher',
               'web-tools',
+              'shared-work',
               'backup',
               'doctor',
               'toolchain',

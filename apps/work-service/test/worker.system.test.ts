@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeWorkService } from '@notrecode/work-service-contract/client'
 import type { Backup } from '@notrecode/work-service-contract/contract'
-import { Clock, Console, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from 'effect'
+import { Logger, Tracer, Clock, Console, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { unstable_startWorker } from 'wrangler'
 import { WorkBackup } from '../src/backup.ts'
@@ -904,3 +904,152 @@ describe('shared work service in workerd', () => {
     120_000,
   )
 })
+
+it.live('Work keeps the last verified installation connection across restarts', () =>
+  run(
+    Effect.gen(function* () {
+      const { sharedClient } = yield* Effect.promise(() => import('@notrecode/shared-work/client'))
+      const worker = yield* startWorker
+      const restart = () => sharedClient(worker.directory, () => Effect.succeed(Redacted.make(worker.token)))
+      const connection = { address: new URL(worker.url).origin, workspace: 'invented', alias: 'secret:TEST' }
+      yield* restart().connect(connection)
+      assert.isTrue(yield* Effect.isFailure(restart().connect({ ...connection, workspace: 'missing' })))
+      assert.deepEqual((yield* restart().list).items, [])
+      yield* restart().disconnect
+      assert.isTrue(yield* Effect.isFailure(restart().list))
+    }),
+  ),
+)
+it.live('Share preserves existing tasks and refuses stale text and list versions', () =>
+  run(
+    Effect.gen(function* () {
+      const { sharedClient } = yield* Effect.promise(() => import('@notrecode/shared-work/client'))
+      const worker = yield* startWorker
+      const client = sharedClient(worker.directory, () => Effect.succeed(Redacted.make(worker.token)))
+      yield* client.connect({ address: new URL(worker.url).origin, workspace: 'invented', alias: 'secret:TEST' })
+      yield* worker.maintainer.send({ _tag: 'Publish', replaces: 0, items: invented(1) })
+      const items = [{ id: 'bbbb0002', title: 'Second', text: 'Approved text' }]
+      const review = { ...(yield* client.preview), publicItems: items }
+      assert.isTrue(yield* Effect.isFailure(client.share(review, [{ ...items[0]!, text: 'Changed' }])))
+      assert.strictEqual((yield* client.list).items.length, 1)
+      yield* worker.maintainer.send({ _tag: 'Publish', replaces: review.version, items: invented(2) })
+      assert.isTrue(yield* Effect.isFailure(client.share(review, items)))
+      assert.strictEqual((yield* client.list).items.length, 2)
+      yield* client.share({ ...(yield* client.preview), publicItems: items }, items)
+      assert.deepEqual((yield* client.list).items.map(({ id }) => id).sort(), ['bbbb0002', 'test0000', 'test0001'])
+    }),
+  ),
+)
+
+it.live('protected invitation joins once and only the reference survives restart in settings', () => {
+  const told: string[] = []
+  const tracer = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      const end = span.end.bind(span)
+      span.end = (at, exit) => {
+        told.push(JSON.stringify([options.name, [...span.attributes], span.events]))
+        end(at, exit)
+      }
+
+      return span
+    },
+  })
+  const logger = Logger.make<unknown, void>(line => {
+    told.push(JSON.stringify(line.message))
+  })
+
+  return run(
+    Effect.gen(function* () {
+      const { sharedClient } = yield* Effect.promise(() => import('@notrecode/shared-work/client'))
+      const worker = yield* startWorker
+      const owner = sharedClient(worker.directory, () => Effect.succeed(Redacted.make(worker.token)))
+      yield* owner.connect({ address: new URL(worker.url).origin, workspace: 'invented', alias: 'secret:TEST' })
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped()
+      const fields: Array<Redacted.Redacted<string>> = []
+      const show = (value: Redacted.Redacted<string>) =>
+        Effect.sync(() => {
+          fields.push(value)
+        })
+      const invited = yield* owner.invite('sam', show)
+      const link = fields[0] ?? assert.fail('no link')
+      const store = (value: Redacted.Redacted<string>) =>
+        fs.writeFileString(home + '/TOKEN', Redacted.value(value), { mode: 0o600 }).pipe(Effect.as('secret:TOKEN'))
+      const restart = () => sharedClient(home, () => fs.readFileString(home + '/TOKEN').pipe(Effect.map(Redacted.make)))
+      const joined = yield* restart().join(link, store, show)
+      assert.strictEqual(fields.length, 2)
+      assert.strictEqual(joined.name, 'sam')
+      assert.isTrue(yield* Effect.isFailure(restart().join(link, store, show)))
+      assert.strictEqual(fields.length, 2)
+      assert.deepEqual((yield* restart().list).items, [])
+      assert.isTrue(told.length > 0)
+      const output = JSON.stringify([invited, joined, fields, told, yield* fs.readFileString(home + '/shared-work.json')])
+      assert.isFalse(/work-(?:token|invitation)-[a-f0-9]{64}/u.test(output))
+    }).pipe(Effect.provideService(Tracer.Tracer, tracer), Effect.provide(Logger.layer([logger], { mergeWithExisting: false }))),
+  )
+})
+
+it.live('shared work retries the winning take and hands in only for that claim', () =>
+  run(
+    Effect.gen(function* () {
+      const { sharedClient } = yield* Effect.promise(() => import('@notrecode/shared-work/client'))
+      const worker = yield* startWorker
+      yield* worker.maintainer.send({ _tag: 'Publish', replaces: 0, items: invented(1) })
+      const member = Effect.fn('test member join')(function* (name: string) {
+        const fs = yield* FileSystem.FileSystem
+        const invitation = yield* worker.invite(name)
+        const joined = yield* worker.guest.send({ _tag: 'Join', invitation })
+        const client = sharedClient(yield* fs.makeTempDirectoryScoped(), () => Effect.succeed(Redacted.make(joined.token)))
+        yield* client.connect({ address: new URL(worker.url).origin, workspace: 'invented', alias: 'secret:TEST' })
+
+        return client
+      })
+      const a = yield* member('ann')
+      const b = yield* member('bob')
+      const request = { item, operation: 'attempt-01' }
+      const [first, second] = yield* Effect.all([a.take(request), b.take(request)], { concurrency: 2 })
+      const winner = first._tag === 'Granted' ? a : b
+      const granted = first._tag === 'Granted' ? first : second
+      assert.strictEqual(first._tag === 'Granted' ? second._tag : first._tag, 'Held')
+      if (granted._tag !== 'Granted') return assert.fail('no winner')
+      assert.deepEqual(yield* winner.take(request), granted)
+      const submission = { item, epoch: granted.epoch, number: granted.claim.number, pullRequest: 42 }
+      assert.isTrue(yield* Effect.isFailure(winner.handIn({ ...submission, pullRequest: 0 })))
+      assert.strictEqual((yield* winner.handIn({ ...submission, epoch: 'stale' }))._tag, 'Refused')
+      assert.strictEqual((yield* winner.handIn(submission))._tag, 'Granted')
+      assert.strictEqual((yield* listed(worker.maintainer)).items[0]?.pullRequest, 42)
+    }),
+  ),
+)
+
+it.live('shared rows need no checkout and show availability, holder, expiry and pull request', () =>
+  run(
+    Effect.gen(function* () {
+      const { sharedClient } = yield* Effect.promise(() => import('@notrecode/shared-work/client'))
+      const worker = yield* startWorker
+      const client = sharedClient(worker.directory, () => Effect.succeed(Redacted.make(worker.token)))
+      yield* client.connect({ address: new URL(worker.url).origin, workspace: 'invented', alias: 'secret:TEST' })
+      const literal = '<b>Review</b>'
+      yield* worker.maintainer.send({ _tag: 'Publish', replaces: 0, items: [{ id: item, title: literal, text: 'A description' }] })
+      const free = yield* client.list
+      assert.strictEqual(free.workspace, 'invented')
+      assert.strictEqual(free.items[0]?.title, literal)
+      assert.isTrue(free.items[0]?.canTake)
+      const ann = yield* worker.member('ann')
+      const key = yield* taken(ann, 'attempt-02')
+      yield* ann.send({ _tag: 'HandIn', ...key, pullRequest: 42 })
+      const held = (yield* client.list).items[0]
+      assert.isFalse(held?.canTake)
+      assert.strictEqual(held?.claim?.holder, 'ann')
+      assert.strictEqual(held?.avatarInitial, 'A')
+      assert.strictEqual(held?.pullRequest, 42)
+      yield* worker.pass(15 * day)
+      const expired = yield* client.list
+      assert.isTrue(expired.items[0]?.canTake)
+      assert.isNull(expired.items[0]?.avatarInitial)
+      yield* worker.maintainer.send({ _tag: 'PublishDone', replaces: expired.version, ids: [item] })
+      assert.isFalse((yield* client.list).items[0]?.canTake)
+    }),
+  ),
+)

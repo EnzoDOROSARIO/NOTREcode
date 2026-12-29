@@ -221,6 +221,7 @@ describe('built-in plugins', () => {
               'assist',
               'launcher',
               'web-tools',
+              'shared-work',
               'backup',
               'doctor',
               'toolchain',

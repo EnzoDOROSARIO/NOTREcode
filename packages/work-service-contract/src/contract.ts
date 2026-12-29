@@ -27,7 +27,11 @@ const Item = Schema.Struct({
 })
 
 /** Names one claim: the service's epoch (random, new after a restore) and the item's growing claim number. */
-const claimKey = { item: ItemId, epoch: Schema.String, number: Positive }
+const claimKey = {
+  item: ItemId.annotate({ description: 'Task id from the shared list.' }),
+  epoch: Schema.String.annotate({ description: 'Service epoch from the granted claim.' }),
+  number: Positive.annotate({ description: 'Claim number returned by Take.' }),
+}
 
 const Publish = Schema.TaggedStruct('Publish', {
   replaces: Count.annotate({ description: 'The list version this one was built on; refused when the service has a newer one.' }),
@@ -35,13 +39,15 @@ const Publish = Schema.TaggedStruct('Publish', {
 })
 /** Apart from the texts, so a work file nobody can read never keeps a finished item open. */
 const PublishDone = Schema.TaggedStruct('PublishDone', { replaces: Count, ids: Schema.Array(ItemId).check(Schema.isMaxLength(20_000)) })
-const Take = Schema.TaggedStruct('Take', {
-  item: ItemId,
+export const TakeInput = Schema.Struct({
+  item: claimKey.item,
   operation: OperationId.annotate({ description: 'Made once per attempt: sending it again answers the same claim, never a second one.' }),
 })
+const Take = Schema.TaggedStruct('Take', TakeInput.fields)
 const Extend = Schema.TaggedStruct('Extend', claimKey)
 const GiveBack = Schema.TaggedStruct('GiveBack', claimKey)
-const HandIn = Schema.TaggedStruct('HandIn', { ...claimKey, pullRequest: Positive })
+export const HandInInput = Schema.Struct({ ...claimKey, pullRequest: Positive.annotate({ description: 'Pull request number in this workspace repository.' }) })
+const HandIn = Schema.TaggedStruct('HandIn', HandInInput.fields)
 /** Brings a new person in. A name somebody holds already is refused: their next computer is theirs to add. */
 const Invite = Schema.TaggedStruct('Invite', { name: PersonName, role: Role })
 /** One more computer for the person who sends it: the invitation joins as them, and nobody else can ask for it. */
@@ -111,7 +117,7 @@ const Claim = Schema.Struct({
 })
 export type Claim = typeof Claim.Type
 
-const ListedItem = Schema.Struct({
+export const ListedItem = Schema.Struct({
   ...Item.fields,
   done: Schema.Boolean,
   claim: Schema.NullOr(Claim),
@@ -179,17 +185,18 @@ export const results = {
 } as const satisfies Record<WorkCommand['_tag'], Schema.Top>
 export type WorkResults = { readonly [K in keyof typeof results]: (typeof results)[K]['Type'] }
 
+export const WorkList = Schema.TaggedStruct('List', {
+  /** Send it back as `since`: any change of an item, a claim or the epoch gives another one. */
+  tag: Schema.String,
+  /** What the next `Publish` replaces: it moves only when the texts or the finished ids change. */
+  version: Count,
+  epoch: Schema.String,
+  /** The service's clock, for a reader whose own clock is off. */
+  now: Schema.Int,
+  items: Schema.Array(ListedItem),
+})
 export const ListAnswer = Schema.Union([
   /** Nothing changed since `tag`; a claim may still have ended by its own `endsAt`. */
   Schema.TaggedStruct('Unchanged', {}),
-  Schema.TaggedStruct('List', {
-    /** Send it back as `since`: any change of an item, a claim or the epoch gives another one. */
-    tag: Schema.String,
-    /** What the next `Publish` replaces: it moves only when the texts or the finished ids change. */
-    version: Count,
-    epoch: Schema.String,
-    /** The service's clock, for a reader whose own clock is off. */
-    now: Schema.Int,
-    items: Schema.Array(ListedItem),
-  }),
+  WorkList,
 ])

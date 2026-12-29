@@ -1362,6 +1362,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/shared-work':
+        specifier: workspace:*
+        version: link:../../../plugins/shared-work
       '@notrecode/work-service':
         specifier: workspace:*
         version: link:..
@@ -10259,6 +10262,57 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/shared-work:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/work-service-contract':
+        specifier: workspace:*
+        version: link:../../packages/work-service-contract
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../workstream
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+
+  plugins/shared-work/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/shared-work':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../../workstream
       effect:
         specifier: 'catalog:'
         version: 4.2.1

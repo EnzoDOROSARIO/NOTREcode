@@ -506,6 +506,15 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "servers.suggest",
   "sharedPanels.get",
   "sharedPanels.kinds",
+  "sharedWork.connect",
+  "sharedWork.disconnect",
+  "sharedWork.handIn",
+  "sharedWork.invite",
+  "sharedWork.join",
+  "sharedWork.list",
+  "sharedWork.preview",
+  "sharedWork.share",
+  "sharedWork.take",
   "sharing.start",
   "sharing.status",
   "sharing.stop",
@@ -1042,6 +1051,11 @@ export type RunsResumeInput = { readonly runId: string; readonly rePin?: boolean
 export type Participant2 = { readonly id: string; readonly kind: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker" }
 export type Participant3 = { readonly id: string; readonly kind: string; readonly installation: string | null }
 export type Client = { readonly kind: "cli" | "web" | "automation" | "tui" | "mcp" | "worker" | "sdk" | "other"; readonly name?: string; readonly version?: string; readonly host?: string; readonly user?: string; readonly platform?: string }
+export type Claim = { readonly number: number; readonly holder: string; readonly state: "taken" | "handed-in"; readonly endsAt: number }
+export type Granted = { readonly _tag: "Granted"; readonly epoch: string; readonly claim: Claim }
+export type Refused = { readonly _tag: "Refused"; readonly reason: "not-listed" | "done" | "claim-ended" | "last-maintainer" | "not-a-member" | "already-a-member" | "too-many-claims" | "not-empty" | "other-workspace" | "broken-backup" }
+export type PublicItemsItem = { readonly id: string; readonly title: string; readonly text: string }
+export type SharedWorkPreviewOutput = { readonly address: string; readonly workspace: string; readonly version: number; readonly epoch: string; readonly publicItems: ReadonlyArray<PublicItemsItem> }
 export type AddsItem = { readonly id: string; readonly name: string; readonly description: string }
 export type HoldsItem = { readonly kind: "data" | "token" | "switch" | "unreadable"; readonly id: string; readonly label: string }
 export type OptionalItem = { readonly id: string; readonly name: string; readonly note: string; readonly command: string }
@@ -1686,6 +1700,15 @@ export interface ExposedOperations {
   readonly "servers.suggest": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly machines: ReadonlyArray<{ readonly name: string; readonly url: string; readonly source: string; readonly online: boolean; readonly os: string | null }>; readonly notes: ReadonlyArray<{ readonly source: string; readonly message: string }> } }
   readonly "sharedPanels.get": { readonly kind: "query"; readonly input: { readonly thread: string; readonly kind?: string; readonly panel?: string }; readonly output: { readonly panels: ReadonlyArray<{ readonly kind: string; readonly panel: string; readonly owner: "on" | "off"; readonly updatedAt: number; readonly values: { readonly [key: string]: Json } }> } }
   readonly "sharedPanels.kinds": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly kind: string; readonly plugin: string; readonly writers: "people" | "anyone"; readonly limits: { readonly keys: number; readonly valueBytes: number; readonly totalBytes: number } }> }
+  readonly "sharedWork.connect": { readonly kind: "mutation"; readonly input: { readonly address: string; readonly workspace: string; readonly alias: string }; readonly output: { readonly workspace: string; readonly count: number } }
+  readonly "sharedWork.disconnect": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly connected: false } }
+  readonly "sharedWork.handIn": { readonly kind: "mutation"; readonly input: { readonly item: string; readonly epoch: string; readonly number: number; readonly pullRequest: number }; readonly output: Granted | Refused }
+  readonly "sharedWork.invite": { readonly kind: "mutation"; readonly input: { readonly name: string }; readonly output: { readonly name: string; readonly endsAt: number } }
+  readonly "sharedWork.join": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly workspace: string; readonly name: string } }
+  readonly "sharedWork.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly _tag: "List"; readonly tag: string; readonly version: number; readonly epoch: string; readonly now: number; readonly items: ReadonlyArray<{ readonly id: string; readonly title: string; readonly text: string; readonly done: boolean; readonly claim: Claim | null; readonly pullRequest: number | null; readonly canTake: boolean; readonly avatarInitial: string | null }>; readonly workspace: string } }
+  readonly "sharedWork.preview": { readonly kind: "query"; readonly input: { readonly ids: ReadonlyArray<string> }; readonly output: SharedWorkPreviewOutput }
+  readonly "sharedWork.share": { readonly kind: "mutation"; readonly input: SharedWorkPreviewOutput; readonly output: { readonly version: number } }
+  readonly "sharedWork.take": { readonly kind: "mutation"; readonly input: { readonly item: string; readonly operation: string }; readonly output: Granted | { readonly _tag: "Held"; readonly claim: Claim } | Refused }
   readonly "sharing.start": { readonly kind: "mutation"; readonly input: { readonly team?: boolean; readonly join?: boolean }; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2; readonly joined?: ReadonlyArray<string> } }
   readonly "sharing.status": { readonly kind: "query"; readonly input: unknown; readonly output: Status2 }
   readonly "sharing.stop": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2; readonly kept: ReadonlyArray<{ readonly id: string; readonly label: string }> } }

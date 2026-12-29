@@ -45,6 +45,8 @@ const always: ReadonlyArray<string> = [
   'landing.enqueue',
   'runs.compensate',
   'vcs.push',
+  'sharedWork.take',
+  'sharedWork.handIn',
 ]
 
 /** Calls that only show what they would do until they are told to do it. */

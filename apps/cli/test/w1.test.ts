@@ -62,6 +62,7 @@ describe.concurrent('W1 wiring', () => {
           'skills',
           'launcher',
           'web-tools',
+          'shared-work',
           'backup',
           'doctor',
           'toolchain',

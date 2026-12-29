@@ -119,6 +119,7 @@
     "@notrecode/sessions",
     "@notrecode/share-links",
     "@notrecode/shared-panels",
+    "@notrecode/shared-work",
     "@notrecode/side-chat",
     "@notrecode/skill-bench",
     "@notrecode/skills",

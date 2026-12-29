@@ -70,7 +70,7 @@ export const exceptions = {
     'vcs.source.trust',
   ],
   'called from inside, by an operation that has passed its own right': ['fleet.readHost'],
-  'its address is a web address, never one of a thread or an agent': ['fabric.copy', 'fabric.files', 'fabric.look'],
+  'its address is a web address, never one of a thread or an agent': ['fabric.copy', 'fabric.files', 'fabric.look', 'sharedWork.connect', 'sharedWork.share'],
   'its field says yes or no and names no thread': ['fleet.hostSet'],
 } satisfies Readonly<Record<string, ReadonlyArray<string>>>
 
