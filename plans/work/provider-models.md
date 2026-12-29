@@ -323,3 +323,13 @@ retain their own compaction behavior. No CLI profile is edited.
 **Not wanted unless asked.** A second fallback list. `models.fallbacks` already crosses providers.
 
 - [x] 6e1e5tze — Shared effort and context caps with a source per value. Red f1bfc6833c4d8bf2, green 6b61e313bc4a8fcb. The scratch form saved a new group and provider cap through reload.
+- [ ] A thread shows a loud warning chip when an allowed but different model answered (fast mode, or
+      `switchModelsOnFlag` on a flagged request), and usage is recorded under the model that answered (ask bmvcg83n,
+      2026-12-29). Waits: the first half of that ask turns the switch off; an allowed model is still adopted in silence.
+      Starts again: the `Model` event per answer already reaches `turn.ts`; a chip kind beside the model-change line and
+      the `Usage` model of `result` are the two places. ^pmw4rnch
+- [ ] The watchtower tracks the Claude Code settings keys that switch a session's model by themselves (`fastMode`,
+      `switchModelsOnFlag`, and any new one in a release), so a new one is written off in the managed profiles before it
+      moves a thread (ask bmvcg83n, 2026-12-29). Waits: the first half of that ask comes first. Starts again: a watchtower
+      source that reads the settings reference of each Claude Code release and the key names in its binary, and a row
+      per new key. ^pmsk7tfx

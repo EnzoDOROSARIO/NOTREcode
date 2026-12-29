@@ -391,6 +391,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 31. ✓ In AI accounts I can set how much of one account’s session, weekly or monthly allowance to use. When it reaches that maximum, work continues on another allowed account. Work already running can go slightly past it.
 32. ✓ An agent's models and the title models, tried in order, are put in order by dragging a row by its grip, with a mouse or a finger, as well as by keyboard and from the row's menu; what each row says about its model follows the new order at once, and Escape puts the row back. missing: none.
+33. ◐ A Claude thread stays on the model it asked for: Claude Code never moves a turn its safety check flags onto an older fallback model in a profile NOTREcode manages (one setting allows it again), and a model switch in the middle of a turn ends that turn with a way out. missing: a loud warning when an allowed but different model answered, usage recorded under the model that answered, and tracking of new Claude Code settings that switch models by themselves.
 
 ## 10. Interfaces
 
