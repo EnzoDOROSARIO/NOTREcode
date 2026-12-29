@@ -740,6 +740,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   readonly toolList?: ExternalToolList | undefined
   /** The words the Claude Code compaction summary is held to this turn (`ExternalProtocolArgs.summaryWords`); absent holds nothing. */
   readonly summaryWords?: number | undefined
+  /** Whether the claude.ai skills are listed by name this turn (`ExternalProtocolArgs.skillNamesOnly`); absent is off. */
+  readonly skillNamesOnly?: boolean | undefined
   /** Codex only: the bytes of the project AGENTS.md this turn reads (`ExternalProtocolArgs.projectDocBytes`); absent takes the default. */
   readonly projectDocBytes?: number | undefined
   /** The output cap of this turn and the folder of its full texts (`ExternalProtocolArgs.outputCap`); absent when off. */
@@ -945,6 +947,7 @@ export const runExternalProcess = <E>(
         onlyReads: hold,
         toolList: request.toolList ?? null,
         ...(request.summaryWords === undefined ? {} : { summaryWords: request.summaryWords }),
+        ...(request.skillNamesOnly === undefined ? {} : { skillNamesOnly: request.skillNamesOnly }),
         projectDocBytes: request.projectDocBytes,
         ...(request.outputCap === undefined ? {} : { outputCap: request.outputCap }),
       })

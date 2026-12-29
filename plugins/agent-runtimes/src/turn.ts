@@ -131,6 +131,7 @@ import { cliQuestionTool } from './tool-views.ts'
 import { lostSessionIn } from './lost-session.ts'
 import { LongPrompt } from './long-prompt.ts'
 import { ModelTime } from './model-time.ts'
+import { skillNamesOnlyFor } from './skill-names.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -1095,8 +1096,21 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     // The output cap a session keeps: the one it was opened with (its marker), a new session's is the one drawn for it.
     // SAFETY: a fresh record has no cap yet; `undefined` is the value a session that is not opened in this turn keeps.
-    const opened = { cap: undefined as number | undefined }
+    const opened = { cap: undefined as number | undefined, skillNames: undefined as boolean | undefined }
     const capOf = (session: string | null) => (session !== null && session === input.sessionId ? input.sessionOutputCap : opened.cap)
+    /**
+     * Whether a launch lists the claude.ai skills by name: the thread's value for a session this turn opens, else the value
+     * the session was opened with (its marker). Changing it on an existing session would write its whole prompt cache again.
+     */
+    const skillNamesFor = (resumed: string | null) => {
+      const opening = resumed === null
+      if (opening) opened.skillNames = input.skillNamesOnly
+      return skillNamesOnlyFor({
+        opening,
+        asked: input.skillNamesOnly,
+        kept: resumed === input.sessionId ? input.sessionSkillNamesOnly : opened.skillNames,
+      })
+    }
     /**
      * The output cap one launch runs with, decided per session: the thread's own value; else the cap the session kept (its
      * marker); else, for a session this turn opens (`resumed` null), the one drawn from `claudeOutputCapTrial`; else the
@@ -1144,6 +1158,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ...(instructions === null ? {} : { instructions }),
         ...(window === undefined ? {} : { compactWindow: window }),
         ...(cap === undefined ? {} : { outputCap: cap }),
+        ...(skillNamesFor(session) ? { skillNamesOnly: true } : {}),
       }
     }
     /** What the session this attempt runs was told of the documents plugins contribute, and whether its marker says so. */
@@ -2637,6 +2652,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             approvalMode,
             toolList,
             summaryWords: input.summaryWords,
+            skillNamesOnly: skillNamesFor(sessionId ?? null),
             projectDocBytes: deps.projectDocBytes,
             // A warm session runs on the keeper's machine, so it has the folder of its thread as a local turn does.
             ...(warmOutputCap.folder === undefined ? {} : { outputCap: { cap: warmOutputCap.cap, folder: warmOutputCap.folder } }),
@@ -3058,6 +3074,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               onlyReads: held ? { threadId: input.threadId, held: hold } : undefined,
               toolList,
               summaryWords: input.summaryWords,
+              skillNamesOnly: skillNamesFor(resumable),
               projectDocBytes: deps.projectDocBytes,
               ...(outputCap.folder === undefined ? {} : { outputCap: { cap: outputCap.cap, folder: outputCap.folder } }),
               presetSignature,
@@ -3214,6 +3231,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ...(windowFor === undefined ? {} : { compactWindow: windowFor }),
                 ...(input.contextCap === undefined ? {} : { contextCap: input.contextCap }),
                 ...(outputCap.folder === undefined ? {} : { outputCap: { cap: outputCap.cap, folder: outputCap.folder } }),
+                ...(skillNamesFor(warmSession) ? { skillNamesOnly: true } : {}),
                 instructionsRun: appended !== '',
                 appendedHash: appended === '' ? null : yield* sha256Hex(appended, globalThis.crypto?.subtle),
                 session,

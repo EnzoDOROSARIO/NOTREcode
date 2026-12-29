@@ -110,6 +110,7 @@ export class CacheWarmLaunch {
       exportDir: null,
       directories: facts.directories,
       ...(facts.outputCap === undefined ? {} : { outputCap: facts.outputCap }),
+      ...(facts.skillNamesOnly === true ? { skillNamesOnly: true } : {}),
       register: () => Effect.void,
       unregister: () => Effect.void,
       onEvents: () => Effect.void,

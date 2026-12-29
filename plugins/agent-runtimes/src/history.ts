@@ -46,6 +46,8 @@ const SessionData = Schema.Struct({
   compactWindow: Schema.optionalKey(Schema.Number),
   /** The output cap the session was opened with (`claudeOutputCapTrial`), kept for life. */
   outputCap: Schema.optionalKey(Schema.Number),
+  /** Whether the session was opened with the claude.ai skills listed by name (`claudeAiSkillsByName`); absent when it was not, kept for life. */
+  skillNamesOnly: Schema.optionalKey(Schema.Boolean),
   /** The thread whose turn opened the session: a copy of the thread holds the same marker. */
   thread: Schema.optionalKey(Schema.String),
 })
@@ -515,6 +517,8 @@ export class ExternalThreadHistory {
     readonly instructions: SessionInstructions | null
     readonly compactWindow: number | null
     readonly outputCap: number | null
+    /** Whether it was opened with the skills listed by name; false on a marker older than that field. */
+    readonly skillNamesOnly: boolean
     /** The thread that opened it (null on a marker older than that field), and where its marker sits in this one. */
     readonly thread: string | null
     readonly seq: number
@@ -535,6 +539,7 @@ export class ExternalThreadHistory {
             instructions: decoded.value.instructions ?? null,
             compactWindow: decoded.value.compactWindow ?? null,
             outputCap: decoded.value.outputCap ?? null,
+            skillNamesOnly: decoded.value.skillNamesOnly === true,
             thread: decoded.value.thread ?? null,
             seq: message.seq,
             at: message.at,

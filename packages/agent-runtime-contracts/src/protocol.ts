@@ -151,6 +151,11 @@ export interface ExternalProtocolArgs {
    */
   readonly summaryWords?: number
   /**
+   * Claude Code only: the claude.ai skills are listed by name for this turn (`agent-runtimes.claudeAiSkillsByName`), decided
+   * per session (`skillNamesOnlyFor`): a session that already exists keeps the value it was opened with. Absent is off.
+   */
+  readonly skillNamesOnly?: boolean
+  /**
    * Claude Code only: the output cap of this turn (`agent-runtimes.claudeOutputCap`, drawn or set per thread). `folder` holds
    * the full texts of the results it cut and is read by the CLI as one of its directories; the CLI that cuts a result is the
    * gateway's `outputCapProgram`. Absent when the cap is off and on an isolated turn.

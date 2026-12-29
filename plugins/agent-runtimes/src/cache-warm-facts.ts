@@ -66,6 +66,8 @@ export const CacheWarmFacts = Schema.Struct({
   contextCap: Schema.optionalKey(Schema.Int),
   /** The output cap of the turn and the folder of its full texts: the ping launches with the same `--add-dir` and hook, or its prompt misses the cache. Absent when off. */
   outputCap: Schema.optionalKey(Schema.Struct({ cap: Schema.Int, folder: Schema.String })),
+  /** Whether the session lists the claude.ai skills by name: the ping names them too, or its prompt misses the cache. Absent when off. */
+  skillNamesOnly: Schema.optionalKey(Schema.Boolean),
   /** Whether the turn carried an instructions text, and its hash (the text itself is never stored). */
   instructionsRun: Schema.Boolean,
   appendedHash: Schema.NullOr(Schema.String),

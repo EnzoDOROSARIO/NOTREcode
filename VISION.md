@@ -151,6 +151,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 47. ◐ When an agent writes several calls of one kind in a turn and each needs my yes, one card lists them all and one answer decides them; a call whose question depends on what it changes keeps its own card. missing: an answer for some of the listed calls.
 48. ◐ Claude Code's compaction summary can be held to a number of words: a setting gives the summary a word limit and keeps the rules, limits and permissions it must hold first. missing: measured on real threads, then on by default.
 49. ◐ A long Bash result in Claude Code is cut to its start and its end, with the full text kept in a folder the model can search: a setting gives the cap, off by default, and a trial compares caps per session. missing: measured on real threads, the timing on a fleet host, and the clean-up of a thread's folder when the thread is deleted.
+50. ◐ The skills that come from claude.ai are listed to Claude Code by name, without their descriptions, so every prompt is shorter; a yes-or-no setting, on by default, sets it per thread or per installation, and a session that is already open keeps the setting it started with. missing: the check in the running version that a named skill still loads.
 
 ## 4. Tools and code intelligence
 
