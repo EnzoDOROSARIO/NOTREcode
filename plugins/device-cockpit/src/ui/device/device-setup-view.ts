@@ -8,7 +8,7 @@ import type { DeviceCockpitSettings } from '../../domain/device-settings.ts'
 import type { DeviceCockpitState } from '../../domain/device-state.ts'
 import type { DeviceToolName, DeviceToolPlan } from '../../domain/device-tools.ts'
 import type { SetupStatus, SimulatorReadiness, SetupStep } from '../../domain/device-setup.ts'
-import { formatBytes, hostFailureText, setupSteps, toolPackageName } from '../../domain/device-setup.ts'
+import { agentAccessNotice, formatBytes, hostFailureText, setupSteps, toolPackageName } from '../../domain/device-setup.ts'
 import { css } from '@notrecode/design/css'
 import { DeviceSetupMessage } from './device-setup-message.ts'
 import type { DeviceToolFailureRecord } from './device-setup-message.ts'
@@ -638,11 +638,7 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
           .class(styles.switchText)
           .children(
             h.h3.class(styles.heading).children('Allow agent control'),
-            h.p
-              .class(styles.text)
-              .children(
-                'Allow new agent sessions in this environment to start and control local and remote devices, with required tools set up automatically.',
-              ),
+            h.p.class(styles.text).children(agentAccessNotice),
           ),
         switchControl(h, {
           id: 'device-setup-agent',

@@ -46,6 +46,7 @@ describe('DeviceSettings scene', () => {
       s.expect(HtmlLocator.role('switch', { name: 'Device hub' })).toBeDisabled(false)
       s.expect(HtmlLocator.role('switch', { name: 'Agent device access' })).toBeChecked(false)
       s.expect(HtmlLocator.role('switch', { name: 'Agent device access' })).toBeDisabled(true)
+      s.expect(Locator.attr('data-setting-row', 'agent-access')).toHaveText(/Screenshots go to the agent’s model provider, and the agent can tap, type and change settings on the device\./)
       s.expect(HtmlLocator.role('switch', { name: 'Auto-show floating preview' })).toBeChecked(true)
       s.expect(HtmlLocator.role('switch', { name: 'Auto-show floating preview' })).toBeDisabled(false)
       s.expect(HtmlLocator.role('button', { name: 'Device hub: version 0.26.1. Show details' })).toExist()

@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { switchControl } from '@notrecode/web-plugin/switch'
+import { agentAccessNotice } from '../../domain/device-setup.ts'
 import type { DeviceCockpitState } from '../../domain/device-state.ts'
 import type { DeviceToolName, DeviceToolPlan } from '../../domain/device-tools.ts'
 import { css } from '@notrecode/design/css'
@@ -267,7 +268,8 @@ export const DeviceSettingsContent = (h: Html.H<DeviceSettingsMessage>, model: D
               h.p
                 .class(styles.description)
                 .children(
-                  'New agent sessions can open and drive these devices. agent-device: ',
+                  agentAccessNotice,
+                  ' agent-device ',
                   versionTrigger(h, toolOptions, 'agent'),
                   ...pendingStatus(h, agentPending),
                 ),

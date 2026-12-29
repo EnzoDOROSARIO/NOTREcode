@@ -149,6 +149,8 @@ export const hostFailureText = (detail: string | null) => ({
   recovery: 'Check the host connection and network access, then retry. Your device settings are saved.',
 })
 
+export const agentAccessNotice = 'Screenshots go to the agent’s model provider, and the agent can tap, type and change settings on the device.'
+
 export const agentAccessStopWarning =
   'Turning this off stops normal agent use of devices. It is not a security lock: an agent with a free shell on this computer can get around it.'
 
