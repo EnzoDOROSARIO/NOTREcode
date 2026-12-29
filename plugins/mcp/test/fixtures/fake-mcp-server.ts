@@ -1,7 +1,7 @@
 /**
  * A real MCP server over stdio, built with Effect's McpServer, for the client tests: `echo` (read-only), `add_tool`
  * (registers a tool at runtime, so the server sends `tools/list_changed`) and `bump` (sends `resources/updated` for
- * `fake://counter` to subscribed sessions) and `exit` (the process exits before answering). With `FAKE_DOWN_WHEN` set to
+ * `fake://counter` to subscribed sessions) `fail` (reports an error result naming its `FAKE_TOKEN`) and `exit` (the process exits before answering). With `FAKE_DOWN_WHEN` set to
  * a path that exists, it exits before answering anything: a server that is down for now. Run with `node fake-mcp-server.ts`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -69,6 +69,19 @@ const registrations = Layer.effectDiscard(
 
           return textResult(`count ${count}`)
         }),
+    })
+    yield* addTool({
+      name: 'fail',
+      description: 'Report an error as a result; the text names the token this process was given',
+      properties: { reason: { type: 'string' } },
+      readOnly: true,
+      handle: payload =>
+        Effect.succeed(
+          new McpSchema.CallToolResult({
+            isError: true,
+            content: [McpSchema.TextContent.make({ type: 'text', text: `${stringArg(payload, 'reason')} (token ${process.env['FAKE_TOKEN'] ?? 'none'})` })],
+          }),
+        ),
     })
     yield* addTool({
       name: 'exit',

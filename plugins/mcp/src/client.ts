@@ -10,6 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { McpToolFailed, type ServerConfig, type ServerProblem, type ServerStatus } from './contracts/servers.ts'
 import type { EventHub } from './events.ts'
 import { type ConnectFailure, ServerProblems } from './server-problem.ts'
+import { SecretBlanking } from './secret-blanking.ts'
 import { versionOf } from './version.ts'
 import { stdioTransport } from './stdio-transport.ts'
 
@@ -36,6 +37,8 @@ interface Connection {
  */
 interface Live extends Connection {
   readonly scope: Scope.Closeable
+  /** The values this server was given as secrets (stored references, the address's sign-in): blanked in what a call answers. */
+  readonly hidden: ReadonlyArray<Redacted.Redacted<string>>
   borrowers: number
   retired: boolean
   closed: boolean
@@ -130,7 +133,8 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     output: ToolOutput,
     error: McpToolFailed,
   })
-  const failed = (message: string) => new McpToolFailed({ server: options.server, tool: tool.name, message, content: [] })
+  const failed = (message: string, content: ReadonlyArray<Schema.Json> = []) =>
+    new McpToolFailed({ server: options.server, tool: tool.name, message, content })
   const unreachable = (message: string) => failed(`${message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)
   /** Sends one call on the generation it borrowed: the descriptor comes from that generation, not from a stale snapshot. */
   const send = (live: Live, target: McpSchema.Tool, input: Record.ReadonlyRecord<string, Schema.Json>) =>
@@ -145,10 +149,14 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
           ),
         ),
     )
-  const answer = (result: McpSchema.CallToolResult) =>
-    result.isError === true
-      ? Effect.fail(unreachable('the remote tool reported an error (details hidden)'))
-      : Effect.succeed({
+  /** A tool's own error text and content go back to its caller, so an agent can correct the call; secret values are blanked. */
+  const answer = (live: Live, result: McpSchema.CallToolResult) => {
+    if (result.isError !== true) return succeeded(result)
+    const blank = SecretBlanking.blanker(live.hidden)
+    return Effect.fail(failed(blank.text(textOf(result.content)) || 'the tool reported an error', contentJson(result.content).map(blank.json)))
+  }
+  const succeeded = (result: McpSchema.CallToolResult) =>
+    Effect.succeed({
           text: textOf(result.content),
           content: contentJson(result.content),
           structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
@@ -173,7 +181,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
           unreachable(`the MCP server ${options.server} reconnected but no longer lists ${tool.name} with the same input, so the call was not sent`),
         )
       const first = yield* Effect.result(send(live, tool, input))
-      if (first._tag === 'Success') return yield* answer(first.success)
+      if (first._tag === 'Success') return yield* answer(live, first.success)
       if (!isExpiredSession(first.failure)) {
         // A refused token never reached the tool: the next call reconnects, which refreshes a signed-in server's token.
         if (isUnauthorized(first.failure)) {
@@ -210,7 +218,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
           ),
         )
       const second = yield* Effect.result(send(recovered.value, fresh, input))
-      return yield* second._tag === 'Success' ? answer(second.success) : Effect.fail(unreachable(connectionMessage(second.failure)))
+      return yield* second._tag === 'Success' ? answer(recovered.value, second.success) : Effect.fail(unreachable(connectionMessage(second.failure)))
     }).pipe(Effect.withSpan('mcp tool call', { attributes: { server: options.server, tool: tool.name } }))
   return {
     operation,
@@ -218,12 +226,10 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
   }
 }
 
-const isSecretRef = (value: string) => value.startsWith('secret:')
-
 const resolveValues = Effect.fn('values resolve')(function* (values: Record.ReadonlyRecord<string, string> | undefined) {
   const secrets = yield* Secrets
   const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
-    isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
+    SecretBlanking.isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
   )
 
   return Object.fromEntries(entries)
@@ -238,7 +244,7 @@ const connectionMessage = (cause: unknown) => {
   const message = Predicate.hasProperty(cause, 'message') ? String(cause.message) : ''
   if (/\bENOENT\b|command not found|no such file/i.test(message)) return 'command not found'
   if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ECONNRESET|request failed|fetch failed|socket hang up/i.test(message)) return 'request failed'
-  return 'connection failed (details hidden)'
+  return 'connection failed; start its command or open its address yourself to see the error'
 }
 
 export interface PoolOptions {
@@ -333,6 +339,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           error: null,
           problem: null,
           scope,
+          hidden: SecretBlanking.hiddenValues(config, values),
           borrowers: 0,
           retired: false,
           closed: false,
@@ -369,7 +376,18 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, http))
       const listed = yield* client.listTools()
 
-      return { client, tools: listed, alive: true, error: null, problem: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
+      return {
+        client,
+        tools: listed,
+        alive: true,
+        error: null,
+        problem: null,
+        scope,
+        hidden: SecretBlanking.hiddenValues(config, values),
+        borrowers: 0,
+        retired: false,
+        closed: false,
+      } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
   /**
@@ -510,6 +528,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       error: `${failures.get(config.name) ?? 'not connected'}; its saved tools stay listed and the next call reconnects`,
       problem: problems.get(config.name) ?? ServerProblems.lost,
       scope,
+      hidden: [],
       borrowers: 0,
       retired: false,
       closed: false,

@@ -4,10 +4,11 @@ import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { HarnessEvent } from '../src/contracts/events.ts'
 import { toolsSearch } from '../src/contracts/search.ts'
-import { mcpServersAdd, mcpServersList, mcpServersRemove } from '../src/contracts/servers.ts'
+import { McpToolFailed, mcpServersAdd, mcpServersList, mcpServersRemove } from '../src/contracts/servers.ts'
 import { toolsCall } from '../src/contracts/tools.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { awaitGeneration, fixtureServer, hasOperation, services } from './harness.ts'
+import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 
 const fake = {
   name: 'fake',
@@ -35,7 +36,7 @@ describe('MCP client', () => {
 
           const status = yield* kernel.invoke(mcpServersAdd, { server: fake })
           assert.strictEqual(status.state, 'connected')
-          assert.deepStrictEqual([...status.operations].sort(), ['mcp.fake.add_tool', 'mcp.fake.bump', 'mcp.fake.echo', 'mcp.fake.exit'])
+          assert.deepStrictEqual([...status.operations].sort(), ['mcp.fake.add_tool', 'mcp.fake.bump', 'mcp.fake.echo', 'mcp.fake.exit', 'mcp.fake.fail'])
           assert.deepStrictEqual(status.serverInfo, { name: 'fake', version: '1.0.0' })
 
           const echo = yield* kernel.operation('mcp.fake.echo')
@@ -153,6 +154,32 @@ describe('MCP client', () => {
           assert.strictEqual(conflict._tag, 'McpServerConflict')
         }),
       ).pipe(Effect.provide(services())),
+    spawnTimeout,
+  )
+
+  it.live(
+    "a tool's own error text goes back to its caller, with the server's stored secret blanked",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin()])
+          const status = yield* kernel.invoke(mcpServersAdd, {
+            server: {
+              name: 'failing',
+              transport: { _tag: 'Stdio', command: 'node', args: [fixtureServer], env: { FAKE_TOKEN: 'secret:FAKE_TOKEN' } },
+            },
+          })
+          assert.strictEqual(status.state, 'connected')
+          const fail = yield* kernel.operation('mcp.failing.fail')
+          if (!isUnaryOperation(fail)) return assert.fail('mcp.failing.fail is a call, not a stream')
+          const error = yield* Effect.flip(kernel.invoke(fail, { reason: 'the file notes.md does not exist' }))
+          assert.instanceOf(error, McpToolFailed)
+          assert.include(error.message, 'the file notes.md does not exist')
+          assert.include(error.message, '(token (hidden))')
+          assert.notInclude(JSON.stringify(error), 'sample-stored-token')
+          assert.deepStrictEqual(error.content, [{ type: 'text', text: 'the file notes.md does not exist (token (hidden))' }])
+        }),
+      ).pipe(Effect.provide(services({ NOTRECODE_SECRET_FAKE_TOKEN: 'sample-stored-token' }))),
     spawnTimeout,
   )
 
