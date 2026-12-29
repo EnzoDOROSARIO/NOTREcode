@@ -236,6 +236,16 @@ describe('usage.cacheFalls', () => {
             ['th-a', 100_000],
           ],
         )
+        // A partial hour comes from calls, the earlier hours from sums. Rank a thread across both sources.
+        const at = dayOfNovember(15) + 6 * hour
+        yield* recordDay(kernel, { model: 'ember-large', november: 15, at, calls: 1, hit: 50, thread: 'th-d', misses: { expired: 500_000 } })
+        const combined = modelNamed(yield* kernel.invoke(usageCacheFalls, { at }), 'ember-large')
+        assert.strictEqual(combined.calls, most.calls + 1)
+        assert.deepStrictEqual(combined.threads, [
+          { thread: 'th-d', missedTokens: 510_000 },
+          { thread: 'th-b', missedTokens: 500_000 },
+          { thread: 'th-c', missedTokens: 200_000 },
+        ])
       }),
     ),
   )
