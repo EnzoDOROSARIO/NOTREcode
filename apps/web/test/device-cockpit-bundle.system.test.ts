@@ -14,7 +14,8 @@ describe('Device Cockpit in the shipped bundle', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'device-bundle-' })
-          const dist = yield* servedBundle
+          const dist = path.join(home, 'dist')
+          yield* fs.copy(yield* servedBundle, dist)
           const bundle = path.join(dist, 'notre.mjs')
           const chunks = path.join(dist, 'chunks')
           const factories = ['real device tools make', 'real device hub make', 'agent commands make']
@@ -26,6 +27,12 @@ describe('Device Cockpit in the shipped bundle', () => {
           )
           const serverChunks = chunksWithMarkers.filter(chunk => chunk.markers.length > 0)
           assert.sameMembers([...new Set(serverChunks.flatMap(chunk => chunk.markers))], factories)
+          // Mark evaluation in this scratch copy only. Node's ESM debug output varies by runtime.
+          for (const chunk of serverChunks) {
+            const file = path.join(chunks, chunk.file)
+            const marker = JSON.stringify('device-evaluated:' + chunk.file + '\n')
+            yield* fs.writeFileString(file, (yield* fs.readFileString(file)) + '\n;globalThis.process.stderr.write(' + marker + ')\n')
+          }
           const browser = yield* launchBrowser()
           const config = path.join(home, 'config.json')
           yield* fs.writeFileString(config, JSON.stringify(setupLeft({})))
@@ -40,7 +47,7 @@ describe('Device Cockpit in the shipped bundle', () => {
                 home,
                 bundle,
                 cwd: home,
-                env: { NOTRECODE_SHARED_SERVER: 'off', NODE_DEBUG: 'esm' },
+                env: { NOTRECODE_SHARED_SERVER: 'off' },
                 args: ['--no-hot'],
               })
               const page = yield* Effect.acquireRelease(
@@ -64,7 +71,9 @@ describe('Device Cockpit in the shipped bundle', () => {
                 return page.coverage.stopJSCoverage()
               })
               // No evaluation of the factory means no device-owned timers, downloads or processes can start.
-              const loaded = Effect.map(server.stderr, modules => serverChunks.filter(chunk => modules.includes(chunk.file)).flatMap(chunk => chunk.markers))
+              const loaded = Effect.map(server.stderr, modules =>
+                serverChunks.filter(chunk => modules.includes('device-evaluated:' + chunk.file + '\n')).flatMap(chunk => chunk.markers),
+              )
               assert.deepStrictEqual(yield* loaded, [])
               assert.deepStrictEqual(
                 islands.filter(marker => scripts.some(script => script.source?.includes(marker))),
