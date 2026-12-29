@@ -185,10 +185,9 @@ const storageCheckLoop = ({
   readonly retention: RunsRetention | undefined
   readonly handle: Handle
 }) =>
-  repeatPass(
-    { name: 'runs:storage', handle, every: storageEvery(options.warning), startAfter, settings: JSON.stringify(options) },
-    check(options),
-  ).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
+  repeatPass({ name: 'runs:storage', handle, every: storageEvery(options.warning), startAfter, settings: JSON.stringify(options) }, check(options)).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
+  )
 
 /**
  * Keeps the lists runs repeat as `runs.shareLists` says, once no earlier server is left. Every start and settings change

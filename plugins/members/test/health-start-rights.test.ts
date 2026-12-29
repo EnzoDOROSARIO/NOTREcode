@@ -20,8 +20,7 @@ const restricted = builtin({
       setup: Effect.succeed([
         contribute(healthList).admit({
           name: 'read-reports',
-          guard: () =>
-            Effect.map(CurrentInvocation, who => (who.participant.id === dave.participant.id ? Verdict.deny('Reports are private') : Verdict.allow)),
+          guard: () => Effect.map(CurrentInvocation, who => (who.participant.id === dave.participant.id ? Verdict.deny('Reports are private') : Verdict.allow)),
         }),
       ]),
     }),

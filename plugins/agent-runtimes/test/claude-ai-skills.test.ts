@@ -53,7 +53,11 @@ describe('claude.ai skills by name only', () => {
     const args = claudeCodeProtocol.args({ ...turn, skillNamesOnly: true, outputCap: { cap: 8000, folder }, summaryWords: 1000 })
     assert.strictEqual(args.filter(arg => arg === '--settings').length, 1)
     const settings = settingsOf(args)
-    assert.lengthOf(settings.hooks.PostToolUse.filter((group: { matcher?: string }) => group.matcher === 'Bash'), 2, 'guard and output cap')
+    assert.lengthOf(
+      settings.hooks.PostToolUse.filter((group: { matcher?: string }) => group.matcher === 'Bash'),
+      2,
+      'guard and output cap',
+    )
     assert.isDefined(settings.hooks.PreCompact, 'the summary hook stays')
     assert.strictEqual(Object.keys(settings.skillOverrides).length, claudeAiSkillNames.length)
   })

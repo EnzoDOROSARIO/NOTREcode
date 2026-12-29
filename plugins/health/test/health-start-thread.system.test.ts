@@ -318,8 +318,7 @@ describe('web: Settings › Health starts a thread with its message written, and
           yield* shoot(phoneView, 'health-start-after-390.png')
 
           // The running state: the doctor's request is held, so the button and the status line show it until release.
-          const previousReport = (view: Page) =>
-            Effect.promise(() => view.locator('[data-doctor-ran], [data-doctor-checks]').allInnerTexts())
+          const previousReport = (view: Page) => Effect.promise(() => view.locator('[data-doctor-ran], [data-doctor-checks]').allInnerTexts())
           const phoneReport = yield* previousReport(phoneView)
           assert.lengthOf(phoneReport, 2)
           phoneHold.holding = true

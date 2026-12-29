@@ -97,7 +97,16 @@ describe('the facts a wake turn journals', () => {
       const fileSystem = yield* FileSystem.FileSystem
       const pingOf = (facts: CacheWarmFacts) =>
         CacheWarmLaunch.request(
-          { binary: 'claude', args: [], protocol: claudeCodeProtocol, localLaunch: Effect.succeed(plainLaunch), launchPriority: null, keeperHome: null, mcpGateway: undefined, fileSystem },
+          {
+            binary: 'claude',
+            args: [],
+            protocol: claudeCodeProtocol,
+            localLaunch: Effect.succeed(plainLaunch),
+            launchPriority: null,
+            keeperHome: null,
+            mcpGateway: undefined,
+            fileSystem,
+          },
           facts,
           { environment: {}, appended: '' },
         )
