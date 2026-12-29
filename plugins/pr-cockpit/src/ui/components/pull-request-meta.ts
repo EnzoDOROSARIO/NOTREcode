@@ -18,7 +18,6 @@ const styles = {
     fontSize: '3xs',
     fontWeight: 'medium',
     lineHeight: 'none',
-    textTransform: 'uppercase',
   }),
   markLarge: css.class({
     display: 'inline-flex',
@@ -33,7 +32,6 @@ const styles = {
     fontSize: '3xs',
     fontWeight: 'medium',
     lineHeight: 'none',
-    textTransform: 'uppercase',
   }),
   login: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   ghost: css.class({ fontStyle: 'italic' }),

@@ -271,7 +271,6 @@ const styles = {
     fontSize: '3xs',
     fontWeight: 'medium',
     lineHeight: 'none',
-    textTransform: 'uppercase',
   }),
   optionLogin: css.class({ flex: 'none', fontWeight: 'semibold', color: 'fg' }),
   optionName: css.class({ flex: '0 1 auto', minWidth: 0, color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
