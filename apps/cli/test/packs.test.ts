@@ -81,7 +81,7 @@ describe('notre packs and skills', () => {
 
         const updateArgs = ['packs', 'update', 'review-kit', '--yes']
         const updated = yield* notre(...updateArgs)
-        assert.isTrue(updated.success, updated.output)
+        assert.isTrue(updated.success, `${updated.output}${updated.failure?.message ?? ''} ${updated.failure?.hint ?? ''}`)
         assert.include(updated.stdout, 'updated pack review-kit: nothing to change', 'the same version re-applies nothing')
         yield* record('packs-update', updateArgs, updated)
 

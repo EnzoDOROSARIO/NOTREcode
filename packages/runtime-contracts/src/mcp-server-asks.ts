@@ -709,6 +709,41 @@ const hiddenField = (transport: Transport) => {
   return undefined
 }
 
+/**
+ * A stored server as `mcp.servers.config` reports it: what it runs shown as `displayTransport` shows it, a credential-looking
+ * header or environment value as a `secret:<KEY>` reference (its key listed in `redacted`), subscriptions and tool names
+ * hidden. The same reading lets a caller compare its own server with a stored one.
+ */
+const redactConfig = <S extends McpServerLike>(server: S) => {
+  const redacted: Array<string> = []
+  const redact = (values: Record.ReadonlyRecord<string, string> | undefined) =>
+    values === undefined
+      ? undefined
+      : Record.map(values, (value, key) => {
+          const shown = shownPair(key, value)
+          if (shown === value) return value
+          redacted.push(key)
+          if (!looksSecret(key, value)) return shown
+          return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
+        })
+  /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
+  const redactTransport = <T extends Transport>(transport: T): T => {
+    if (transport._tag === 'Stdio') {
+      const env = redact(transport.env)
+      return env === undefined ? transport : { ...transport, env }
+    }
+    const headers = redact(transport.headers)
+    return headers === undefined ? transport : { ...transport, headers }
+  }
+  const safe: S = {
+    ...server,
+    transport: redactTransport(displayTransport(server.transport)),
+    ...(server.subscribe === undefined ? {} : { subscribe: server.subscribe.map(() => HIDDEN) }),
+    ...(server.tools === undefined ? {} : { tools: server.tools.map(() => HIDDEN) }),
+  }
+  return { server: safe, redacted }
+}
+
 const addInput = Schema.is(Schema.Struct({ server: McpServerLike }))
 
 /** The judge and the redaction helpers an operation, a settings plan or a test calls: one namespace, one import. */
@@ -722,6 +757,7 @@ export class McpServerAsks {
   static readonly shownPair = shownPair
   static readonly displayTransport = displayTransport
   static readonly displayTarget = displayTarget
+  static readonly redactConfig = redactConfig
   static readonly looksSecret = looksSecret
   static readonly visible = visible
   static readonly judgeServerAdds = judgeServerAdds

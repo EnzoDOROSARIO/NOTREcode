@@ -44,7 +44,6 @@ import {
   McpStorageFailure,
   ServerConfig,
   type ServerStatus,
-  type ServerTransport,
 } from './contracts/servers.ts'
 import { codemodeRunId } from '@notrecode/runtime-contracts/codemode-turn'
 import { toolsCall, toolsDescribe, toolsIds, toolsSurface, type SurfaceChannel, type ToolSurface } from './contracts/tools.ts'
@@ -304,37 +303,6 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 })
 
-/** A credential-looking header or environment value becomes `secret:<KEY>`: a stored config is reported, never its credentials. */
-const redactConfig = (server: ServerConfig) => {
-  const redacted: Array<string> = []
-  const redact = (values: Record.ReadonlyRecord<string, string> | undefined) =>
-    values === undefined
-      ? undefined
-      : Record.map(values, (value, key) => {
-          const shown = McpServerAsks.shownPair(key, value)
-          if (shown === value) return value
-          redacted.push(key)
-          if (!McpServerAsks.looksSecret(key, value)) return shown
-          return `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`
-        })
-  /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
-  const redactTransport = (transport: ServerTransport): ServerTransport => {
-    if (transport._tag === 'Stdio') {
-      const env = redact(transport.env)
-      return env === undefined ? transport : { ...transport, env }
-    }
-    const headers = redact(transport.headers)
-    return headers === undefined ? transport : { ...transport, headers }
-  }
-  const safe: ServerConfig = {
-    name: server.name,
-    transport: redactTransport(McpServerAsks.displayTransport(server.transport)),
-    ...(server.subscribe === undefined ? {} : { subscribe: server.subscribe.map(() => '(hidden)') }),
-    ...(server.tools === undefined ? {} : { tools: server.tools.map(() => '(hidden)') }),
-  }
-  return { server: safe, redacted }
-}
-
 const refreshKernel = Effect.flatMap(Effect.service(Kernel), kernel =>
   kernel.refresh().pipe(
     Effect.mapError(
@@ -511,7 +479,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                   message: `no MCP server named ${McpServerAsks.displayName(input.name)}; mcp.servers.list shows the configured ones`,
                 })
 
-              return selected.map(({ server, revision }) => ({ ...redactConfig(server), ...(input.includeRevision ? { revision } : {}) }))
+              return selected.map(({ server, revision }) => ({ ...McpServerAsks.redactConfig(server), ...(input.includeRevision ? { revision } : {}) }))
             }),
         }),
         contribute(mcpServersAdd).impl({

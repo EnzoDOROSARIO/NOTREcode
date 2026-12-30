@@ -8858,6 +8858,9 @@ importers:
       '@notrecode/compositions':
         specifier: workspace:*
         version: link:../../compositions
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport

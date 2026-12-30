@@ -51,6 +51,7 @@ import type { Edit, Known } from './manager.ts'
 import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
+import { McpServerAsks } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
@@ -978,16 +979,27 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           continue
         }
         const existing = configuredServers.find(each => each.server.name === server.name)
+        // The saved copy comes back redacted (what it runs, its credentials, its tool names): it equals the pack's server
+        // as it is, or, when the pack's server is the one this pack wrote last time, the pack's server read the same way.
+        const lastWritten = earlierItem('mcp', server.name)?.applied
+        const unchanged =
+          existing !== undefined &&
+          (sameJson(canonical(toJson(existing.server)), canonical(toJson(server))) ||
+            (lastWritten !== undefined &&
+              sameJson(canonical(lastWritten), canonical(toJson(server))) &&
+              sameJson(canonical(toJson(existing.server)), canonical(toJson(McpServerAsks.redactConfig(server).server)))))
+        const action = existing === undefined ? 'add' : unchanged ? 'unchanged' : 'change'
+        // An unchanged server is neither written nor replaced, so there is nothing to put back: only a write is refused.
         if (
-          JSON.stringify(server).includes('(hidden)') ||
-          (existing !== undefined && (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)')))
+          action !== 'unchanged' &&
+          (JSON.stringify(server).includes('(hidden)') ||
+            (existing !== undefined && (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)'))))
         ) {
           unrestorable.push(server.name)
           warnings.push(
             `MCP server ${server.name} has hidden settings the pack cannot put back; installing it is refused until the server is saved with secret references.`,
           )
         }
-        const action = existing === undefined ? 'add' : sameJson(canonical(toJson(existing.server)), canonical(toJson(server))) ? 'unchanged' : 'change'
         items.push({
           kind: 'mcp',
           id: server.name,

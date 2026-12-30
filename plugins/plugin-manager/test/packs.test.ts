@@ -7,10 +7,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { mcpServersAdd, mcpServersConfig } from '@notrecode/mcp/contracts/servers'
 import { promptsList, promptsSave } from '@notrecode/prompt-stash/contracts'
-import { builtin } from '@notrecode/runtime'
+import { builtin, Runtime } from '@notrecode/runtime'
 import { skillsAdd, skillsGet, skillsList } from '@notrecode/skills/contracts'
 import { triggersCreate, triggersGet, triggersList } from '@notrecode/triggers/contracts'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Option, Path, Queue, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import {
   type PackDocument,
   packsExport,
@@ -567,6 +569,41 @@ describe('packs schema 2', () => {
           assert.deepStrictEqual(yield* kernel.invoke(mcpServersConfig, { includeRevision: true }), before)
         }),
       })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an update keeps what the user changed in its MCP server where the stored view hides it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const server = (command: string, level: string) => ({
+        name: 'lint',
+        transport: { _tag: 'Stdio' as const, command, args: ['--stdio'], env: { LOG_LEVEL: level } },
+      })
+      const pack: PackDocument = { format: 'notrecode.pack', schema: 2, name: 'lint', description: 'Lint.', mcpServers: [server('/opt/pack/lint-server.sh', 'info')] }
+      const sqlite = yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(packsInstall, { pack, confirm: true })
+          // The user points the server elsewhere and turns its logs up: mcp.servers.config shows both as hidden.
+          yield* kernel.invoke(mcpServersAdd, { server: server('/opt/mine/lint-server.sh', 'debug'), replace: true })
+          const updated = yield* kernel.invoke(packsUpdate, { name: 'lint', confirm: true })
+          assert.deepStrictEqual(actions(updated), ['unchanged mcp lint'])
+
+          return (yield* Runtime).config.sqlite
+        }),
+      })
+      // The stored row itself, read once the session closed it: the user's values, not the pack's.
+      const rows = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+
+        return yield* sql<{ readonly config: string }>`SELECT config FROM mcp_servers WHERE name = 'lint'`
+      }).pipe(Effect.provide(SqlitePlatform.open({ filename: sqlite, readonly: true })))
+      assert.deepStrictEqual(
+        rows.map(row => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(row.config)),
+        [server('/opt/mine/lint-server.sh', 'debug')],
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
