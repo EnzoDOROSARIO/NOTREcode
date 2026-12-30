@@ -38,7 +38,7 @@ import { UsageCheck } from './usage-check.ts'
 import { UsageCorrect } from './usage-correct.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { cacheAlertPass } from './usage-cache-alert.ts'
-import { judgeCacheFalls } from './usage-cache-falls.ts'
+import { expiredDays, judgeCacheFalls } from './usage-cache-falls.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
 import { threadMeter, usageCommand, usagePanel, usagePhonePlace, usageSettingsLink } from './ui-metadata.ts'
@@ -210,12 +210,18 @@ export interface UsagePluginOptions {
         readonly dropPoints?: number | undefined
         /** Model calls a day needs to count. Default 500. */
         readonly minCalls?: number | undefined
+        /** Also warn when much text was paid for again because its cache had expired. Default false. */
+        readonly expired?: boolean | undefined
+        /** How many times the usual expired text a day must be to rise. Default 2. */
+        readonly expiredFactor?: number | undefined
+        /** Expired tokens a day must also exceed to rise. Default 5,000,000. */
+        readonly expiredTokens?: number | undefined
       }
     | undefined
 }
 
-/** The alert's defaults: a fall of 1.5 points on a day with 500 calls or more. */
-const cacheAlertDefaults = { dropPoints: 1.5, minCalls: 500 } as const
+/** The alert's defaults: a fall of 1.5 points on a day with 500 calls or more; expired text off, rising at 2 times and 5,000,000 tokens. */
+const cacheAlertDefaults = { dropPoints: 1.5, minCalls: 500, expired: false, expiredFactor: 2, expiredTokens: 5_000_000 } as const
 
 const archiver = { id: 'usage:archive', kind: 'service' } as const
 const cacheAlerter = { id: 'usage:cache-alert', kind: 'service' } as const
@@ -386,9 +392,20 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         const handle = yield* KernelHandle
         const dropPoints = options.cacheAlert?.dropPoints ?? cacheAlertDefaults.dropPoints
         const minCalls = options.cacheAlert?.minCalls ?? cacheAlertDefaults.minCalls
+        const expired = options.cacheAlert?.expired ?? cacheAlertDefaults.expired
+        const expiredFactor = options.cacheAlert?.expiredFactor ?? cacheAlertDefaults.expiredFactor
+        const expiredTokens = options.cacheAlert?.expiredTokens ?? cacheAlertDefaults.expiredTokens
         const alert = repeatPass(
-          { name: 'usage:cache-alert', handle, every: '1 hour', startAfter: '10 minutes', settings: JSON.stringify({ dropPoints, minCalls }) },
-          cacheAlertPass.pipe(Effect.tapCause(cause => Effect.logWarning('usage cache alert: the hourly look failed; it retries in an hour', cause))),
+          {
+            name: 'usage:cache-alert',
+            handle,
+            every: '1 hour',
+            startAfter: '10 minutes',
+            settings: JSON.stringify({ dropPoints, minCalls, expired, expiredFactor, expiredTokens }),
+          },
+          cacheAlertPass({ expired }).pipe(
+            Effect.tapCause(cause => Effect.logWarning('usage cache alert: the hourly look failed; it retries in an hour', cause)),
+          ),
         ).pipe(
           Effect.provideService(SqlClient.SqlClient, sqlStore.value),
           withInvocation({ participant: cacheAlerter, scope: {}, correlationId: 'usage:cache-alert' }),
@@ -403,12 +420,14 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             const at = input.at ?? (yield* Clock.currentTimeMillis)
             const day = at - (at % 86_400_000)
             // Counted up to `at`, not to the end of the day: the calls after the judged moment are not known yet.
-            const rows = yield* store.cacheDays({ from: day - 7 * 86_400_000, to: at + 1 })
+            const rows = yield* store.cacheDays({ from: day - expiredDays * 86_400_000, to: at + 1 })
 
             return judgeCacheFalls(rows, {
               at,
               dropPoints: options.cacheAlert?.dropPoints ?? cacheAlertDefaults.dropPoints,
               minCalls: options.cacheAlert?.minCalls ?? cacheAlertDefaults.minCalls,
+              expiredFactor: options.cacheAlert?.expiredFactor ?? cacheAlertDefaults.expiredFactor,
+              expiredTokens: options.cacheAlert?.expiredTokens ?? cacheAlertDefaults.expiredTokens,
             })
           }),
         }),

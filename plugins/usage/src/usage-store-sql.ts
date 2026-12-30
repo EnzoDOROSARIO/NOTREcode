@@ -489,8 +489,11 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           const rows = yield* sql<CacheDayRow>`WITH parts AS (${sql.join(' UNION ALL ', false)(sources)}),
             totals AS (SELECT day, provider, model, thread, ${sums} FROM parts GROUP BY 1, 2, 3, 4),
             ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY day, provider, model
-              ORDER BY thread IS NULL, inputTokens - cachedTokens DESC, thread) AS place FROM totals)
-            SELECT day, provider, model, CASE WHEN place <= ${threadsShown} THEN thread END AS thread, ${sums}
+              ORDER BY thread IS NULL, inputTokens - cachedTokens DESC, thread) AS place,
+              ROW_NUMBER() OVER (PARTITION BY day, provider, model
+              ORDER BY thread IS NULL, expired DESC, thread) AS expiredPlace FROM totals)
+            SELECT day, provider, model,
+              CASE WHEN place <= ${threadsShown} OR expiredPlace <= ${threadsShown} THEN thread END AS thread, ${sums}
             FROM ranked GROUP BY 1, 2, 3, 4`
 
           return rows.map(row => ({

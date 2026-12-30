@@ -294,11 +294,20 @@ const UsageCacheFallModel = Schema.Struct({
   cause: Schema.NullOr(Schema.Literals(['newText', 'compaction', 'expired', 'rewritten', 'firstCall', 'switched'])),
   threads: Schema.Array(Schema.Struct({ thread: Schema.String, missedTokens: Count })),
   countedDay: Schema.NullOr(Count),
+  expired: Schema.Struct({
+    state: Schema.Literals(['risen', 'usual', 'unknown']),
+    tokens: Count,
+    usualTokens: Schema.NullOr(Count),
+    roseDayBefore: Schema.Boolean,
+    threads: Schema.Array(Schema.Struct({ thread: Schema.String, missedTokens: Count })),
+  }),
 })
 export const UsageCacheFalls = Schema.Struct({
   day: Count,
   dropPoints: Schema.Number,
   minCalls: Count,
+  expiredFactor: Schema.Number,
+  expiredTokens: Count,
   models: Schema.Array(UsageCacheFallModel),
 })
 export type UsageCacheFalls = typeof UsageCacheFalls.Type
@@ -308,7 +317,7 @@ export const usageCacheFalls = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Judges the cache hit of each model for the UTC day `at` falls in (default: now): whether it fell against its usual hit, by how much, the cause that rose most, and the three threads that missed the most tokens. Read-only; the thresholds come from the usage.cacheAlert setting.',
+    'Judges the cache hit of each model for the UTC day `at` falls in (default: now): whether it fell against its usual hit, by how much, the cause that rose most, and the three threads that missed the most tokens. Also judges the expired text of each model in tokens: whether the day rose against the usual day (a factor and a fixed amount), the usual tokens, and the three threads that expired the most. Read-only; the thresholds come from the usage.cacheAlert setting.',
   input: Schema.Struct({ at: Schema.optionalKey(Count) }),
   output: UsageCacheFalls,
   error: UsageStoreError,

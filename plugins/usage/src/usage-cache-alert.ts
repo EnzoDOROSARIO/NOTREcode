@@ -17,10 +17,15 @@ const titleLimit = 60
 /** The whole detail of one alert, in characters. */
 const detailLimit = 500
 
-/** The Usage page the owner reads the cache on: where a fall is looked at. */
+/** The Usage page the owner reads the cache hit on: where a fall is looked at. */
 const hint = 'Open Usage and look at "Cache hit ratio" and "Cache misses". Change "Cache alert" in Settings, under Usage, to move or stop this warning.'
+/** The Usage page the owner reads the expired text on: where a rise is looked at. */
+const expiredHint = 'Open Usage and look at "Cache misses". Change "Cache alert" in Settings, under Usage, to move or stop this warning.'
 
-const cacheAlertProblem = (model: string) => `The cache hit of ${model} fell`
+const hitPrefix = 'The cache hit of '
+const expiredPrefix = 'Much of the cache of '
+const hitProblem = (model: string) => `${hitPrefix}${model} fell`
+const expiredProblem = (model: string) => `${expiredPrefix}${model} expired`
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -37,6 +42,9 @@ const threadName = (thread: string, titles: ReadonlyMap<string, string>) => {
   return title.slice(0, titleLimit)
 }
 
+/** Tokens in millions with one decimal, or `under 0.1 million` below that. */
+const millions = (tokens: number) => (tokens < 100_000 ? 'under 0.1 million' : `${(tokens / 1_000_000).toFixed(1)} million`)
+
 /**
  * The sentence under a fall: the hit on the judged day, the usual hit, the model it is compared with (only when that is another
  * model), the cause and the threads that missed most. At most {@link detailLimit} characters.
@@ -47,6 +55,14 @@ export const alertDetail = (model: CacheFallModel, titles: ReadonlyMap<string, s
   const cause = model.cause === null ? 'The cause was not recorded.' : `Largest cause: ${causeLabel(model.cause)}.`
   const threads = model.threads.length === 0 ? '' : ` Most affected: ${model.threads.map(entry => `"${threadName(entry.thread, titles)}"`).join(', ')}.`
   const text = `${model.hit.toFixed(1)}% of the prompt came from the cache on ${dayLabel(day)}, ${model.usual.toFixed(1)}% is usual${compared}. ${cause}${threads}`
+  return text.length > detailLimit ? `${text.slice(0, detailLimit - 1)}…` : text
+}
+
+/** The sentence under a rise of expired text: the tokens paid for again on the judged day, the usual tokens, and the threads that expired most. */
+const expiredDetail = (model: CacheFallModel, titles: ReadonlyMap<string, string>, day: number): string => {
+  const expired = model.expired
+  const threads = expired.threads.length === 0 ? '' : ` Most affected: ${expired.threads.map(entry => `"${threadName(entry.thread, titles)}"`).join(', ')}.`
+  const text = `${millions(expired.tokens)} tokens were paid for again on ${dayLabel(day)} because their cache had expired, ${millions(expired.usualTokens ?? 0)} is usual for ${model.model}.${threads}`
   return text.length > detailLimit ? `${text.slice(0, detailLimit - 1)}…` : text
 }
 
@@ -63,12 +79,19 @@ const titlesOf = (kernel: KernelShape) =>
   )
 
 /**
- * One look at the cache hit of every model. The judgement is `usage.cacheFalls` (the kernel decides, this pass only reports):
- * a model that fell reports a failed health entry, once until its notice is due again. An open entry closes only when every
- * row of its model is steady, or has no counted day in the last three UTC days; a model still low, between or unknown with a
- * recent counted day keeps its entry open. Requires `Kernel`, as the pass of a plugin setup provides it.
+ * One look at the cache of every model. The judgement is `usage.cacheFalls` (the kernel decides, this pass only reports).
+ *
+ * The cache hit: a model that fell reports a failed health entry, once until its notice is due again. An open entry closes
+ * only when every row of its model is steady, or has no counted day in the last three UTC days; a model still low, between or
+ * unknown with a recent counted day keeps its entry open.
+ *
+ * The expired text (only when `expired` is on): a model whose expired text rose on the judged day reports a failed entry, once
+ * in 30 days. An open entry closes when no row of its model rose on the judged day or on the day before; with `expired` off,
+ * every open entry of this problem closes on the next look. The two problems never open or close each other.
+ *
+ * Requires `Kernel`, as the pass of a plugin setup provides it.
  */
-export const cacheAlertPass = Effect.gen(function* () {
+export const cacheAlertPass = Effect.fn('usage cache alert look')(function* (settings: { readonly expired: boolean }) {
   const kernel = yield* Kernel
   const now = yield* Clock.currentTimeMillis
   const falls = yield* kernel.invoke(usageCacheFalls, { at: now })
@@ -78,7 +101,7 @@ export const cacheAlertPass = Effect.gen(function* () {
   // A model name under two providers is one problem: its first fallen row (the most called) names it.
   const fallen = new Map<string, CacheFallModel>()
   for (const model of falls.models) {
-    const problem = cacheAlertProblem(model.model)
+    const problem = hitProblem(model.model)
     if (model.state === 'fallen' && !fallen.has(problem)) fallen.set(problem, model)
   }
   for (const [problem, model] of fallen) {
@@ -92,13 +115,39 @@ export const cacheAlertPass = Effect.gen(function* () {
     yield* reportHealth(report)
   }
 
-  const open = yield* openHealth(source => source === cacheAlertSource)
-  for (const entry of open) {
-    if (fallen.has(entry.problem)) continue
-    const rows = falls.models.filter(model => cacheAlertProblem(model.model) === entry.problem)
-    const closed = rows.every(row => row.state === 'steady' || row.countedDay === null || row.countedDay < recentFrom)
-    if (closed) yield* reportHealth({ source: cacheAlertSource, problem: entry.problem, hint, status: 'recovered' })
+  // The same name under two providers is one problem, as for the hit: the first risen row names it.
+  const risen = new Map<string, CacheFallModel>()
+  if (settings.expired) {
+    for (const model of falls.models) {
+      const problem = expiredProblem(model.model)
+      if (model.expired.state === 'risen' && !risen.has(problem)) risen.set(problem, model)
+    }
+    for (const [problem, model] of risen) {
+      const report: HealthReportInput = {
+        source: cacheAlertSource,
+        problem,
+        hint: expiredHint,
+        error: expiredDetail(model, titles, falls.day),
+        notifyEveryMillis: cacheAlertNoticeEveryMillis,
+      }
+      yield* reportHealth(report)
+    }
   }
 
-  return { judged: falls.models.length, fallen: fallen.size }
+  const open = yield* openHealth(source => source === cacheAlertSource)
+  for (const entry of open) {
+    if (entry.problem.startsWith(hitPrefix)) {
+      if (fallen.has(entry.problem)) continue
+      const rows = falls.models.filter(model => hitProblem(model.model) === entry.problem)
+      const closed = rows.every(row => row.state === 'steady' || row.countedDay === null || row.countedDay < recentFrom)
+      if (closed) yield* reportHealth({ source: cacheAlertSource, problem: entry.problem, hint, status: 'recovered' })
+    } else if (entry.problem.startsWith(expiredPrefix)) {
+      if (risen.has(entry.problem)) continue
+      const rows = falls.models.filter(model => expiredProblem(model.model) === entry.problem)
+      const closed = !settings.expired || rows.every(row => row.expired.state !== 'risen' && !row.expired.roseDayBefore)
+      if (closed) yield* reportHealth({ source: cacheAlertSource, problem: entry.problem, hint: expiredHint, status: 'recovered' })
+    }
+  }
+
+  return { judged: falls.models.length, fallen: fallen.size, risen: risen.size }
 })

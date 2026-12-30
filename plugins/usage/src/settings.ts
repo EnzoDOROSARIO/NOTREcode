@@ -30,6 +30,15 @@ export const UsageSettings = Schema.Struct({
       minCalls: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))).annotate({
         description: 'Model calls a day needs before its cache hit counts, so a quiet day never raises a warning. Default 500.',
       }),
+      expired: Schema.optionalKey(Schema.Boolean).annotate({
+        description: 'Also warn when much text was paid for again because its cache had expired. Default false.',
+      }),
+      expiredFactor: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 1.1, maximum: 100 }))).annotate({
+        description: 'How many times the usual expired text a day must be to count as risen. Default 2.',
+      }),
+      expiredTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 }))).annotate({
+        description: 'Expired tokens a day must also exceed to count as risen, so a small day never raises a warning. Default 5,000,000.',
+      }),
     }),
   ).annotate({ description: 'Warn when the cache hit of a model falls below its usual; see `usage.cacheFalls`.' }),
 })

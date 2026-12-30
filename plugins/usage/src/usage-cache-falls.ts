@@ -11,6 +11,13 @@ import type { CacheMisses } from '@notrecode/runtime-contracts/usage'
  * judging moment only. A model with no counted day in the judged day or the two before it has no row a notice can wait on
  * (`countedDay` tells the alert which one). A drop of `dropPoints` or more is a fall; less than half of it is steady; the
  * rest is between, and the alert says nothing about it.
+ *
+ * The expired text is judged the same way on the fourteen days before the judged day, in tokens. A counted day whose
+ * unclassified misses are at most half of its misses is a candidate; the candidates, oldest first, are the usual days (the
+ * first three always are). A candidate whose expired tokens reach `expiredFactor` times the median of the last seven usual
+ * days, and pass `expiredTokens`, is RISEN and is not added to the usual days: otherwise a run of bad days would become the
+ * usual day. The judged day is measured against the usual days left after that walk. A run longer than the fourteen days
+ * read is, in the end, the new usual.
  */
 
 /** The causes of a cache miss that name one. `unclassified` is what a call whose recorder named none counts as. */
@@ -23,6 +30,10 @@ const minimumBaseline = 3
 export const threadsShown = 3
 /** A model with a counted day in the judged day or the two before it is still in use: its alert is not closed. */
 export const recentDays = 3
+/** The expired walk reads this many UTC days before the judged day. */
+export const expiredDays = 14
+/** The usual expired tokens are the median of this many usual days. */
+const expiredUsualDays = 7
 
 /** One model's calls of one UTC day, in one thread (`null` when the calls were archived without theirs). */
 export interface CacheDay {
@@ -41,6 +52,18 @@ type CacheState = 'fallen' | 'steady' | 'between' | 'unknown'
 interface CacheFallThread {
   readonly thread: string
   readonly missedTokens: number
+}
+
+/** One model's expired text on the judged day, in tokens (`tokens` is the day's expired misses, read up to the judging moment). */
+interface CacheExpired {
+  readonly state: 'risen' | 'usual' | 'unknown'
+  readonly tokens: number
+  /** The usual expired tokens of the model, rounded; `null` while fewer than three usual days are known. */
+  readonly usualTokens: number | null
+  /** Whether the UTC day before the judged one rose, measured as the judged day is (no call minimum, no unclassified test). */
+  readonly roseDayBefore: boolean
+  /** The three threads with the most expired tokens on the judged day. */
+  readonly threads: ReadonlyArray<CacheFallThread>
 }
 
 export interface CacheFallModel {
@@ -63,6 +86,7 @@ export interface CacheFallModel {
    * A model whose counted day is within the last three UTC days is still "recent": its open alert stays open.
    */
   readonly countedDay: number | null
+  readonly expired: CacheExpired
 }
 
 export interface CacheFalls {
@@ -70,6 +94,8 @@ export interface CacheFalls {
   readonly day: number
   readonly dropPoints: number
   readonly minCalls: number
+  readonly expiredFactor: number
+  readonly expiredTokens: number
   readonly models: ReadonlyArray<CacheFallModel>
 }
 
@@ -77,6 +103,8 @@ export interface CacheFallOptions {
   readonly at: number
   readonly dropPoints: number
   readonly minCalls: number
+  readonly expiredFactor: number
+  readonly expiredTokens: number
 }
 
 interface Sums {
@@ -86,6 +114,8 @@ interface Sums {
   misses: CacheMisses
   /** Tokens missed per thread on this day. */
   threads: Map<string, number>
+  /** Expired tokens per thread on this day. */
+  expiredThreads: Map<string, number>
 }
 
 interface Series {
@@ -124,7 +154,7 @@ const compareText = (left: string, right: string) => (left < right ? -1 : left >
 /** Whether a day of a model counts: enough model calls, and some input to read a hit from. */
 const countedOn = (sums: Sums | undefined, minCalls: number): sums is Sums => sums !== undefined && sums.input > 0 && sums.modelCalls >= minCalls
 
-const unknownModel = (series: Series, judged: Sums | undefined, countedDay: number | null): CacheFallModel => ({
+const unknownModel = (series: Series, judged: Sums | undefined, countedDay: number | null, expired: CacheExpired): CacheFallModel => ({
   provider: series.provider,
   model: series.model,
   state: 'unknown',
@@ -135,6 +165,7 @@ const unknownModel = (series: Series, judged: Sums | undefined, countedDay: numb
   cause: null,
   threads: [],
   countedDay,
+  expired,
 })
 
 /** The named cause that rose most, or `null` when the misses name none or the rise is not a rise. */
@@ -171,6 +202,45 @@ const threadsOf = (judged: Sums): ReadonlyArray<CacheFallThread> =>
     .slice(0, threadsShown)
     .map(([thread, missedTokens]) => ({ thread, missedTokens }))
 
+/** The three threads with the most expired tokens on the judged day. */
+const expiredThreadsOf = (judged: Sums | undefined): ReadonlyArray<CacheFallThread> =>
+  judged === undefined
+    ? []
+    : [...judged.expiredThreads]
+        .filter(([, tokens]) => tokens > 0)
+        .toSorted(([leftThread, leftTokens], [rightThread, rightTokens]) => rightTokens - leftTokens || compareText(leftThread, rightThread))
+        .slice(0, threadsShown)
+        .map(([thread, missedTokens]) => ({ thread, missedTokens }))
+
+/** Whether a day's expired tokens rise against a usual one: the factor and the fixed amount must both be passed. */
+const rose = (tokens: number, usual: number, options: CacheFallOptions) => tokens >= usual * options.expiredFactor && tokens > options.expiredTokens
+
+/**
+ * One model's expired text on the judged day. The fourteen days before it are walked oldest first: a counted day whose
+ * unclassified misses are at most half of its misses is a candidate; the first three candidates are usual days, and each
+ * later one is a usual day unless it rose. A risen day is left out of the usual days, so a run of bad days never becomes
+ * the usual day. The judged day is then measured against the usual days left, by the same test; it needs no `minCalls`.
+ */
+const expiredOf = (series: Series, day: number, judged: Sums | undefined, options: CacheFallOptions): CacheExpired => {
+  const usual: Array<number> = []
+  const usualOf = () => median(usual.slice(-expiredUsualDays))
+  let roseDayBefore = false
+  for (let back = expiredDays; back >= 1; back -= 1) {
+    const priorDay = day - back * dayMs
+    const sums = series.days.get(priorDay)
+    // The day before the judged one is measured as the judged day is, against the usual days before it: no minCalls, no unclassified test.
+    if (back === 1 && sums !== undefined && usual.length >= minimumBaseline) roseDayBefore = rose(sums.misses.expired, usualOf(), options)
+    if (sums === undefined || !countedOn(sums, options.minCalls) || sums.misses.unclassified * 2 > missedOf(sums.misses)) continue
+    if (usual.length >= minimumBaseline && rose(sums.misses.expired, usualOf(), options)) continue
+    usual.push(sums.misses.expired)
+  }
+  const tokens = judged?.misses.expired ?? 0
+  const threads = expiredThreadsOf(judged)
+  if (usual.length < minimumBaseline) return { state: 'unknown', tokens, usualTokens: null, roseDayBefore, threads }
+  const usualTokens = usualOf()
+  return { state: rose(tokens, usualTokens, options) ? 'risen' : 'usual', tokens, usualTokens: Math.round(usualTokens), roseDayBefore, threads }
+}
+
 /**
  * The state of every model that has a judged day: the judged day is the UTC day `at` falls in. A model with no judged
  * day has no row; a judged day that does not count answers `unknown`.
@@ -183,12 +253,22 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
     const key = `${row.provider}\u0000${row.model}`
     const found = series.get(key) ?? { provider: row.provider, model: row.model, days: new Map<number, Sums>() }
     series.set(key, found)
-    const sums = found.days.get(row.day) ?? { modelCalls: 0, input: 0, cached: 0, misses: noMisses, threads: new Map<string, number>() }
+    const sums = found.days.get(row.day) ?? {
+      modelCalls: 0,
+      input: 0,
+      cached: 0,
+      misses: noMisses,
+      threads: new Map<string, number>(),
+      expiredThreads: new Map<string, number>(),
+    }
     sums.modelCalls += row.modelCalls
     sums.input += row.inputTokens
     sums.cached += row.cachedTokens
     sums.misses = addMisses(sums.misses, row.misses)
-    if (row.thread !== null) sums.threads.set(row.thread, (sums.threads.get(row.thread) ?? 0) + row.inputTokens - row.cachedTokens)
+    if (row.thread !== null) {
+      sums.threads.set(row.thread, (sums.threads.get(row.thread) ?? 0) + row.inputTokens - row.cachedTokens)
+      sums.expiredThreads.set(row.thread, (sums.expiredThreads.get(row.thread) ?? 0) + row.misses.expired)
+    }
     found.days.set(row.day, sums)
   }
 
@@ -198,10 +278,12 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
     const judged = current.days.get(day)
     const counted = [day, ...prior].find(each => countedOn(current.days.get(each), options.minCalls))
     const countedDay = counted ?? null
-    // A model with no judged row answers only while it still counts within the recent days: its alert then stays as it is.
-    if (judged === undefined && (countedDay === null || countedDay < recentFrom)) continue
+    const expired = expiredOf(current, day, judged, options)
+    // A model with no judged row answers only while it still counts within the recent days, or while the day before rose on its
+    // expired text (its open expired entry then stays as it is): otherwise its alert stays as it is.
+    if (judged === undefined && !expired.roseDayBefore && (countedDay === null || countedDay < recentFrom)) continue
     if (judged === undefined || !countedOn(judged, options.minCalls)) {
-      models.push(unknownModel(current, judged, countedDay))
+      models.push(unknownModel(current, judged, countedDay, expired))
       continue
     }
     const own = prior.map(priorDay => current.days.get(priorDay)).filter((sums): sums is Sums => countedOn(sums, options.minCalls))
@@ -214,7 +296,7 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
       // The model used before it: only when this model was the most called of its provider on the judged day.
       const peers = [...series.values()].filter(peer => peer.provider === current.provider && peer !== current && peer.days.has(day))
       if (peers.some(peer => (peer.days.get(day)?.modelCalls ?? 0) > judged.modelCalls)) {
-        models.push(unknownModel(current, judged, day))
+        models.push(unknownModel(current, judged, day, expired))
         continue
       }
       // The replaced model: the peer with the most calls on its counted days of the seven before, and at least three of them.
@@ -228,7 +310,7 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
         .toSorted((left, right) => right.calls - left.calls || compareText(left.peer.model, right.peer.model))
       const best = candidates[0]
       if (best === undefined) {
-        models.push(unknownModel(current, judged, day))
+        models.push(unknownModel(current, judged, day, expired))
         continue
       }
       baseline = best.days
@@ -250,6 +332,7 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
       cause: causeOf(judged, baseline),
       threads: threadsOf(judged),
       countedDay: day,
+      expired,
     })
   }
 
@@ -257,6 +340,8 @@ export const judgeCacheFalls = (rows: ReadonlyArray<CacheDay>, options: CacheFal
     day,
     dropPoints: options.dropPoints,
     minCalls: options.minCalls,
+    expiredFactor: options.expiredFactor,
+    expiredTokens: options.expiredTokens,
     models: models.toSorted((left, right) => right.calls - left.calls || compareText(left.model, right.model)),
   }
 }

@@ -111,7 +111,7 @@ const modelNamed = (falls: UsageCacheFalls, model: string) => {
 const look = (kernel: KernelShape, at: number, problem: string) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(at)
-    yield* cacheAlertPass.pipe(
+    yield* cacheAlertPass({ expired: false }).pipe(
       Effect.provideService(Kernel, kernel),
       withInvocation(agent('usage:cache-alert', { scope: {}, correlationId: `usage:cache-alert-${at}` })),
     )
@@ -409,6 +409,7 @@ describe('the cache alert', () => {
       cause: 'expired',
       threads: [],
       countedDay: dayOfNovember(15),
+      expired: { state: 'unknown', tokens: 0, usualTokens: null, roseDayBefore: false, threads: [] },
       ...overrides,
     })
 
