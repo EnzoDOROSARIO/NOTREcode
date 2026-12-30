@@ -579,7 +579,13 @@ describe('packs schema 2', () => {
         name: 'lint',
         transport: { _tag: 'Stdio' as const, command, args: ['--stdio'], env: { LOG_LEVEL: level } },
       })
-      const pack: PackDocument = { format: 'notrecode.pack', schema: 2, name: 'lint', description: 'Lint.', mcpServers: [server('/opt/pack/lint-server.sh', 'info')] }
+      const pack: PackDocument = {
+        format: 'notrecode.pack',
+        schema: 2,
+        name: 'lint',
+        description: 'Lint.',
+        mcpServers: [server('/opt/pack/lint-server.sh', 'info')],
+      }
       const sqlite = yield* session({
         home: dirs.home,
         profile,

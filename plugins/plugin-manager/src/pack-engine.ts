@@ -993,7 +993,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         if (
           action !== 'unchanged' &&
           (JSON.stringify(server).includes('(hidden)') ||
-            (existing !== undefined && (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)'))))
+            (existing !== undefined &&
+              (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)'))))
         ) {
           unrestorable.push(server.name)
           warnings.push(
