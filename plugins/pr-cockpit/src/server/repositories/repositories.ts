@@ -87,7 +87,7 @@ export const makeGitRepositories: Effect.Effect<RepositoriesShape, never, ChildP
     Option.map(ForgeStrategies.forSshHost(strategies, host), strategy => strategy.host)
 
   /**
-   * Asks `ssh` only about a host no forge serves: `~/.ssh/config` may send `github.com` itself to another name, and the
+   * Asks `ssh` only about a host no forge serves: `~/.ssh/config` may send a host a forge serves to another name, and the
    * forge is already known.
    */
   const withRealHost = Effect.fnUntraced(function* (repository: RepositoryRef, remote: string) {

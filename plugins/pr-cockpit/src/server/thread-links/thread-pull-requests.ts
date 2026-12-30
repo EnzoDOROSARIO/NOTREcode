@@ -173,8 +173,13 @@ const makeThreadPullRequests: Effect.Effect<
     if (origin._tag === 'Failure') {
       return { _tag: 'NoProjectRepository', message: `${origin.failure.message}: paste the pull request’s address instead.` } satisfies LinkRefusal
     }
-    const strategy = yield* registry.strategyFor(origin.success.host)
+    const strategies = yield* registry.strategies
+    const strategy = ForgeStrategies.forHost(strategies, origin.success.host)
     if (Option.isNone(strategy)) {
+      if (strategies.length === 0) {
+        const message = yield* registry.noCodeHostMessage
+        return { _tag: 'NoProjectRepository', message } satisfies LinkRefusal
+      }
       return {
         _tag: 'NoProjectRepository',
         message: `This thread’s repository is on ${origin.success.host}, which PR Cockpit cannot read: paste a pull request’s address instead.`,
@@ -208,6 +213,10 @@ const makeThreadPullRequests: Effect.Effect<
           const strategies = yield* registry.strategies
           const found = ForgeStrategies.forHost(strategies, text.host)
           if (Option.isNone(found)) {
+            if (strategies.length === 0) {
+              const message = yield* registry.noCodeHostMessage
+              return { _tag: 'UnsupportedHost', host: text.host, message } satisfies LinkRefusal
+            }
             const supported = strategies.map(each => each.host).join(', ')
             return {
               _tag: 'UnsupportedHost',

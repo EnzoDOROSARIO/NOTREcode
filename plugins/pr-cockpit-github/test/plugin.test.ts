@@ -30,6 +30,44 @@ const projectsPlugin = definePlugin({
   setup: Effect.succeed([contribute(projectsList).impl({ name: 'fixture-projects', run: () => Effect.succeed({ projects: [project] }) })]),
 })
 
+const pluginStatuses = ['enabled', 'settings-only', 'not-installed', 'disabled', 'failed', 'pending'] as const
+
+const pluginsListFixture = defineOperation({
+  id: 'plugins.list',
+  kind: 'query',
+  description: 'fixture: lists the plugins the code host guidance reads',
+  input: Schema.Struct({ query: Schema.optionalKey(Schema.String), onboarding: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, status: Schema.Literals(pluginStatuses) })),
+})
+
+const pluginsInfoFixture = defineOperation({
+  id: 'plugins.info',
+  kind: 'query',
+  description: 'fixture: names the requirements of one plugin for the code host guidance',
+  input: Schema.Struct({ id: Schema.String }),
+  output: Schema.Struct({ requires: Schema.Array(Schema.String) }),
+})
+
+const pluginManagerFixture = definePlugin({
+  id: 'fixture-plugin-manager',
+  version: '1.0.0',
+  operations: [pluginsListFixture, pluginsInfoFixture],
+  setup: Effect.succeed([
+    contribute(pluginsListFixture).impl({
+      name: 'fixture-plugin-manager',
+      run: () =>
+        Effect.succeed([
+          { id: 'pr-cockpit', name: 'PR Cockpit', status: 'enabled' as const },
+          { id: 'pr-cockpit-github', name: 'PR Cockpit for GitHub', status: 'disabled' as const },
+        ]),
+    }),
+    contribute(pluginsInfoFixture).impl({
+      name: 'fixture-plugin-manager',
+      run: input => Effect.succeed({ requires: input.id === 'pr-cockpit-github' ? ['pr-cockpit'] : [] }),
+    }),
+  ]),
+})
+
 const searchNode = {
   number: 7,
   title: 'Add the merge queue',
@@ -101,6 +139,7 @@ const boot = (options: { readonly github: boolean; readonly fetch?: typeof globa
     const services = Layer.mergeAll(FileSystem.layerNoop({}), Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, scripted.spawner), layerInMemorySqlClient)
     const plugins = [
       projectsPlugin,
+      pluginManagerFixture,
       prCockpitPlugin,
       ...(options.github ? [prCockpitGitHubPlugin(options.fetch === undefined ? {} : { fetch: options.fetch })] : []),
     ]
@@ -139,13 +178,16 @@ describe('the PR Cockpit GitHub plugin', () => {
       expect(gitHub.queries.some(query => query.includes('PrCockpitForkParent'))).toBe(true)
       expect(gitHub.queries.some(query => query.includes('PrCockpitViewer'))).toBe(true)
       expect(gitHub.queries.some(query => query.includes('PrCockpitPullRequestSearch'))).toBe(true)
-      expect(scripted.spawned().filter(command => command.command === 'gh').map(command => command.args)).toEqual([
-        ['auth', 'token', '--hostname', 'github.com'],
-      ])
+      expect(
+        scripted
+          .spawned()
+          .filter(command => command.command === 'gh')
+          .map(command => command.args),
+      ).toEqual([['auth', 'token', '--hostname', 'github.com']])
     }).pipe(Effect.scoped),
   )
 
-  it.effect('PR Cockpit alone boots, reports the unsupported host and starts no gh', () =>
+  it.effect('PR Cockpit alone boots, reports no code host and starts no gh', () =>
     Effect.gen(function* () {
       const { kernel, scripted } = yield* boot({ github: false })
 
@@ -157,9 +199,9 @@ describe('the PR Cockpit GitHub plugin', () => {
         totalCount: 0,
         problems: [
           {
-            _tag: 'UnsupportedHost',
-            repository: { host: 'github.com', owner: 'octo-org', name: 'octo-repo' },
-            projects: [{ path: projectPath, name: 'octo-repo' }],
+            _tag: 'NoCodeHost',
+            message:
+              'PR Cockpit has no code host to read. Turn on PR Cockpit for GitHub with `notre plugins enable pr-cockpit-github` or in Settings › Plugins, then select Refresh.',
           },
         ],
       })

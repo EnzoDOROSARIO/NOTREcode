@@ -1,6 +1,6 @@
 import '../../support/no-network.ts'
 import { describe, expect, it } from '@effect/vitest'
-import { DateTime, Deferred, Effect, Fiber, Option, Stream } from 'effect'
+import { DateTime, Deferred, Effect, Fiber, Option, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PullRequestListInput, PullRequestListOutput } from '../../../src/contracts/pull-request-list-contract.ts'
 import { ForgeRateLimit } from '../../../src/domain/forge-rate-limit.ts'
@@ -10,7 +10,9 @@ import type { WorkingFolder } from '../../../src/domain/real-projects.ts'
 import { makeInMemoryForgeStrategy } from '../../support/in-memory-forge-strategy.ts'
 import type { InMemoryForgeStrategy } from '../../support/in-memory-forge-strategy.ts'
 import { makePullRequestListEntry, makeRepositoryRef } from '../../support/pull-request-fixtures.ts'
-import { ForgeRegistry, makeForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
+import { ForgeRegistry, makeForgeRegistry, makeLazyForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
+import type { ForgeRegistryShape } from '../../../src/server/forge/forge-registry.ts'
+import { CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
 import { ForgeRequestFailed, ForgeSignInRequired } from '../../../src/forge/forge.ts'
 import type { ForgeStrategy } from '../../../src/forge/forge.ts'
 import { ForgeRateLimits, makeForgeRateLimits } from '../../../src/server/forge/forge-rate-limits.ts'
@@ -30,6 +32,7 @@ interface HarnessOptions {
   readonly workingFolders?: ReadonlyArray<WorkingFolder>
   readonly origins: Readonly<Record<string, RepositoryRef>>
   readonly forges: ReadonlyArray<InMemoryForgeStrategy>
+  readonly registry?: ForgeRegistryShape
 }
 
 const makeHarness = (options: HarnessOptions) =>
@@ -47,7 +50,7 @@ const makeHarness = (options: HarnessOptions) =>
     })
     const service = yield* makePullRequestList.pipe(
       Effect.provideService(Repositories, repositories),
-      Effect.provideService(ForgeRegistry, makeForgeRegistry(options.forges.map(forge => forge.strategy))),
+      Effect.provideService(ForgeRegistry, options.registry ?? makeForgeRegistry(options.forges.map(forge => forge.strategy))),
       Effect.provideService(RefetchSignals, refetchSignals),
       Effect.provideService(ForgeRateLimits, yield* makeForgeRateLimits),
     )
@@ -153,6 +156,47 @@ describe('PullRequestList.list', () => {
         { repository: graceFork, projects: [projectB], forkParent: octoRepo },
       ])
       expect(forge.searches()[0]?.repositories).toEqual([adaFork, octoRepo, toolsRepo, graceFork])
+    }),
+  )
+
+  it.effect('answers one NoCodeHost problem with the turn-on sentence when no host is registered, not one per repository', () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        projects: [projectA, projectTools],
+        origins: { [projectA.path]: octoRepo, [projectTools.path]: toolsRepo },
+        forges: [],
+      })
+
+      const output = listed(yield* harness.list())
+
+      expect(output.problems).toEqual([{ _tag: 'NoCodeHost', message: CodeHostGuidance.genericMessage }])
+      expect(output.entries).toEqual([])
+    }),
+  )
+
+  it.effect('shows the turn-on sentence until a host appears, then reads its pull requests after a refresh', () =>
+    Effect.gen(function* () {
+      const forge = makeInMemoryForgeStrategy({
+        viewer: 'ada',
+        pullRequests: [makePullRequestListEntry({ number: 1 })],
+      })
+      const current = yield* Ref.make<ReadonlyArray<ForgeStrategy>>([])
+      const registry = makeLazyForgeRegistry(Ref.get(current), Effect.succeed(CodeHostGuidance.genericMessage))
+      const harness = yield* makeHarness({
+        projects: [projectA],
+        origins: { [projectA.path]: octoRepo },
+        forges: [],
+        registry,
+      })
+
+      expect(listed(yield* harness.list()).problems).toEqual([{ _tag: 'NoCodeHost', message: CodeHostGuidance.genericMessage }])
+
+      yield* Ref.set(current, [forge.strategy])
+      yield* harness.service.invalidate
+      const after = listed(yield* harness.list())
+
+      expect(after.problems).toEqual([])
+      expect(after.entries.map(entry => entry.number)).toEqual([1])
     }),
   )
 

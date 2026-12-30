@@ -16,7 +16,7 @@
         {
           "kind": "unit",
           "file": "plugins/pr-cockpit-github/test/plugin.test.ts",
-          "test": "PR Cockpit alone boots, reports the unsupported host and starts no gh"
+          "test": "PR Cockpit alone boots, reports no code host and starts no gh"
         },
         {
           "file": "plugins/pr-cockpit-github/test/server/github/github-pull-request-files.test.ts",

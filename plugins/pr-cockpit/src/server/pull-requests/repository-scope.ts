@@ -51,17 +51,22 @@ export const resolveRepositoryScope = Effect.fnUntraced(function* (
 
   const strategies = yield* registry.strategies
   const supported: Array<{ readonly scoped: MutableRepositoryInScope; readonly strategy: ForgeStrategy }> = []
-  for (const scoped of byKey.values()) {
-    Option.match(ForgeStrategies.forHost(strategies, scoped.repository.host), {
-      onNone: () =>
-        problems.push({
-          _tag: 'UnsupportedHost',
-          repository: scoped.repository,
-          projects: scoped.projects,
-          message: `No forge strategy serves ${scoped.repository.host}: its pull requests are not listed`,
-        }),
-      onSome: strategy => supported.push({ scoped, strategy }),
-    })
+  if (strategies.length === 0) {
+    const message = yield* registry.noCodeHostMessage
+    problems.push({ _tag: 'NoCodeHost', message })
+  } else {
+    for (const scoped of byKey.values()) {
+      Option.match(ForgeStrategies.forHost(strategies, scoped.repository.host), {
+        onNone: () =>
+          problems.push({
+            _tag: 'UnsupportedHost',
+            repository: scoped.repository,
+            projects: scoped.projects,
+            message: `No forge strategy serves ${scoped.repository.host}: its pull requests are not listed`,
+          }),
+        onSome: strategy => supported.push({ scoped, strategy }),
+      })
+    }
   }
 
   const lookups = yield* Effect.forEach(supported, ({ scoped, strategy }) => Effect.result(strategy.lookUpRepository(scoped.repository)), {

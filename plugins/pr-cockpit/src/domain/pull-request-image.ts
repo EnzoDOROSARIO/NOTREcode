@@ -9,7 +9,7 @@ export const IMAGE_BYTE_LIMIT = 10 * 1024 * 1024
 
 const IMAGE_PATH_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg'] as const
 
-// oxlint-disable-next-line antislop/no-export-bag -- the image rules seam: contracts, GitHub readers, the image components and the image tests share media types, limits, path checks and the changed image plan
+// oxlint-disable-next-line antislop/no-export-bag -- the image rules seam: contracts, forge readers, the image components and the image tests share media types, limits, path checks and the changed image plan
 export const isImagePath = (path: string): boolean => {
   const lower = path.toLowerCase()
   return IMAGE_PATH_EXTENSIONS.some(extension => lower.endsWith(extension))

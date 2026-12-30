@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Context, Effect, FileSystem, Layer, Option, Schema, Stream } from 'effect'
+import { Context, Duration, Effect, FileSystem, Layer, Option, Schema, Stream } from 'effect'
 import { prCockpitForgesList } from './contracts/forges-list-contract.ts'
 import { prCockpitOperations } from './contracts/pr-cockpit-operations.ts'
 import { prCockpitProjectsList } from './contracts/projects-list-contract.ts'
@@ -39,6 +39,7 @@ import {
 import { ThreadId } from './domain/thread-pull-request-link.ts'
 import { type ForgeStrategy, forgeStrategyOf, prCockpitForgeHosts } from './forge/forge.ts'
 import { ForgeRegistry, makeLazyForgeRegistry } from './server/forge/forge-registry.ts'
+import { CodeHostGuidance } from './server/forge/code-host-guidance.ts'
 import { listForgeSummaries } from './server/forge/forge-summaries.ts'
 import { describeWireError } from './server/kernel/describe-wire-error.ts'
 import { layerPrCockpitServer } from './server/pr-cockpit-server.ts'
@@ -105,7 +106,11 @@ export const prCockpitPlugin = definePlugin({
         Effect.orElseSucceed((): ReadonlyArray<ForgeStrategy> => []),
       ),
     )
-    const registry = makeLazyForgeRegistry(readForges)
+    const noCodeHostMessage = yield* Effect.cachedWithTTL(
+      Effect.flatMap(kernelHandle.ready, kernel => CodeHostGuidance.read(kernel)),
+      Duration.seconds(30),
+    )
+    const registry = makeLazyForgeRegistry(readForges, noCodeHostMessage)
     const pluginThreads = makeKernelThreadDirectory({
       invokeEncoded: (operationId, input) => Effect.flatMap(kernelHandle.ready, kernel => kernel.invokeEncoded(operationId, input)),
     })

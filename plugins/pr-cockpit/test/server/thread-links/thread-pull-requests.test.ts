@@ -8,6 +8,7 @@ import { makeInMemoryForgeStrategy } from '../../support/in-memory-forge-strateg
 import type { InMemoryForgeOptions } from '../../support/in-memory-forge-strategy.ts'
 import { makePullRequestDetail, makePullRequestTarget, makeRepositoryRef } from '../../support/pull-request-fixtures.ts'
 import { makeThreadLinksTestServer } from '../../support/thread-links-test-server.ts'
+import { CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
 
 const upstream = makeRepositoryRef({ owner: 'octo-org', name: 'octo-repo' })
 const fork = makeRepositoryRef({ owner: 'grace', name: 'octo-repo' })
@@ -134,6 +135,24 @@ describe('ThreadPullRequests.link', () => {
 
       const refused = yield* server.provideDirectory(server.threadPullRequests.link({ threadId, text: 'https://github.com/octo-org/octo-repo/pull/7' }))
       expect(refused).toMatchObject({ _tag: 'SignInRequired', host: 'github.com', forgeName: 'GitHub', hint: 'Run `gh auth login --hostname github.com`.' })
+    }),
+  )
+
+  it.effect('names the plugin to turn on when no code host is registered, for an address and for a number', () =>
+    Effect.gen(function* () {
+      const server = yield* makeThreadLinksTestServer({
+        threads: [{ id: 't1', project: '/work/octo-repo', createdAt: created, updatedAt: created }],
+        origins: { '/work/octo-repo': upstream },
+        forges: [],
+      })
+      const link = (text: string) => server.provideDirectory(server.threadPullRequests.link({ threadId, text }))
+
+      expect(yield* link('https://forge.example/octo-org/octo-repo/pull/7')).toEqual({
+        _tag: 'UnsupportedHost',
+        host: 'forge.example',
+        message: CodeHostGuidance.genericMessage,
+      })
+      expect(yield* link('#7')).toEqual({ _tag: 'NoProjectRepository', message: CodeHostGuidance.genericMessage })
     }),
   )
 })
