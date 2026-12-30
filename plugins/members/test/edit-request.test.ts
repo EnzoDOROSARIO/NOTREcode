@@ -5,11 +5,12 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { notifyPublish, notifyResolve, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
+import { messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { membersAdd, orgsCreate, threadsAccess, threadsDecide, threadsRequest, threadsRequests, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
-import { alice, bob, createThread, database, root } from './harness.ts'
+import { alice, bob, createThread, database, root, text } from './harness.ts'
 
 const minute = 60_000
 const day = 24 * 60 * minute
@@ -56,7 +57,7 @@ const recordingCenter = Effect.gen(function* () {
 const why = (error: { readonly _tag: string; readonly reason?: string }) => (error._tag === 'MembersFailure' ? error.reason : error._tag)
 
 describe('an ask to edit', () => {
-  it.effect('is allowed into read and queue for a week, and never into steer', () =>
+  it.effect('is allowed into read and edit for a week: the shared panels alone, never a message to the agents or steer', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(start)
       const { kernel } = yield* recordingCenter
@@ -71,11 +72,15 @@ describe('an ask to edit', () => {
       const access = yield* kernel.invoke(threadsAccess, { thread: thread.id }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         access.grants.map(grant => [grant.participant, grant.rights, grant.until]),
-        [['bob', ['read', 'queue'], start + 7 * day]],
-        'the grant is read and queue, with the week the ask asked for',
+        [['bob', ['read', 'edit'], start + 7 * day]],
+        'the grant is read and edit, with the week the ask asked for',
       )
-      assert.include(access.rights, 'queue', 'bob may now change the shared panels')
+      assert.include(access.rights, 'edit', 'bob may now change the shared panels')
+      assert.notInclude(access.rights, 'queue', 'an ask to edit never gives queue')
       assert.notInclude(access.rights, 'steer', 'an ask to edit never gives steer')
+
+      const sent = yield* Effect.flip(kernel.invoke(messagesSend, { thread: thread.id, parts: [text('ship it')] }).pipe(withInvocation(bob)))
+      assert.strictEqual(sent._tag, 'OperationDenied', 'an allowed editor may not send a message to the agents')
 
       const steer = yield* kernel.invoke(threadsRequest, { thread: thread.id, kind: 'steer' }).pipe(withInvocation(bob))
       assert.strictEqual(steer.status, 'pending', 'bob still lacks steer, so he may ask for it')
@@ -125,7 +130,8 @@ describe('an ask to edit', () => {
       const [notice] = sent
       assert.isDefined(notice, 'the creator is told')
       assert.include(notice.title, 'asks to edit')
-      assert.include(notice.body, 'send messages to its agents', 'the decider reads in plain words what Allow gives')
+      assert.include(notice.body, 'change its shared panels, and nothing else', 'the decider reads in plain words what Allow gives')
+      assert.notInclude(notice.body, 'send messages', 'Allow gives no message to the agents, and the notice does not claim it')
       assert.deepStrictEqual(
         notice.actions.map(action => action.id),
         ['allow', 'refuse'],

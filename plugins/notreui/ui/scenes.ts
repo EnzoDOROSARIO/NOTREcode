@@ -73,7 +73,7 @@ const rights = {
   visibility: 'shared',
   approvals: 'everyone',
   createdBy: 'local',
-  rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'],
+  rights: ['read', 'comment', 'edit', 'queue', 'steer', 'approve', 'manage'],
   enforced: false,
   mayShare: true,
   grants: [],

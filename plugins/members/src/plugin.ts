@@ -113,10 +113,10 @@ const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
 
 const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
 
-/** What allowing a request grants: an ask to edit is read and queue, never steer, which only a steer ask carries. */
+/** What allowing a request grants: an ask to edit is read and edit, the shared panels alone, never queue or steer. */
 const grantedBy = {
   steer: ['read', 'queue', 'steer'],
-  write: ['read', 'queue'],
+  write: ['read', 'edit'],
 } satisfies Record<ShareRequestKind, ReadonlyArray<Right>>
 
 /** The one field of `threads.get` an edit notification names the thread by. */
@@ -257,7 +257,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 dedupeKey: editRequestDedupeKey(request.id),
                 subject: { kind: editRequestKind.id, id: request.id, label },
                 title: `Someone asks to edit ${label}`,
-                body: `Someone who may only look at ${label} asks to edit it for ${howLong(request.minutes)}: they could change its shared panels and send messages to its agents. Allow lets them; Refuse closes the ask. It closes by itself in seven days if nobody answers.`,
+                body: `Someone who may only look at ${label} asks to edit it for ${howLong(request.minutes)}: they could change its shared panels, and nothing else. Allow lets them; Refuse closes the ask. It closes by itself in seven days if nobody answers.`,
                 actions: editRequestActions,
                 occurredAt: request.createdAt,
                 expiresAt: request.createdAt + requestMinutes.max * 60_000,
@@ -504,6 +504,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const peerOperations = {
         read: ['messages.list', 'messages.watch'],
         comment: [],
+        // A peer's shared panels are not reached over peer operations yet: editing travels with nothing.
+        edit: [],
         queue: ['messages.send'],
         steer: ['messages.send'],
         approve: ['peers.thread.approve'],
@@ -1412,7 +1414,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${who.subject.id} already steers ${facts.id}`,
                     'Ask only for what you cannot do: you already run and steer agents there, so there is nothing to ask a manager for.',
                   )
-                if (kind === 'write' && rights.includes('queue'))
+                if (kind === 'write' && rights.includes('edit'))
                   return yield* failure(
                     'invalid',
                     `${who.subject.id} already edits ${facts.id}`,

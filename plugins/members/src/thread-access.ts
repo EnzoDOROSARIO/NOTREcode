@@ -11,11 +11,12 @@ import { ApprovalPolicy } from './config.ts'
 
 /**
  * What a participant may do on one thread. `comment` adds, resolves and edits (its own) people-only comments
- * (`comments.add`, `comments.resolve`, `comments.edit`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
+ * (`comments.add`, `comments.resolve`, `comments.edit`); `edit` changes the thread's shared panels and boards, and
+ * nothing else; `queue` sends messages, and holding it also edits; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
  */
-export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
+export const Right = Schema.Literals(['read', 'comment', 'edit', 'queue', 'steer', 'approve', 'manage'])
 export type Right = typeof Right.Type
-export const rights: ReadonlyArray<Right> = ['read', 'comment', 'queue', 'steer', 'approve', 'manage']
+export const rights: ReadonlyArray<Right> = ['read', 'comment', 'edit', 'queue', 'steer', 'approve', 'manage']
 
 export const OrgId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/))
 

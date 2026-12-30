@@ -133,7 +133,7 @@ const askRights = Effect.fnUntraced(function* (client: TransportClient, thread: 
   const access = yield* client
     .invokeById('threads.access', { thread }, { readOnly: true, maxAge: 10_000 })
     .pipe(Effect.timeoutOption(rightsPatience), Effect.orElseSucceed(Option.none))
-  const mayWrite = !(Option.isSome(access) && isAccess(access.value) && access.value.enforced && !access.value.rights.includes('queue'))
+  const mayWrite = !(Option.isSome(access) && isAccess(access.value) && access.value.enforced && !access.value.rights.includes('edit'))
   yield* SubscriptionRef.update(state, now => rights(now, mayWrite))
 })
 

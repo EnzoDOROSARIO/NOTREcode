@@ -312,6 +312,24 @@ describe('the values of a shared panel follow the rights on their thread', { tim
     ),
   )
 
+  it.live('the edit right alone sets the shared panels and sends no message to the agents', () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const thread = made.shared.id
+        yield* made.kernel.invoke(threadsShare, { thread, with: 'carol', rights: ['read', 'edit'] }).pipe(withInvocation(root))
+        assert.include(yield* setTo(made, carol, thread, 3), '"saved":true', 'an editor sets the panel')
+        assert.deepStrictEqual(yield* valuesFor(made, carol, thread), [{ count: 3 }])
+        assert.strictEqual(
+          yield* made.said(carol, 'messages.send', { thread, parts: [{ _tag: 'Text', text: 'ship it' }] }),
+          'OperationDenied',
+          'an editor sends no message',
+        )
+      }),
+      withCounter,
+    ),
+  )
+
   it.live("a project's panel follows the roles in the project; the installation's is only for whoever manages it", () =>
     boot(
       Effect.gen(function* () {

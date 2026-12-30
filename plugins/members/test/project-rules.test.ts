@@ -64,7 +64,11 @@ describe('project rules', () => {
       const access = yield* kernel.invoke(threadsAccess, { thread: thread.id }).pipe(withInvocation(bob))
       assert.deepStrictEqual(access.rights, ['read'])
       assert.deepInclude(access.grants[0], { participant: 'org:backend', rights: ['read'], via: 'project-rule' })
-      assert.deepInclude(access.entries ?? [], { subject: 'alice', rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'], source: 'owner' })
+      assert.deepInclude(access.entries ?? [], {
+        subject: 'alice',
+        rights: ['read', 'comment', 'edit', 'queue', 'steer', 'approve', 'manage'],
+        source: 'owner',
+      })
       assert.deepInclude(access.entries ?? [], { subject: 'org:backend', rights: ['read'], source: 'project-rule', org: 'backend', name: 'Backend' })
       assert.deepInclude(access.entries ?? [], { subject: 'org:acme', rights: ['read'], source: 'organization', org: 'acme', name: 'Acme' })
       // A direct grant and an invitation say so too.
