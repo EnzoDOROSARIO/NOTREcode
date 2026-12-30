@@ -174,7 +174,8 @@ export const sideChatThreads = [
     name: 'side-chat-title',
     map: message =>
       Effect.gen(function* () {
-        if (message.author.kind !== 'human') return message
+        // A side chat is a fork made here; a thread another installation hosts (notre://) never is, and its host refuses the read.
+        if (message.author.kind !== 'human' || message.thread.startsWith('notre://')) return message
         const kernel = yield* Kernel
         const { title } = yield* kernel.invoke(threadsGet, { thread: message.thread }).pipe(reader)
         const named = ThreadTitles.fromParts(message.parts)

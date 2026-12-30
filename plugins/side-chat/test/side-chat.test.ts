@@ -2,16 +2,18 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
-import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, Exit, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, Exit, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { operations, sideChatLinkKind, sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
 
@@ -692,5 +694,52 @@ describe('side chat', () => {
       }),
     // 200 messages are written before the turn runs; the harness's 8 s covers a boot, not 200 writes.
     20_000,
+  )
+
+  it.live(
+    'a message to a thread another installation hosts is never read for a side-chat title',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const hosted = yield* Ref.make('')
+        const remote = 'notre://z6MkHostOfTheSharedThread/thread/shared'
+        // What federation's routing does for an owner-keyed id: the host writes it, and the answer names the resource id.
+        // The host is this session's own store here, so the test needs no second installation.
+        const host = definePlugin({
+          id: 'remote-host',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(messagesSend).around({
+              name: 'route-to-host',
+              wrap: next => input =>
+                input.thread === remote
+                  ? Effect.flatMap(Ref.get(hosted), thread => Effect.map(next({ ...input, thread }), message => ({ ...message, thread: remote })))
+                  : next(input),
+            }),
+            contribute(threadsGet).prepare({
+              name: 'record-threads-get',
+              map: input =>
+                Effect.as(
+                  Ref.update(asked, ids => [...ids, input.thread]),
+                  input,
+                ),
+            }),
+          ]),
+        })
+        yield* session(
+          { home: dirs.home, script, plugins: [host] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Ref.set(hosted, (yield* createThread(kernel, 'Shared by a friend', dirs.folder)).id)
+            const sent = yield* say(kernel, remote, 'hi from the other installation')
+
+            assert.strictEqual(sent.thread, remote)
+            // A side chat is a fork made here: the host would refuse the read, and the person's send printed its warning.
+            assert.notInclude(yield* Ref.get(asked), remote)
+          }),
+        )
+      }),
+    firstBoot,
   )
 })
