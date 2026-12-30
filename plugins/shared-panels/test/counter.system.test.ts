@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { checkout } from '@notrecode/cli-testing/checkout'
 import { buildIslands } from '@notrecode/web/island-build'
 import {
   bothViewports,
@@ -86,7 +87,7 @@ describe('web: a counter from an installed plugin, in two browsers', () => {
           yield* fs.copy(root, source)
 
           // An install resolves the runtime's packages beside the CLI, as it does under apps/cli/dist.
-          const dist = yield* fs.makeTempDirectoryScoped({ directory: path.resolve(import.meta.dirname, '../../../apps/cli'), prefix: 'counter-' })
+          const dist = yield* fs.makeTempDirectoryScoped({ directory: (yield* checkout).cli, prefix: 'counter-' })
           yield* fs.copy(yield* servedBundle, path.join(dist, 'bundle'))
           const bundle = path.join(dist, 'bundle', 'notre.mjs')
           const installed = yield* runNotre({ home, cwd, bundle, args: ['plugins', 'add', source] })
