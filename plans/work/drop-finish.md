@@ -41,11 +41,11 @@ every surface:
 
 ## Slices
 
-- [ ] Own machines as targets: `server` and `self` target kinds, `drop.targets` lists paired servers with their link state, `drop.send` delivers through `web.serverInvoke`, paired-servers allows `drop.send`; tests in `plugins/drop/test/server-target.test.ts` (asked by the owner, ask 26cmyj13) ^dr0wn3ms
+- [x] Own machines as targets: `server` and `self` target kinds, `drop.targets` lists paired servers with their link state, `drop.send` delivers through `web.serverInvoke`, paired-servers allows `drop.send`; tests in `plugins/drop/test/server-target.test.ts` (asked by the owner, ask 26cmyj13) ^dr0wn3ms
 - [ ] On by default: `enabledByDefault: true`, `members` no longer required, the builtin order lists updated; tests prove a boot with drop on creates no table (ask 26cmyj13) ^drdef4ny
-- [ ] CLI: `notre drop <machine> <text|file>` takes a paired server's name, `notre drop open <id> --copy` copies a text; recorded CLI output in `plugins/drop/artifacts/` (ask 26cmyj13) ^drc7pbd2
+- [ ] CLI: a bare `notre drop <machine> <text|file>` (today only `notre drop send` takes arguments, though its hint prints the bare form), a plain way to send a typed text chosen with the council (the second argument is always a file now), `notre drop open <id> --copy`; recorded output in `plugins/drop/artifacts/` (ask 26cmyj13) ^drc7pbd2
 - [ ] Web: the Drops panel sends a typed text, lists my machines first, Copy on a text row and Open on a link row; desktop and phone pictures, before and after (ask 26cmyj13) ^drweb5tx
-- [ ] Two-machine proof: two scratch installations on ephemeral ports, paired with `servers.add`, a text and a file sent from one arrive in the other's inbox; a system test run on a fleet host, never the owner's live home (ask 26cmyj13) ^drtw0mch
+- [x] Two-machine proof: two scratch installations on ephemeral ports, paired with `servers.add`, a text and a file sent from one arrive in the other's inbox; a system test run on a fleet host, never the owner's live home (ask 26cmyj13) ^drtw0mch
 - [ ] Phone proof (D8): a paired phone browser sends to a machine and receives from one; 390 px pictures (ask 26cmyj13) ^drph0ne8
 - [ ] README with honest status, `features.json` proofs, catalog page and VISION line updated (ask 26cmyj13) ^drrdme9s
 - [ ] A secret to another machine: generate `secret:DROP_KEY` on first use, register the installation key, seal to it across the link; waits on dr0wn3ms (ask 26cmyj13) ^drsk3y7v
@@ -55,14 +55,13 @@ every surface:
 
 | Slice    | State   | Change | Run | Notes |
 | -------- | ------- | ------ | --- | ----- |
-| dr0wn3ms | handed over | pkwvtvqx | preflight 1b8768b829b69c6c | |
-| drdef4ny | built, held until drtw0mch is green (the README promised off until the two-installation proof) | msrrvnoz | 2fa244e47afb8625 | orchestrator, 2026-12-30 |
+| dr0wn3ms | landed (c6111f82 on main) | pkwvtvqx | preflight 1b8768b829b69c6c | |
+| drdef4ny | built, held for the owner's review of the pictures; drtw0mch is green | msrrvnoz | 2fa244e47afb8625 | held until drtw0mch (orchestrator, 2026-12-30) |
 | drc7pbd2 | queued  |        |     |       |
 | drweb5tx | queued  |        |     |       |
-| drtw0mch | queued  |        |     |       |
+| drtw0mch | green, handed over | uzvomxku | system ecc1c614f8cbfa60 | one fleet host, two scratch installations over real HTTP; found the `unknown` link read as offline and the missing bare `notre drop <machine>` |
 | drph0ne8 | queued  |        |     |       |
 | drrdme9s | queued  |        |     |       |
 | drsk3y7v | queued  |        |     |       |
 
-Resume here: the plan and dr0wn3ms go to the landing queue; drdef4ny (msrrvnoz) waits for drtw0mch, the two-installation proof; drc7pbd2 and drweb5tx next on Haiku, once there is disk room for their workspaces
-on Haiku in their own workspaces.
+Resume here: dr0wn3ms landed; drtw0mch (uzvomxku) goes to the landing queue; drdef4ny (msrrvnoz) waits for the owner's review of its pictures; drc7pbd2 and drweb5tx next on Haiku in their own workspaces, once there is disk room for them.

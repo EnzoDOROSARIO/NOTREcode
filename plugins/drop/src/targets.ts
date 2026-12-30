@@ -260,7 +260,8 @@ export const listTargets = Effect.fn('targets list')(function* (options: {
   const fromServers: ReadonlyArray<TargetCandidate> = servers.map(server => ({
     target: { kind: 'server', server: server.name },
     label: server.name,
-    online: server.status === 'online',
+    // `unknown` is a link nobody opened yet, not an offline machine: the candidate says so instead of guessing.
+    online: server.status === 'unknown' ? null : server.status === 'online',
     // A secret to another machine waits for that machine's installation key (plans/work/drop-finish.md F5).
     secretCapable: false,
   }))

@@ -901,7 +901,9 @@ const sendView = DropsDef.fragment((h, model: DropModel) => {
                     .class(styles.target)
                     .children(
                       h.span.class(styles.title).children(candidate.label),
-                      h.span.class(styles.facts).children(`${targetKind(candidate.target)} · ${candidate.online ? 'online' : 'offline'}`),
+                      h.span
+                        .class(styles.facts)
+                        .children(`${targetKind(candidate.target)} · ${candidate.online === null ? 'not checked' : candidate.online ? 'online' : 'offline'}`),
                     ),
                 ),
               ),

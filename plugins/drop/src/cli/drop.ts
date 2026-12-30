@@ -78,7 +78,7 @@ const candidateLine = (candidate: TargetCandidate, ids: ReadonlyArray<string>): 
     String(ids.indexOf(describeTarget(candidate.target)) + 1),
     candidate.label,
     candidate.target.kind,
-    candidate.online ? 'online' : 'away',
+    candidate.online === null ? 'not checked' : candidate.online ? 'online' : 'away',
     candidate.secretCapable ? 'secret' : 'no-secret',
   ].join('\t')
 

@@ -182,7 +182,8 @@ export type OpenedDrop = typeof OpenedDrop.Type
 export const TargetCandidate = Schema.Struct({
   target: Target,
   label: Schema.String,
-  online: Schema.Boolean,
+  /** Whether it answers now; `null` when nothing has checked yet (a machine this process has not reached), never a guess. */
+  online: Schema.NullOr(Schema.Boolean),
   /** False when the recipient never registered a key: a secret fails `no-recipient-key` with the hint to open notrecode there. */
   secretCapable: Schema.Boolean,
 })
