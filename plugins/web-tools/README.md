@@ -64,6 +64,7 @@ On by default: nothing touches the network until a call.
     "doaj": true,
     "github": true,
     "stackexchange": true,
+    "githubissues": true,
     "npm": true,
     "huggingface": true
   }
@@ -91,7 +92,8 @@ that says it is limited is paused until its reset; when one is paused or full, t
 | arxiv         | papers       | arXiv API User's Manual                                                         | asks for 3 s between calls             | one at a time, 3 s          |
 | europepmc     | papers       | Europe PMC REST API (EMBL-EBI terms)                                            | not published                          | 60/60 s, one at a time      |
 | doaj          | papers       | DOAJ API                                                                        | 2 requests/s                           | one at a time, 500 ms       |
-| github        | code, models | GitHub REST API search, unauthenticated                                         | 10/min                                 | 10/60 s                     |
+| github        | code, models | GitHub REST API search, unauthenticated                                         | 10/min, shared with githubissues       | 5/60 s                      |
+| githubissues  | code         | GitHub REST API issue search, unauthenticated                                   | 10/min, shared with github             | 5/60 s                      |
 | stackexchange | code         | Stack Exchange API throttles                                                    | 30 req/s per IP; 300/day without a key | 300/86 400 s, 100 ms        |
 | npm           | code         | npm registry search API                                                         | not published                          | 30/60 s, one at a time      |
 | huggingface   | models       | Hugging Face Hub rate-limit headers (`RateLimit-Policy`)                        | 500 per 300 s, fixed window            | 500/300 s                   |
@@ -99,17 +101,24 @@ that says it is limited is paused until its reset; when one is paused or full, t
 Punctuation in a query does not reach the syntax of OpenAlex, arXiv, Europe PMC or DOAJ: only plain words are sent. Every free
 index sends the user agent `websearch-client/1.0`, sends no mail address or project name, and sends no trace headers.
 
+Each index gets the query form it answers best. Hacker News, OpenAlex and arXiv take the meaningful words (the query without common
+filler such as "how" or "the"); GitHub issues takes the first three of them, in the title, most reactions first. Hacker News gets them as optional words too, since Algolia otherwise
+needs every word, and a quoted phrase goes as written. arXiv requires every word, so filler words made long questions find
+nothing: each meaningful word goes as `all:<word>`, joined with AND. Stack Exchange sorts by relevance: two or more words go
+to `/similar`, one word to `/search/advanced`. npm refuses a text over 64 characters, so a longer question is cut to whole
+meaningful words within that.
+
 ### Left out
 
-| Index              | Why left out                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| Marginalia         | needs a key; its open `public` key is shared by everybody and often at its limit     |
-| Semantic Scholar   | without a key one pool shared by all; answered 429 on the first request (2026-12-28) |
-| dblp               | a bot check stands in front of its search and its rules page                         |
-| DataCite           | allowed (500 per 5 min), but general queries returned unrelated records              |
-| PubMed             | its usage page could not be read behind a bot check; Europe PMC covers it            |
-| DuckDuckGo HTML    | a scraped result page; stays only when the person lists it as a provider             |
-| GitHub code search | needs a sign-in; repositories only (`github` covers repositories and models)         |
+| Index              | Why left out                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| Marginalia         | needs a key; its open `public` key is shared by everybody and often at its limit       |
+| Semantic Scholar   | without a key one pool shared by all; answered 429 on the first request (2026-12-28)   |
+| dblp               | a bot check stands in front of its search and its rules page                           |
+| DataCite           | allowed (500 per 5 min), but general queries returned unrelated records                |
+| PubMed             | its usage page could not be read behind a bot check; Europe PMC covers it              |
+| DuckDuckGo HTML    | a scraped result page; stays only when the person lists it as a provider               |
+| GitHub code search | needs a sign-in; `github` covers repositories and models, `githubissues` covers issues |
 
 ## Design decisions
 

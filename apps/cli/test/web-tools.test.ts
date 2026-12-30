@@ -57,6 +57,7 @@ const freeOff = {
   europepmc: false,
   doaj: false,
   github: false,
+  githubissues: false,
   stackexchange: false,
   npm: false,
   huggingface: false,

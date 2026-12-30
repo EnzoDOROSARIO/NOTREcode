@@ -173,7 +173,7 @@ const pausedAtOf = (error: SearchFailure) => {
 
 /**
  * WT5: with no key and the default config, every free index answers one real query through the Node HTTP client, which
- * leaves gzip to the provider layer. All thirteen run at the same time, one request each, limit 3, never a retry.
+ * leaves gzip to the provider layer. All of them run at the same time, one request each, limit 3, never a retry.
  */
 export const freeIndexesLive: Check = {
   id: 'web-tools/free-indexes',
@@ -181,7 +181,7 @@ export const freeIndexesLive: Check = {
   cost: 'none',
   ledger: 'WT5',
   requires: {
-    note: 'network access to the 13 free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, huggingface, github, stackexchange, npm)',
+    note: 'network access to the 14 free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, huggingface, github, stackexchange, githubissues, npm)',
   },
   run: () =>
     Effect.gen(function* () {

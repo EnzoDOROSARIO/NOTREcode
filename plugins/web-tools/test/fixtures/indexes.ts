@@ -195,6 +195,25 @@ const githubBody = {
   ],
 }
 
+const githubIssuesBody = {
+  total_count: 2,
+  incomplete_results: false,
+  items: [
+    {
+      title: 'Leader election hangs after a restart',
+      html_url: 'https://github.com/example-org/raft-demo/issues/7',
+      body: 'Steps to reproduce.',
+      created_at: '2026-05-06T07:08:09Z',
+    },
+    {
+      title: 'Second issue',
+      html_url: 'https://github.com/example-org/second/issues/2',
+      body: null,
+      created_at: '2026-05-07T07:08:09Z',
+    },
+  ],
+}
+
 const stackExchangeBody = {
   items: [
     {
@@ -263,7 +282,9 @@ export const indexSite = Effect.gen(function* () {
           Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
             Effect.map(buffer => new Uint8Array(buffer)),
           )
-        switch (url.pathname) {
+        // Stack Exchange answers on `/similar` or `/search/advanced` under its base; a special route takes the same suffix.
+        const path = url.pathname.replace(/\/(?:similar|search\/advanced)$/u, '')
+        switch (path) {
           case '/mwmbl/api/v1/search/':
             return json(mwmblBody)
           case '/wikipedia/w/api.php':
@@ -286,7 +307,17 @@ export const indexSite = Effect.gen(function* () {
             return json(huggingfaceBody)
           case '/github/search/repositories':
             return json(githubBody)
-          case '/stackexchange/2.3/search/advanced':
+          case '/github/search/issues':
+            return json(githubIssuesBody)
+          case '/special/githubissues-403':
+            return json(
+              {},
+              {
+                status: 403,
+                headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(githubResetSeconds) },
+              },
+            )
+          case '/stackexchange/2.3':
             return json(stackExchangeBody)
           case '/npm/-/v1/search':
             return json(npmBody)
@@ -408,6 +439,7 @@ export const indexEndpoints = (baseUrl: string) =>
     doaj: `${baseUrl}/doaj/api/search/articles/`,
     huggingface: `${baseUrl}/hf/api/models`,
     github: `${baseUrl}/github/search/repositories`,
-    stackexchange: `${baseUrl}/stackexchange/2.3/search/advanced`,
+    githubissues: `${baseUrl}/github/search/issues`,
+    stackexchange: `${baseUrl}/stackexchange/2.3`,
     npm: `${baseUrl}/npm/-/v1/search`,
   }) satisfies Record<FreeIndexId, string>

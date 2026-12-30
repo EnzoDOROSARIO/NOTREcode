@@ -17,4 +17,5 @@ doaj           papers        no     off: freeIndexes.doaj
 huggingface    models        no     off: freeIndexes.huggingface
 github         code, models  no     off: freeIndexes.github
 stackexchange  code          no     off: freeIndexes.stackexchange
+githubissues   code          no     off: freeIndexes.githubissues
 npm            code          no     off: freeIndexes.npm

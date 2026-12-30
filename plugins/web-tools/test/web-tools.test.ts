@@ -42,6 +42,7 @@ const freeOff = {
   europepmc: false,
   doaj: false,
   github: false,
+  githubissues: false,
   stackexchange: false,
   npm: false,
   huggingface: false,
@@ -454,7 +455,7 @@ describe('web.search', () => {
   it.effect('loads with its exposures in a generation that has no mcp plugin', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([webToolsPlugin()])
-      assert.lengthOf(yield* kernel.invoke(webProviders, {}), 18)
+      assert.lengthOf(yield* kernel.invoke(webProviders, {}), 19)
     }),
   )
 
@@ -493,6 +494,7 @@ describe('web.search', () => {
           ['huggingface', false],
           ['github', false],
           ['stackexchange', false],
+          ['githubissues', false],
           ['npm', false],
         ],
       )
@@ -1032,6 +1034,7 @@ describe('web-tools settings schema', () => {
       europepmc: 'Europe PMC',
       doaj: 'DOAJ',
       github: 'GitHub',
+      githubissues: 'GitHub issues',
       stackexchange: 'Stack Exchange',
       npm: 'npm',
       huggingface: 'Hugging Face',

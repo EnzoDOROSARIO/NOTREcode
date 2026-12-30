@@ -5,7 +5,7 @@ import { FetchHttpClient } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import type { SearchHit, WebSearchFailed } from '../src/contracts.ts'
 import { type FreeIndex, type FreeIndexId, freeIndexes } from '../src/free-indexes.ts'
-import { githubResetSeconds, indexEndpoints, indexSite } from './fixtures/indexes.ts'
+import { githubResetSeconds, type IndexRequest, indexEndpoints, indexSite } from './fixtures/indexes.ts'
 
 const fixedNow = 1_798_412_400_000
 const hour = 3_600_000
@@ -33,6 +33,13 @@ const failedSearch = (id: FreeIndexId, endpoint: string, query = 'raft consensus
 
     return failureOf<unknown, WebSearchFailed>(exit)
   })
+
+/** The last request that reached the local server, with its query parameters decoded. */
+const lastRequest = (server: { readonly requests: ReadonlyArray<IndexRequest> }) => {
+  const request = server.requests.at(-1)
+  if (request === undefined) throw new Error('no request reached the server')
+  return { path: request.path, params: new URL(`http://fixture${request.query}`).searchParams }
+}
 
 const expectedHits = {
   mwmbl: [
@@ -169,6 +176,20 @@ const expectedHits = {
       publishedAt: null,
     },
   ],
+  githubissues: [
+    {
+      title: 'Leader election hangs after a restart',
+      url: 'https://github.com/example-org/raft-demo/issues/7',
+      snippet: 'Steps to reproduce.',
+      publishedAt: '2026-05-06T07:08:09Z',
+    },
+    {
+      title: 'Second issue',
+      url: 'https://github.com/example-org/second/issues/2',
+      snippet: '',
+      publishedAt: '2026-05-07T07:08:09Z',
+    },
+  ],
   stackexchange: [
     {
       title: 'How to debug Raft?',
@@ -262,9 +283,14 @@ describe('free indexes', () => {
         { id: 'huggingface', path: '/hf/api/models', params: { search: query, limit: '5' } },
         { id: 'github', path: '/github/search/repositories', params: { q: query, per_page: '5' } },
         {
+          id: 'githubissues',
+          path: '/github/search/issues',
+          params: { q: `${query} in:title is:issue`, sort: 'reactions', per_page: '5' },
+        },
+        {
           id: 'stackexchange',
-          path: '/stackexchange/2.3/search/advanced',
-          params: { q: query, site: 'stackoverflow', pagesize: '5' },
+          path: '/stackexchange/2.3/similar',
+          params: { title: query, site: 'stackoverflow', pagesize: '5', sort: 'relevance', order: 'desc' },
         },
         { id: 'npm', path: '/npm/-/v1/search', params: { text: query, size: '5' } },
       ]
@@ -443,9 +469,11 @@ describe('free indexes', () => {
         if (request === undefined) throw new Error(`no request for ${path}`)
         return new URL(`http://fixture${request.query}`).searchParams.get(name)
       }
-      assert.strictEqual(paramsOf('/arxiv/api/query', 'search_query'), 'all:what AND all:is AND all:a AND all:b AND all:c AND all:d')
+      // arXiv and OpenAlex take the meaningful words: the filler `what`, `is`, and the letters `a` and `d` are left out.
+      assert.strictEqual(paramsOf('/arxiv/api/query', 'search_query'), 'all:b AND all:c')
       assert.strictEqual(paramsOf('/europepmc/rest/search', 'query'), plain)
-      assert.strictEqual(paramsOf('/openalex/works', 'search'), plain)
+      // OpenAlex takes the meaningful words: the filler `what`, `is`, the letters `a` and `d` (filler too) are left out.
+      assert.strictEqual(paramsOf('/openalex/works', 'search'), 'b c')
       const doajRequest = server.requests.find(each => each.path.startsWith('/doaj/api/search/articles/'))
       assert.isDefined(doajRequest)
       assert.strictEqual(doajRequest.path, `/doaj/api/search/articles/${encodeURIComponent(plain)}`)
@@ -500,6 +528,133 @@ describe('free indexes', () => {
       const answer = yield* search('mwmbl', indexEndpoints(server.baseUrl).mwmbl)
       assert.strictEqual(answer.hits[1]?.title, 'Raft A & &#99999999; notes')
       assert.strictEqual(answer.hits[1]?.snippet, 'Consensus notes.')
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('sends Hacker News the meaningful words of a long question as optional words too, and a quoted phrase unchanged', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const endpoint = indexEndpoints(server.baseUrl).hackernews
+
+      yield* search('hackernews', endpoint, 'how do I use the raft consensus algorithm for a small cluster?')
+      const long = lastRequest(server).params
+      assert.strictEqual(long.get('query'), 'raft consensus algorithm small cluster')
+      assert.strictEqual(long.get('optionalWords'), 'raft consensus algorithm small cluster')
+
+      yield* search('hackernews', endpoint, 'raft')
+      const one = lastRequest(server).params
+      assert.strictEqual(one.get('query'), 'raft')
+      assert.isNull(one.get('optionalWords'))
+
+      yield* search('hackernews', endpoint, '"raft consensus" in practice')
+      const quoted = lastRequest(server).params
+      assert.strictEqual(quoted.get('query'), '"raft consensus" in practice')
+      assert.isNull(quoted.get('optionalWords'))
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('asks Stack Exchange for similar questions with two words, and searches one word by q; both by relevance', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const endpoint = indexEndpoints(server.baseUrl).stackexchange
+
+      yield* search('stackexchange', endpoint, 'raft consensus')
+      const similar = lastRequest(server)
+      assert.strictEqual(similar.path, '/stackexchange/2.3/similar')
+      assert.strictEqual(similar.params.get('title'), 'raft consensus')
+      assert.isNull(similar.params.get('q'))
+      assert.strictEqual(similar.params.get('sort'), 'relevance')
+      assert.strictEqual(similar.params.get('order'), 'desc')
+
+      yield* search('stackexchange', endpoint, 'raft')
+      const advanced = lastRequest(server)
+      assert.strictEqual(advanced.path, '/stackexchange/2.3/search/advanced')
+      assert.strictEqual(advanced.params.get('q'), 'raft')
+      assert.isNull(advanced.params.get('title'))
+      assert.strictEqual(advanced.params.get('sort'), 'relevance')
+      assert.strictEqual(advanced.params.get('order'), 'desc')
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('sends npm a text of 64 characters unchanged, and a longer one as whole meaningful words within 64 characters', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const endpoint = indexEndpoints(server.baseUrl).npm
+
+      const exact = 'raft consensus library for small clusters in plain TypeScript v2'
+      assert.strictEqual(exact.length, 64)
+      yield* search('npm', endpoint, exact)
+      assert.strictEqual(lastRequest(server).params.get('text'), exact)
+
+      yield* search('npm', endpoint, 'raft consensus library for small clusters, written in plain TypeScript with tests')
+      assert.strictEqual(lastRequest(server).params.get('text'), 'raft consensus library small clusters written plain TypeScript')
+
+      yield* search('npm', endpoint, 'x'.repeat(70))
+      assert.strictEqual(lastRequest(server).params.get('text'), 'x'.repeat(64))
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('sends OpenAlex the meaningful words of a question, and a query of filler words only still goes out', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const endpoint = indexEndpoints(server.baseUrl).openalex
+
+      yield* search('openalex', endpoint, 'how do I use the raft consensus algorithm for a small cluster?')
+      assert.strictEqual(lastRequest(server).params.get('search'), 'raft consensus algorithm small cluster')
+
+      yield* search('openalex', endpoint, 'how do I use it')
+      const fillerOnly = lastRequest(server)
+      assert.strictEqual(fillerOnly.path, '/openalex/works')
+      assert.strictEqual(fillerOnly.params.get('search'), 'how do I use it')
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('searches GitHub issues by the first three meaningful words in the title, most reactions first, and sends nothing without words', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const endpoint = indexEndpoints(server.baseUrl).githubissues
+
+      yield* search('githubissues', endpoint, 'how do I use the raft consensus algorithm for a small cluster?')
+      const short = lastRequest(server)
+      assert.strictEqual(short.path, '/github/search/issues')
+      assert.strictEqual(short.params.get('q'), 'raft consensus algorithm in:title is:issue')
+      assert.strictEqual(short.params.get('sort'), 'reactions')
+
+      yield* search('githubissues', endpoint, 'raft consensus')
+      assert.strictEqual(lastRequest(server).params.get('q'), 'raft consensus in:title is:issue')
+
+      yield* search('githubissues', endpoint, 'x'.repeat(300))
+      const oneWord = lastRequest(server).params.get('q') ?? ''
+      assert.strictEqual(oneWord, `${'x'.repeat(256 - ' in:title is:issue'.length)} in:title is:issue`)
+      assert.isAtMost(oneWord.length, 256)
+
+      const words = Array.from({ length: 60 }, (_, index) => `term${index}`)
+      yield* search('githubissues', endpoint, words.join(' '))
+      const long = lastRequest(server).params.get('q') ?? ''
+      assert.isAtMost(long.length, 256)
+      assert.isTrue(long.endsWith(' in:title is:issue'))
+      const sent = long.slice(0, -' in:title is:issue'.length).split(' ')
+      assert.deepStrictEqual(sent, words.slice(0, 3))
+
+      const before = server.requests.length
+      const none = yield* search('githubissues', endpoint, '???')
+      assert.deepStrictEqual(none.hits, [])
+      assert.strictEqual(server.requests.length, before)
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
+  )
+
+  it.effect('pauses GitHub issues on a 403 with no requests left, until GitHub resets the window', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(fixedNow)
+      const server = yield* indexSite
+      const refused = yield* failedSearch('githubissues', `${server.baseUrl}/special/githubissues-403`)
+      assert.strictEqual(refused._tag, 'WebSearchFailed')
+      assert.strictEqual(refused.retryAt, githubResetAt)
     }).pipe(Effect.provide(FetchHttpClient.layer), Effect.scoped),
   )
 })

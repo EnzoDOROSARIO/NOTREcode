@@ -21,6 +21,7 @@ export const FreeIndexId = Schema.Literals([
   'huggingface',
   'github',
   'stackexchange',
+  'githubissues',
   'npm',
 ])
 export type FreeIndexId = typeof FreeIndexId.Type
@@ -60,6 +61,35 @@ const output = (hits: ReadonlyArray<SearchHit>, limit: number, pausedUntil?: num
 }
 
 const plainWords = (query: string) => query.split(/[^\p{L}\p{N}]+/u).filter(word => word !== '' && !/^(?:and|or|not)$/iu.test(word))
+
+/** Common English filler, compared in lower case. Single letters stay out of it: `c` and `r` are languages. */
+const fillerWords = new Set(
+  (
+    'a an the of in on at to for from by with without is are was were be been do does did can could should would will how what why when ' +
+    'where which who whose that this these those it its as into than then there their they you your i my me we our us if so about ' +
+    'between vs versus using use used best way get make any some have has had s t d m ll re ve don doesn isn'
+  ).split(' '),
+)
+
+/** The plain words without filler; the plain words themselves when nothing else is left. */
+const meaningfulWords = (query: string) => {
+  const words = plainWords(query)
+  const meaningful = words.filter(word => !fillerWords.has(word.toLowerCase()))
+  return meaningful.length === 0 ? words : meaningful
+}
+
+/** As many leading whole words as fit in `max` characters, joined by spaces; a first word longer than that is cut to it. */
+const wordsWithin = (words: ReadonlyArray<string>, max: number) => {
+  const kept: Array<string> = []
+  let length = 0
+  for (const word of words) {
+    const next = length === 0 ? word.length : length + 1 + word.length
+    if (next > max) break
+    kept.push(word)
+    length = next
+  }
+  return kept.length === 0 ? (words[0] ?? '').slice(0, max) : kept.join(' ')
+}
 
 const nextUtcMidnight = (now: number) => Math.floor(now / 86_400_000) * 86_400_000 + 86_400_000
 
@@ -183,10 +213,17 @@ const hackernews: FreeIndex = {
   limits: { window: { requests: 1000, seconds: 3600 } },
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
+      // Algolia asks for every word unless `optionalWords` names the rest, so a long question finds nothing. A quoted
+      // phrase is a person's exact wording and goes unchanged.
+      const phrase = query.includes('"')
+      const words = meaningfulWords(query)
+      const text = words.join(' ')
+      const optional = !phrase && words.length >= 2 ? { optionalWords: text } : {}
       const request = requestOf(endpoint ?? 'https://hn.algolia.com/api/v1/search', {
-        query,
+        query: phrase || text === '' ? query : text,
         hitsPerPage: String(limit),
         tags: 'story',
+        ...optional,
       })
       const { value } = yield* call({ provider: 'hackernews', request, schema: HackerNewsResponse, free: true })
 
@@ -288,7 +325,7 @@ const openalex: FreeIndex = {
   limits: { window: { requests: 100, seconds: 86_400 }, spacingMillis: 100 },
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
-      const words = plainWords(query)
+      const words = meaningfulWords(query)
       if (words.length === 0) return { hits: [] }
       const request = requestOf(endpoint ?? 'https://api.openalex.org/works', {
         search: words.join(' '),
@@ -386,7 +423,8 @@ const arxiv: FreeIndex = {
   limits: { serial: true, spacingMillis: 3_000 },
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
-      const words = plainWords(query)
+      // arXiv requires every word, so the filler of a question would leave nothing found: only the meaningful words go.
+      const words = meaningfulWords(query)
       if (words.length === 0) return { hits: [] }
       const request = requestOf(
         endpoint ?? 'https://export.arxiv.org/api/query',
@@ -612,11 +650,19 @@ const githubPause = (headers: Readonly<Record<string, string>>, now: number) => 
   return ProviderResults.boundedAt(reset === undefined ? now + 60_000 : reset * 1_000, now)
 }
 
+const gitHubLimited = (status: number, headers: Readonly<Record<string, string>>, now: number) => {
+  if (status < 400) return undefined
+  return githubPause(headers, now) ?? (status === 429 ? true : undefined)
+}
+
+/** GitHub's search answers 10 requests a minute; repositories and issues share that, so each index takes half. */
+const gitHubLimits = { window: { requests: 5, seconds: 60 } }
+
 const github: FreeIndex = {
   id: 'github',
   name: 'GitHub',
   kinds: ['code', 'models'],
-  limits: { window: { requests: 10, seconds: 60 } },
+  limits: gitHubLimits,
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
       const request = requestOf(endpoint ?? 'https://api.github.com/search/repositories', {
@@ -628,10 +674,7 @@ const github: FreeIndex = {
         request,
         schema: GitHubResponse,
         free: true,
-        limit: ({ status, headers, now }) => {
-          if (status < 400) return undefined
-          return githubPause(headers, now) ?? (status === 429 ? true : undefined)
-        },
+        limit: ({ status, headers, now }) => gitHubLimited(status, headers, now),
       })
       const now = yield* Clock.currentTimeMillis
 
@@ -644,6 +687,69 @@ const github: FreeIndex = {
             publishedAt: each.pushed_at,
           }),
         ),
+        limit,
+        githubPause(headers, now),
+      )
+    }),
+}
+
+// GitHub issues
+
+const GitHubIssuesResponse = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({
+      title: Schema.String,
+      html_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      body: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      created_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+})
+
+/**
+ * All the words of a question are rarely in one title, and anywhere in the text they match unrelated issues: the first
+ * three, in the title, stay on topic. GitHub refuses a query over 256 characters.
+ */
+const gitHubIssuesQueryMax = 256
+const gitHubIssuesQualifier = ' in:title is:issue'
+const gitHubIssuesWords = 3
+
+const githubissues: FreeIndex = {
+  id: 'githubissues',
+  name: 'GitHub issues',
+  kinds: ['code'],
+  limits: gitHubLimits,
+  search: ({ query, limit, endpoint }) =>
+    Effect.gen(function* () {
+      const words = meaningfulWords(query)
+      if (words.length === 0) return { hits: [] }
+      const q = wordsWithin(words.slice(0, gitHubIssuesWords), gitHubIssuesQueryMax - gitHubIssuesQualifier.length) + gitHubIssuesQualifier
+      const request = requestOf(endpoint ?? 'https://api.github.com/search/issues', {
+        q,
+        sort: 'reactions',
+        per_page: String(limit),
+      })
+      const { value, headers } = yield* call({
+        provider: 'githubissues',
+        request,
+        schema: GitHubIssuesResponse,
+        free: true,
+        limit: ({ status, headers, now }) => gitHubLimited(status, headers, now),
+      })
+      const now = yield* Clock.currentTimeMillis
+
+      return output(
+        value.items.flatMap(each => {
+          if (each.html_url === undefined || each.html_url === null) return []
+          return [
+            ProviderResults.hit({
+              title: each.title,
+              url: each.html_url,
+              snippet: each.body,
+              publishedAt: each.created_at,
+            }),
+          ]
+        }),
         limit,
         githubPause(headers, now),
       )
@@ -696,10 +802,16 @@ const stackexchange: FreeIndex = {
   limits: { window: { requests: 300, seconds: 86_400 }, spacingMillis: 100 },
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
-      const request = requestOf(endpoint ?? 'https://api.stackexchange.com/2.3/search/advanced', {
-        q: query,
+      // Two words or more are matched as a question by /similar, which sorts by relevance. /similar answers nothing
+      // for one word, so a single word goes to /search/advanced with `q`.
+      const similar = meaningfulWords(query).length >= 2
+      const base = endpoint ?? 'https://api.stackexchange.com/2.3'
+      const request = requestOf(similar ? `${base}/similar` : `${base}/search/advanced`, {
+        ...(similar ? { title: query } : { q: query }),
         site: 'stackoverflow',
         pagesize: String(limit),
+        sort: 'relevance',
+        order: 'desc',
       })
       const { value } = yield* call({
         provider: 'stackexchange',
@@ -753,8 +865,11 @@ const npm: FreeIndex = {
   limits: { window: { requests: 30, seconds: 60 }, serial: true },
   search: ({ query, limit, endpoint }) =>
     Effect.gen(function* () {
+      // npm refuses a text over 64 characters (HTTP 400): a longer question goes as its meaningful words.
+      const npmTextMax = 64
+      const text = query.length <= npmTextMax ? query : wordsWithin(meaningfulWords(query), npmTextMax) || query.slice(0, npmTextMax)
       const request = requestOf(endpoint ?? 'https://registry.npmjs.org/-/v1/search', {
-        text: query,
+        text,
         size: String(limit),
       })
       const { value } = yield* call({ provider: 'npm', request, schema: NpmResponse, free: true })
@@ -786,5 +901,6 @@ export const freeIndexes: ReadonlyArray<FreeIndex> = [
   huggingface,
   github,
   stackexchange,
+  githubissues,
   npm,
 ]

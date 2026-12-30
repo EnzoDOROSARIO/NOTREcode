@@ -105,7 +105,7 @@
     {
       "id": "free-indexes",
       "title": "Free indexes answer without a key, and fall through to the next",
-      "summary": "Free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, github, stackexchange, npm, huggingface) are searched without a key and each can be switched off in `web-tools.freeIndexes`. `about` chooses web, papers, code or models; a free index with no hits passes to the next and a note says when only small free web indexes answered.",
+      "summary": "Free indexes (mwmbl, wikipedia, hackernews, wiby, openalex, crossref, arxiv, europepmc, doaj, github, githubissues, stackexchange, npm, huggingface) are searched without a key and each can be switched off in `web-tools.freeIndexes`. Each index gets the query form it answers best: the meaningful words of a question where the index needs them, Stack Exchange's relevance-sorted `/similar` for two words, npm's 64-character limit. `about` chooses web, papers, code or models; a free index with no hits passes to the next and a note says when only small free web indexes answered.",
       "surfaces": ["cli", "agent"],
       "operations": ["web.search", "web.providers"],
       "settings": ["web-tools.freeIndexes"],
@@ -124,6 +124,11 @@
           "kind": "unit",
           "file": "plugins/web-tools/test/search-limits.test.ts",
           "test": "counts a fixed window from its first request and resets it after its seconds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/free-indexes.test.ts",
+          "test": "searches GitHub issues by the first three meaningful words in the title, most reactions first, and sends nothing without words"
         },
         {
           "kind": "cli",

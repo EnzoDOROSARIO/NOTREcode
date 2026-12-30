@@ -39,6 +39,7 @@ const FreeIndexesConfig = Schema.Struct({
   doaj: freeIndex('DOAJ', 'Open-access journal articles.'),
   github: freeIndex('GitHub', 'Repositories and AI models.'),
   stackexchange: freeIndex('Stack Exchange', 'Programming questions and answers.'),
+  githubissues: freeIndex('GitHub issues', 'Issues of public repositories.'),
   npm: freeIndex('npm', 'npm packages.'),
   huggingface: freeIndex('Hugging Face', 'AI models and datasets.'),
 }).annotate({ description: 'Free indexes searched without a key, each on by default.' })
