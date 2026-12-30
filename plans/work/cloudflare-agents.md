@@ -58,6 +58,9 @@ What each can do, costs and leaves out is in [the research page](../../research/
   - [ ] Open item before any deploy ^cfagrevk
   - [ ] Open item before any deploy ^cfagaddr
   - [ ] Care for the seed: a backup, a way to rotate it, and a word about losing the rendezvous with the row ^cfagseed
+- [ ] The Cloudflare stack keeps its deploy records in NOTREcode's own state store (`notrecode-state`, already made for the task server), never in the account's default store, so its first deploy needs no bootstrap and touches no other project (ask ewctfffv) ^cfagstat
+- [ ] One outside security read of the deploy stack and the task server, by a read-only council seat, before either is called ready; its findings go by mail, not into this file (ask ewctfffv) ^cfagsecr
+- [ ] The exact deploy steps for the owner's yes: each command, what it changes on the account, how to undo it, and what other projects need afterwards. Starts when every line above that needs no outside action is on main (ask ewctfffv) ^cfagstep
 - [ ] One real task in a Sandbox: clone, change, test and push one repository; measure the start, the cost and what a sudden stop loses. Starts after step 1's limits and pairing, and only with the owner's yes to the cost and the key (asks sge6gstm, b0v7h22f) ^cfagsbx2
 - [ ] Stop the object in the middle of a model call and of a tool call, and show what is repeated and what is reported. Starts after step 1 (asks sge6gstm, b0v7h22f) ^cfagrcv3
 - [x] Say which of our tools can run on an adapter in a Durable Object and which cannot: [the section below](#which-of-our-tools-could-run-there-on-an-adapter), read from source and official documentation, nothing built (ask 8srn7n5q) ^cfagadpt
