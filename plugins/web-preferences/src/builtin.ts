@@ -303,6 +303,7 @@ export const webBuiltin = {
     'subagentsMore',
     'phoneBar',
     'newestAtBottom',
+    'density',
     'floatingPhoneLook',
     'searchOpensIn',
     'quickActions',
