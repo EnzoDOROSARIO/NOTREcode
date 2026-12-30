@@ -37,7 +37,7 @@ land's own (`tooling/land/gates.ts`), so a worker's pass is the exact pass a lan
 | Two homes, two keys, one shared coordinator: B consumes A's signed passes with an empty local store, without rerunning | A second cache: the Turborepo `/v8/artifacts` API and Ed25519 enrolment are adopted, not rebuilt |
 | The static gates (`typecheck:all`, `fmt:check`) and the `unit` project are keyed identically on both workers | The `system`/`acceptance` suites: no keyed selection exists for them yet |
 | A wrong or absent read credential falls back cold (a rerun, never a hit) | Any write from a PR, an agent subprocess, an arbitrary snapshot or an unreviewed checkout: those are refused by policy, not by a key |
-| Rotation and revocation as commits to `tooling/cache/trusted-keys.json` | That a fleet task can carry the key: the signer and the cache token stay in the trusted local launcher (§2) |
+| Rotation and revocation as edits to each machine's own trust list (`~/.notrecode/trusted-keys.json`) | That a fleet task can carry the key: the signer and the cache token stay in the trusted local launcher (§2) |
 | One reviewed commit, one toolchain, green runs, and each hit naming the *other* worker | Two-host behaviour from one-host fixtures: a rehearsal on one machine is labelled as such (§8) |
 
 ## 2. Provision the coordinator
@@ -63,19 +63,19 @@ environment block a coordinator reads or a command line.
 
 ## 3. Enrol both keys before recording anything
 
-Keys are enrolled by a commit, and enrolment changes `tooling/cache/trusted-keys.json`, which is an input of every keyed
-gate. So enrolment lands **first**, and the workers then check out the commit that contains both keys — otherwise a pass
-earned after an uncommitted enrolment belongs to a tree nobody reviews.
+The trust list is local to each machine: `~/.notrecode/trusted-keys.json`, or `.notrecode/trusted-keys.json` in the
+checkout when it exists. It is never committed. Enrol on both workers **first**: a gate counts only passes signed by a key
+in the list of the machine it runs on.
 
 ```bash
-# In one checkout that holds each worker's signer file, or on each worker with its own:
-node tooling/cache/main.ts enroll --name vibe-linux-a --write   # edits tooling/cache/trusted-keys.json
-node tooling/cache/main.ts enroll --name vibe-linux-b --write
-git diff tooling/cache/trusted-keys.json                        # review it like code, then land it on main
+# On each worker, with its own signer file:
+node tooling/cache/main.ts enroll --write   # adds this machine's name and public key to its own list
 ```
 
-Enrolment refuses a name that is already listed with another key: a rotation is a revocation commit plus an enrolment
-commit (§7), never a silent replacement.
+Then add the other worker's name and public key to each list, copied from that worker's own list.
+
+Enrolment refuses a name that is already listed with another key: a rotation removes the old key first (§7), never a
+silent replacement.
 
 ## 4. Provision the two workers
 
@@ -88,7 +88,7 @@ sudo adduser --disabled-password --gecos '' worker-a
 sudo -iu worker-a
 fnm install                                   # the pin comes from .node-version, not from a shell default
 git clone --no-checkout <repo-url> ~/reviewed/notrecode && cd ~/reviewed/notrecode
-git -c advice.detachedHead=false checkout <full 40-hex sha>   # the commit that holds both enrolled keys
+git -c advice.detachedHead=false checkout <full 40-hex sha>   # the reviewed commit both workers run
 pnpm install --frozen-lockfile                # exact versions: a drifted lockfile fails instead of resolving
 
 # Its own signing key, 0600, outside the store so a cold-run wipe keeps it:
@@ -222,10 +222,10 @@ unreadable or not a receipt. What it refuses:
 
 ## 7. Rotation and revocation
 
-- **Revoke** by landing a commit that removes the key from `tooling/cache/trusted-keys.json`. Every reader in `signed`
-  trust stops counting that key's entries at once, everywhere, without touching the stored entries. Delete the 0600 key
+- **Revoke** by removing the key from the trust list of every machine that reads its passes. A reader in `signed` trust
+  stops counting that key's entries at once, on that machine only, without touching the stored entries. Delete the 0600 key
   file on the worker afterwards; nothing it signed counts any more.
-- **Rotate** is revoke plus enrol in the same reviewed commit, with the new `keygen --replace` on the worker first. A worker
+- **Rotate** is revoke plus enrol on every machine, with the new `keygen --replace` on the worker first. A worker
   must not run between the two states: its new key is not yet trusted, so it earns passes nobody accepts.
 - **A lost worker** is revoked the same way; its local store is disposable, and its signed entries simply stop counting.
 - **A leaked token** is rotated on the coordinator (`wrangler secret put` again, or `notre secrets set` + `notre serve`
@@ -298,7 +298,7 @@ during the runs, so no `wire` block).
 ## 10. Rollback
 
 Point the workers at no coordinator (`unset NOTRECODE_CACHE_URL`) — every gate reruns, nothing is shared, nothing is lost.
-Land a commit that removes both keys to revoke them. The stores hold only signed verdicts and log tails, so deleting one
+Remove both keys from every trust list to revoke them. The stores hold only signed verdicts and log tails, so deleting one
 costs the next run its hits and nothing else.
 
 ## Files
