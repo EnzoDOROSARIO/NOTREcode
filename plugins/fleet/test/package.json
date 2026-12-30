@@ -13,7 +13,6 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
-    "@notrecode/paired-servers": "workspace:*",
     "@notrecode/processes": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",

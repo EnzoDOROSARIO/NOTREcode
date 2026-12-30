@@ -15,7 +15,6 @@
     "plugins/triggers → packages/runtime",
     "plugins/triggers → plugins/config",
     "plugins/web-auth → packages/runtime",
-    "plugins/agent-runtimes → plugins/config",
-    "plugins/fleet → plugins/paired-servers"
+    "plugins/agent-runtimes → plugins/config"
   ]
 }
