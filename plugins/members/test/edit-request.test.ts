@@ -143,4 +143,28 @@ describe('an ask to edit', () => {
       })
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('waits a day after a refusal, and an ask nobody answered closes after a week', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(start)
+      const { kernel } = yield* recordingCenter
+      const thread = yield* createThread(kernel, alice)
+
+      const first = yield* kernel.invoke(threadsRequest, { thread: thread.id, kind: 'write' }).pipe(withInvocation(bob))
+      yield* kernel.invoke(threadsDecide, { request: first.id, allow: false }).pipe(withInvocation(alice))
+      const tooSoon = yield* Effect.flip(kernel.invoke(threadsRequest, { thread: thread.id, kind: 'write' }).pipe(withInvocation(bob)))
+      assert.strictEqual(why(tooSoon), 'conflict')
+      assert.include(tooSoon.hint, 'You can ask again from', 'the refusal names when to ask again')
+
+      yield* TestClock.adjust(day)
+      const second = yield* kernel.invoke(threadsRequest, { thread: thread.id, kind: 'write' }).pipe(withInvocation(bob))
+      assert.strictEqual(second.status, 'pending', 'a day after the refusal bob may ask again')
+
+      yield* TestClock.adjust(7 * day)
+      const late = yield* Effect.flip(kernel.invoke(threadsDecide, { request: second.id, allow: true }).pipe(withInvocation(alice)))
+      assert.strictEqual(why(late), 'expired', 'an ask nobody answered in a week can no longer be allowed')
+      const third = yield* kernel.invoke(threadsRequest, { thread: thread.id, kind: 'write' }).pipe(withInvocation(bob))
+      assert.notStrictEqual(third.id, second.id, 'after the week a new ask is made, not the closed one returned')
+    }).pipe(Effect.provide(database)),
+  )
 })

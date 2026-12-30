@@ -14,6 +14,7 @@ import { Clock, Effect, Match, Option, Ref, Schema, Scope, Semaphore } from 'eff
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
+import { editAskRule, waitsForAnswer } from './edit-asks.ts'
 import {
   builtinRoles,
   defaultApprovalPolicy,
@@ -1417,12 +1418,17 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${who.subject.id} already edits ${facts.id}`,
                     'You may already change its shared panels, so there is nothing to ask for. To steer its agents, ask with `notre threads request <thread> --kind steer`.',
                   )
-                // One ask to edit per person per thread: asking again while it waits returns the one that waits.
+                // One ask to edit per person per thread, with a wait after a refusal and daily and per-thread caps.
                 if (kind === 'write') {
-                  const pending = (yield* shares.requests.list(facts.id)).find(
-                    row => row.createdBy === who.subject.id && row.kind === 'write' && row.status === 'pending',
-                  )
-                  if (pending !== undefined) return pending
+                  const everyRequest = yield* shares.requests.list(undefined)
+                  const rule = editAskRule({
+                    person: who.subject.id,
+                    onThread: everyRequest.filter(row => row.thread === facts.id),
+                    byPerson: everyRequest.filter(row => row.createdBy === who.subject.id),
+                    now: yield* now,
+                  })
+                  if (rule._tag === 'Waiting') return rule.request
+                  if (rule._tag === 'Refused') return yield* failure('conflict', rule.message, rule.hint)
                 }
                 const request = yield* shares.requests.create({
                   thread: facts.id,
@@ -1477,6 +1483,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     'conflict',
                     `request ${request.id} was already ${request.status}`,
                     `A request is decided once; ask again with \`notre threads request <thread> --kind ${request.kind}\` if the rights are still needed.`,
+                  )
+                if (request.kind === 'write' && !waitsForAnswer(request, yield* now))
+                  return yield* failure(
+                    'expired',
+                    `request ${request.id} closed unanswered after a week`,
+                    'Nobody answered this ask to edit within a week, so it closed. The person can ask again with `notre threads request <thread> --kind write`.',
                   )
                 const facts = yield* access.factsOf(request.thread)
                 if (facts === undefined)

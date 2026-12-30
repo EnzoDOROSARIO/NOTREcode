@@ -668,7 +668,7 @@ export const threadsRequest = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Asks the managers of one thread for time-boxed rights on it. `steer` asks for read, queue and steer for `minutes` (default 60). `write` is an ask to edit: a person who may only look at the thread’s shared panels asks those who may share it to let them edit, for read and queue (never steer) for `minutes` (default a week). The ask waits until the thread’s creator or a holder of `manage` decides it with threads.decide, and the managers get a notification to allow or refuse it; asking again while your own ask to edit is pending returns that one. A caller that already holds the rights is refused. Runs only when the user asked.',
+    'Asks the managers of one thread for time-boxed rights on it. `steer` asks for read, queue and steer for `minutes` (default 60). `write` is an ask to edit: a person who may only look at the thread’s shared panels asks those who may share it to let them edit, for read and queue (never steer) for `minutes` (default a week). The ask waits until the thread’s creator or a holder of `manage` decides it with threads.decide, and the managers get a notification to allow or refuse it; asking again while your own ask to edit is pending returns that one, and an ask to edit nobody answers closes after a week. After a refusal the same person may ask to edit that thread again a day later, two refusals in a row stop their asks there, one person asks to edit at most five times a day, and at most ten asks to edit wait on one thread; each refusal says when to ask again. A caller that already holds the rights is refused. Runs only when the user asked.',
   input: Schema.Struct({
     thread,
     kind: Schema.optionalKey(
