@@ -277,10 +277,13 @@ describe('the port of a page', () => {
       Effect.gen(function* () {
         const { kernel, ...at } = yield* trip
         const frame = yield* openFrame((yield* open(yield* makeDevice(kernel), at)).port)
+        const other = yield* openFrame((yield* open(yield* makeDevice(kernel, { as: human('bob') }), at)).port)
         frame.set('a', 1, false, 1)
         frame.set('a', 2, false, 1)
         const { values } = yield* frame.gets(({ seen }) => seen === 2)
         assert.deepStrictEqual(values, { a: 2 })
+        // The frame sees a set before it is saved: another person's page shows it once it is.
+        yield* other.gets(({ values: shown }) => shown['a'] === 2)
         assert.deepStrictEqual(yield* saved(kernel, at.thread), { trip: { a: 2 } })
       }),
     ),

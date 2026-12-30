@@ -36,6 +36,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/focused-thread': 'a service',
     '@notrecode/web-plugin/scoped-project': 'a service',
     '@notrecode/web-plugin/shared-panel': 'the live values of a shared panel; the view draws them',
+    '@notrecode/web-plugin/shared-panel-kept': 'what a tab keeps of a shared panel\'s unsent changes, and the count before a sign-out; it draws nothing',
     '@notrecode/web-plugin/state-port': 'answers the notre.state messages of sandboxed frames; it draws nothing',
     '@notrecode/web-plugin/frame-state': 'opens the shared panel a plugin frame declared; the frame body draws its line',
     '@notrecode/web-plugin/project-drag': 'the project drag contract, as data',
