@@ -78,7 +78,7 @@ describe('the core plugin reads its code hosts through the forge contract', () =
         forgeName: 'Example forge',
         viewer: { _tag: 'SignedIn', login: 'ada' },
       })
-      expect(listed.forges.find(entry => entry.host === 'github.com')?.viewer._tag).toBe('SignInRequired')
+      expect(listed.forges.map(entry => entry.host)).toEqual([forgeHost])
 
       const detail = yield* kernel.invoke(prCockpitPullRequestsDetail, target)
       expect(detail).toMatchObject({ _tag: 'Found', forgeName: 'Example forge', detail: { number: 7, title: 'Example change' } })
@@ -99,10 +99,12 @@ describe('the core plugin reads its code hosts through the forge contract', () =
     Effect.gen(function* () {
       const { kernel } = yield* bootPlugin()
       const listed = yield* kernel.invoke(prCockpitForgesList, {})
-      expect(listed.forges.map(entry => entry.host)).toEqual(['github.com'])
+      expect(listed.forges).toEqual([])
 
       const detail = yield* kernel.invoke(prCockpitPullRequestsDetail, target)
       expect(detail).toMatchObject({ _tag: 'UnsupportedHost', host: forgeHost })
+      const githubTarget = PullRequestTarget.make({ host: ForgeHost.make('github.com'), repository: 'octo-org/octo-repo', number: target.number })
+      expect(yield* kernel.invoke(prCockpitPullRequestsDetail, githubTarget)).toMatchObject({ _tag: 'UnsupportedHost', host: 'github.com' })
     }).pipe(Effect.scoped),
   )
 })

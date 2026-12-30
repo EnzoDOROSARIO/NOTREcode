@@ -37,10 +37,9 @@ import {
   prCockpitThreadsUnlinkPullRequest,
 } from './contracts/thread-pull-requests-contracts.ts'
 import { ThreadId } from './domain/thread-pull-request-link.ts'
-import { type ForgeStrategy, forgeStrategyOf, prCockpitForgeHosts, registerForge } from './forge/forge.ts'
+import { type ForgeStrategy, forgeStrategyOf, prCockpitForgeHosts } from './forge/forge.ts'
 import { ForgeRegistry, makeLazyForgeRegistry } from './server/forge/forge-registry.ts'
 import { listForgeSummaries } from './server/forge/forge-summaries.ts'
-import { gitHubForgeStrategy } from './server/github/github-forge.ts'
 import { describeWireError } from './server/kernel/describe-wire-error.ts'
 import { layerPrCockpitServer } from './server/pr-cockpit-server.ts'
 import { makeKernelProjectDirectory, ProjectDirectory } from './server/projects/project-directory.ts'
@@ -107,7 +106,6 @@ export const prCockpitPlugin = definePlugin({
       ),
     )
     const registry = makeLazyForgeRegistry(readForges)
-    const gitHubStrategy = yield* gitHubForgeStrategy
     const pluginThreads = makeKernelThreadDirectory({
       invokeEncoded: (operationId, input) => Effect.flatMap(kernelHandle.ready, kernel => kernel.invokeEncoded(operationId, input)),
     })
@@ -136,7 +134,6 @@ export const prCockpitPlugin = definePlugin({
 
     return [
       contribute(prCockpitForgeHosts).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
-      ...registerForge(gitHubStrategy),
       contribute(prCockpitPullRequestsList).impl({ name: 'pr-cockpit', run: input => withCallerProjects(disk, pullRequestList.list(input)) }),
       contribute(prCockpitPullRequestsFilterOptions).impl({
         name: 'pr-cockpit',

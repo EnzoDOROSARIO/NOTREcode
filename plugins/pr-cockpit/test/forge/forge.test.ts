@@ -30,12 +30,9 @@ import {
   prCockpitForgeViewer,
   registerForge,
 } from '../../src/forge/forge.ts'
-import { makeGitHubStrategy } from '../../src/server/github/github-strategy.ts'
-import { GitHubRequestFailed } from '../../src/server/github/github-port.ts'
 import { makePng } from '../support/image-fixtures.ts'
 import { makeInMemoryForgeStrategy } from '../support/in-memory-forge-strategy.ts'
 import type { InMemoryForgeOptions } from '../support/in-memory-forge-strategy.ts'
-import { makeReplayingGitHubPort } from '../support/replaying-github-port.ts'
 import {
   FIXTURE_HEAD_SHA,
   makePullRequestActivity,
@@ -433,35 +430,6 @@ describe('registerForge and forgeStrategyOf', () => {
       })
       const kernel = yield* makeKernel([hostOnly])
       expect(yield* kernel.operations).toHaveLength(0)
-    }),
-  )
-
-  it.effect('gives GitHub its file list limit, link patterns and request-failure hint', () =>
-    Effect.gen(function* () {
-      const oldHint = 'Check that the forge is reachable and your sign-in is still valid (run `gh auth status`), then refresh.'
-      expect(new ForgeRequestFailed({ host, message: 'x' }).hint).toBe('Check that the forge is reachable and your sign-in is still valid, then refresh.')
-
-      const port = makeReplayingGitHubPort({
-        viewer: new GitHubRequestFailed({ host, status: null, message: 'GitHub is down' }),
-      }).port
-      const github = yield* makeGitHubStrategy(port)
-      expect(github.fileListLimit).toBe(3000)
-      expect(github.links.pullRequestAddress).toEqual({
-        pattern: '^\\/([^/\\s]+)\\/([^/\\s]+)\\/pull\\/([1-9]\\d*)\\/?$',
-        flags: 'u',
-      })
-      expect(github.links.pullRequestFilesAddress).toEqual({
-        pattern: '^\\/([^/\\s]+)\\/([^/\\s]+)\\/pull\\/([1-9]\\d*)\\/(files|changes)\\/?$',
-        flags: 'u',
-      })
-      expect(github.links.remarkAnchors).toEqual([
-        { pattern: '^issuecomment-([1-9]\\d*)$', flags: 'iu', prefix: 'issuecomment-', use: 'anchor' },
-        { pattern: '^pullrequestreview-([1-9]\\d*)$', flags: 'iu', prefix: 'pullrequestreview-', use: 'anchor' },
-        { pattern: '^discussion_r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'anchor' },
-        { pattern: '^r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'line' },
-      ])
-      const refusal = yield* Effect.flip(github.viewer)
-      expect(refusal).toMatchObject({ _tag: 'ForgeRequestFailed', host, hint: oldHint })
     }),
   )
 

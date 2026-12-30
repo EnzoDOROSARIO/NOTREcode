@@ -149,11 +149,6 @@
           "test": "colours each diff line with the page’s highlighter, a removed line in its old side’s grammar"
         },
         {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-files.test.ts",
-          "kind": "unit",
-          "test": "reads page after page, and says when it stopped at 300 files"
-        },
-        {
           "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-details.test.ts",
           "kind": "unit",
           "test": "answers the changed files, shared for 60 seconds and read again once the pull request is seen to change"
@@ -463,16 +458,6 @@
           "test": "offers the auto-merge button when auto-merge is off, checks are not passing and the pull request cannot be merged at once"
         },
         {
-          "file": "plugins/pr-cockpit/test/server/github/github-auto-merge.test.ts",
-          "kind": "unit",
-          "test": "shows GitHub’s refusal when the pull request can already be merged, and never merges it"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-auto-merge.test.ts",
-          "kind": "unit",
-          "test": "fails with the maybe-happened message when GitHub’s answer is lost, after sending the mutation once"
-        },
-        {
           "kind": "screenshot",
           "desktop": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-discussion-1280-dark.webp",
           "phone": "plugins/pr-cockpit/artifacts/scene-pr-cockpit-detail-phone-390-dark.webp"
@@ -670,11 +655,6 @@
       ],
       "proof": [
         {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
-          "kind": "unit",
-          "test": "submits the verdict, the summary and the inline comments in one mutation, on the commit the person reviewed"
-        },
-        {
           "file": "plugins/pr-cockpit/test/ui/pull-request-review/pull-request-review.scene.test.ts",
           "kind": "scene",
           "test": "keeps the summary, verdict and kept comments across tabs and closing and opening the window"
@@ -723,16 +703,6 @@
       },
       "operations": ["prCockpit.pullRequests.reviewerCandidates", "prCockpit.pullRequests.writeReview"],
       "proof": [
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
-          "kind": "unit",
-          "test": "lists the reviewers already asked first, teams included, and leaves the author out"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-review.test.ts",
-          "kind": "unit",
-          "test": "requests a person’s review and takes back a team’s over REST"
-        },
         {
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-detail-panel.scene.test.ts",
           "kind": "scene",
@@ -831,31 +801,6 @@
       },
       "operations": ["prCockpit.pullRequests.image"],
       "proof": [
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
-          "kind": "unit",
-          "test": "downloads nothing for a text of another pull request, or for none"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-image-download.test.ts",
-          "kind": "unit",
-          "test": "sends no token, cookie or other credential"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
-          "kind": "unit",
-          "test": "renders only the image address of an unsent text, once per address, with its parentheses and spaces escaped"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-images.test.ts",
-          "kind": "unit",
-          "test": "shows an unsent image as missing when the markdown does not show it, when it cannot be downloaded, or when GitHub refuses"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/forge/forge-strategy-parity.test.ts",
-          "kind": "unit",
-          "test": "finds the image of an unsent text and misses another address alike"
-        },
         {
           "file": "plugins/pr-cockpit/test/ui/components/pull-request-image.scene.test.ts",
           "kind": "scene",
@@ -1183,11 +1128,6 @@
           "test": "says a failed read in one sentence and reads again when Try again is pressed"
         },
         {
-          "file": "plugins/pr-cockpit/test/server/github/github-changed-image.test.ts",
-          "kind": "unit",
-          "test": "reads both sides of each status, the old side at the old path of a rename"
-        },
-        {
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-changed-images.scene.test.ts",
           "kind": "scene",
           "test": "keeps the missing-patch note beside the image area for too-large and moved-unchanged image files"
@@ -1294,11 +1234,6 @@
           "file": "plugins/pr-cockpit/test/ui/pull-request-detail/pull-request-loaded-diff.scene.test.ts",
           "kind": "scene",
           "test": "loads a one-commit diff against that commit"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-file-diff.test.ts",
-          "kind": "unit",
-          "test": "reads the compare diff at the merge base and head when GitHub gives no patch, cuts the file and caches the diff"
         },
         {
           "kind": "screenshot",
@@ -1547,16 +1482,6 @@
       "operations": ["prCockpit.pullRequests.runAction", "prCockpit.pullRequests.writeReview"],
       "proof": [
         {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-actions.test.ts",
-          "kind": "unit",
-          "test": "closes an open pull request with closePullRequest on its node id, and answers done for one already closed without mutating"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-actions.test.ts",
-          "kind": "unit",
-          "test": "reopens a closed pull request with reopenPullRequest, answers done when already open, and shows GitHub’s reason when refused"
-        },
-        {
           "file": "plugins/pr-cockpit/test/server/pull-requests/pull-request-actions.test.ts",
           "kind": "unit",
           "test": "closes and reopens through the operation, and an already closed or merged pull request is not a permission problem"
@@ -1781,16 +1706,6 @@
           "file": "plugins/pr-cockpit/test/ui/pull-request-actions/revert.scene.test.ts",
           "kind": "scene",
           "test": "offers no Retry after a lost revert answer and says the result is unknown, to look at the pull request list first"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-revert.test.ts",
-          "kind": "unit",
-          "test": "reports a forbidden mutation as not permitted, and every other refusal type with GitHub’s words"
-        },
-        {
-          "file": "plugins/pr-cockpit/test/server/github/github-pull-request-revert.test.ts",
-          "kind": "unit",
-          "test": "reverts a merged pull request with `revertPullRequest` pinned to its node id, accepted only with a revert pull request in the answer"
         },
         {
           "kind": "screenshot",
