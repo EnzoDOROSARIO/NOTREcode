@@ -416,7 +416,7 @@ stale; a lockfile change. Each must turn red or force a run.
 - [x] A test host also used for games: the graphics load of its empty desktop is 0 to 1 %, a game's 18 to 31 % (_measured_), so the limit is 10 % instead of 20 % ^pwvxty97
 - [ ] A test host also used for games: check on it that controller input counts as input ^pw9a9wgs
 - [x] A test host also used for games: a program started after the watcher is part of the graphics load (_measured_) ^pwrctpr5
-- [ ] A test host also used for games: check with 60 to 90 s of graphics load of its own Linux side that Windows gives this load to the WSL machine, and that a job there ends within a minute ^pwn7xk2q
+- [x] A test host also used for games: its own graphics load counted as playing, because Windows gives it to the `vmwp.exe` that started `vmmemWSL`. Fixed and measured there: with 3 minutes of training at 100 percent all of it is left out and the answer stays `no`; before the fix, a job told `yes` was gone within 10 s ^pwn7xk2q
 - [ ] A test host also used for games: remove the second service there that turns its `boot` line, once every checkout sends a `host.sh` that reads `quiet` ^pwg4tebr
 - [ ] A test host also used for games: one whole run through its queue with the new `host.sh`, once it is open ^pwfj9zaj
 - [x] A `landing` wake armed after its line was cancelled fired at once on that old verdict (seen twice on 2026-12-24). On main such a wait now follows the change by its commit into another line, and only when no line has it does it take the old verdict; since then a change in no line ends the wait with `unqueued` (read in `armLanding`, `plugins/triggers/src/sources/landing.ts`; not tried again) ^w7kcncd4
