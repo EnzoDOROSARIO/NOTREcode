@@ -339,7 +339,9 @@ another `threadId` is dropped, one naming none gets the frame's own.
    To colour code, use the page's highlighter (`Highlight` from `@notrecode/web-plugin/highlight`) instead of bundling
    shiki: `Highlight.lines({ code, language: path })` yields lines of `{ text, tone }` tokens, or `null` for plain text.
    Draw each token as a span with `Highlight.toneClasses[tone]`; those classes are styled by the page's stylesheet.
-   `plugins/reviews/src/ui/review.ts` is the worked example.
+   `plugins/shared-panels/test/counter/src/ui/panel.ts` is a worked example built and installed as anybody's plugin is
+   (`plugins/shared-panels/test/counter.system.test.ts`). `plugins/reviews/src/ui/review.ts` shows a larger view, but it
+   is bundled with the page and imports parts the page does not lend to an installed plugin.
    With `plugins.imports: 'closure'`, `watch: true` rebuilds on save and the open panel loads the new build
    ([hot reload](hot-reload.md#multi-file-local-plugins)).
 7. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
