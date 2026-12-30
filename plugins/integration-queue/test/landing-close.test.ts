@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { IdleTime } from '@notrecode/kernel-test/idle-time'
+import { approvalsPlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { landingClosePullRequest, operations } from '../src/contracts.ts'
@@ -77,6 +79,8 @@ const setup = <B extends { readonly prHead: string }>(input: {
   readonly closeAnswer?: Answer
   readonly gh?: Answering
   readonly remote?: string
+  /** Puts the approval rules in front of the queue, in their default mode, which asks. */
+  readonly asking?: boolean
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -136,13 +140,16 @@ const setup = <B extends { readonly prHead: string }>(input: {
         landingContributions({ fs, path, spawner, fleet: { queue, ledger, repo }, ...(input.remote === undefined ? {} : { remote: input.remote }) }),
       ),
     })
-    const kernel = yield* makeKernel([plugin])
-    const close = (request: {
-      readonly number: number
-      readonly landedAs?: ReadonlyArray<{ readonly commit: string; readonly as: string }>
-      readonly leftOut?: ReadonlyArray<{ readonly commit: string; readonly reason: string }>
-      readonly confirm?: boolean
-    }) => kernel.invoke(landingClosePullRequest, request)
+    const kernel = yield* makeKernel(input.asking === true ? [plugin, approvalsPlugin()] : [plugin])
+    const close = (
+      request: {
+        readonly number: number
+        readonly landedAs?: ReadonlyArray<{ readonly commit: string; readonly as: string }>
+        readonly leftOut?: ReadonlyArray<{ readonly commit: string; readonly reason: string }>
+        readonly confirm?: boolean
+      },
+      as?: Invocation,
+    ) => (as === undefined ? kernel.invoke(landingClosePullRequest, request) : kernel.invoke(landingClosePullRequest, request).pipe(withInvocation(as)))
 
     return { fs, path, root, repo, origin, git, calls, closeCalls, viewCalls: () => viewCalls, close, ...built }
   })
@@ -200,6 +207,34 @@ describe('landing.closePullRequest', () => {
         assert.include(refused.hint, 'landing.closePullRequest')
         assert.include(refused.hint, 'without `confirm`')
         assert.notInclude(refused.hint, 'gh pr close')
+        assert.strictEqual(t.closeCalls.length, 1)
+      }),
+    ),
+  )
+
+  it.live('an agent previews without a question, and its close asks a person and closes nothing until one says yes', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* setup({ build: samePatchBuild, asking: true })
+        const agent: Invocation = {
+          participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'ada', kind: 'human' } },
+          scope: { thread: 't1' },
+          correlationId: 'run-close',
+        }
+        const preview = yield* t.close({ number: 12 }, agent)
+        assert.strictEqual(preview.action, 'preview', 'the preview runs freely')
+        assert.strictEqual(t.viewCalls(), 1)
+
+        for (const _ of [1, 2]) {
+          const asked = yield* Effect.flip(t.close({ number: 12, confirm: true }, agent))
+          assert.strictEqual(asked._tag, 'ApprovalRequired', 'the close waits on a question, also when tried again before an answer')
+          if (asked._tag === 'ApprovalRequired') assert.include(asked.reason, 'landing.closePullRequest closes a pull request')
+        }
+        assert.strictEqual(t.closeCalls.length, 0, 'nothing is closed while the question is open or after a no')
+        assert.strictEqual(t.viewCalls(), 1, 'the asked close did not even read the pull request')
+
+        const closed = yield* t.close({ number: 12, confirm: true }, { participant: { id: 'ada', kind: 'human' }, scope: {}, correlationId: 'ada-close' })
+        assert.strictEqual(closed.action, 'closed', 'a person closes it')
         assert.strictEqual(t.closeCalls.length, 1)
       }),
     ),
