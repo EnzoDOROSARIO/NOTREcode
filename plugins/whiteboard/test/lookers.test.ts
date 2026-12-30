@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Lookers } from '../src/ui/lookers.ts'
 
-const ana = { person: 'a1b2c3d4e5f60718', name: 'Ana', session: 'ana-laptop', at: null, mine: false }
+const ana = { person: 'a1b2c3d4e5f60718', participant: 'ana', name: 'Ana', session: 'ana-laptop', at: null, mine: false }
 const ben = {
   person: '0f1e2d3c4b5a6978',
+  participant: 'ben',
   name: null,
   session: 'ben-phone-1',
   at: { point: { x: 40, y: -12 }, selection: ['box-1', 'arrow-2'], view: { x: 0, y: 0, width: 800, height: 600 } },
@@ -54,5 +55,12 @@ describe('following a view', () => {
     assert.deepStrictEqual(Lookers.followedView([ana, ben], 'ben-phone-1'), { _tag: 'View', view: ben.at.view })
     assert.deepStrictEqual(Lookers.followedView([ana, ben], 'ana-laptop'), { _tag: 'Wait' })
     assert.deepStrictEqual(Lookers.followedView([ana], 'ben-phone-1'), { _tag: 'Gone' })
+  })
+
+  it('following somebody onto the board follows their view that says where it is, else their newest, and nobody once they left', () => {
+    const anaPhone = { ...ana, session: 'ana-phone-1', at: { view: { x: 10, y: 20, width: 390, height: 700 } } }
+    assert.strictEqual(Lookers.viewOf([ana, anaPhone, ben], 'ana')?.session, 'ana-phone-1', 'the view that tells where it is')
+    assert.strictEqual(Lookers.viewOf([ben, ana], 'ana')?.session, 'ana-laptop', 'with none telling, their newest')
+    assert.isUndefined(Lookers.viewOf([ben], 'ana'), 'not on this board')
   })
 })

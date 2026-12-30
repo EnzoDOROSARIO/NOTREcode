@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
@@ -44,6 +45,8 @@ const RenderCard = Schema.Struct({
   source: Schema.String,
   truncated: Schema.Boolean,
   state: Schema.optionalKey(PageStatePortSchema),
+  /** The shared panel of a page that keeps what people set (the stored artifact's id): who follows a person into it follows to this card. */
+  panel: Schema.optionalKey(Schema.String),
 })
 type RenderCard = typeof RenderCard.Type
 
@@ -150,7 +153,7 @@ export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', 
               title: stored.value.name ?? (kind === 'html' ? 'Page' : 'Diagram'),
               source: read.text,
               truncated: read.truncated,
-              ...(state === undefined ? {} : { state }),
+              ...(state === undefined ? {} : { state, panel: stored.value.id }),
             },
           })
         }).pipe(
@@ -297,6 +300,8 @@ export const RenderCardNoDeps = RenderCardDef.make({
     return h.div.children(
       h.figure
         .attr('data-artifact-card', card.kind)
+        .attr(sharedPanelAttribute, card.panel === undefined ? undefined : 'page')
+        .attr(sharedIdAttribute, card.panel)
         .class(styles.card)
         .children(
           h.div.class(styles.head).children(

@@ -1307,12 +1307,24 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       InterruptedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: null }),
       // D2: the thread and the scroll follow, the layout never does; a thread the follower cannot read never arrives.
       FollowMoved: (message): ShellStep => {
-        const follow = model.follow
-        if (follow === null || message.thread === null) return step(model)
+        const heard = model.follow
+        if (heard === null) return step(model)
+        // The shared panel they are in goes on `<html>` for a view of it already open here; no panel opens for it.
+        const follow = {
+          participant: heard.participant,
+          name: heard.name,
+          color: heard.color,
+          folded: heard.folded,
+          ...(heard.thread === undefined ? {} : { thread: heard.thread }),
+          ...(message.shared === null ? {} : { shared: message.shared }),
+        }
+        const same = heard.shared?.kind === message.shared?.kind && heard.shared?.id === message.shared?.id
+        const kept = same ? model : { ...model, follow }
+        if (message.thread === null) return step(kept)
         const switched =
-          message.thread === ShellRead.currentThreadId(model)
-            ? step(model)
-            : update(model, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: message.thread, title: '' } }))
+          message.thread === ShellRead.currentThreadId(kept)
+            ? step(kept)
+            : update(kept, ShellMessage.PaletteRan({ action: { _tag: 'SwitchThread', threadId: message.thread, title: '' } }))
         // Someone who replays shares a playhead, not a scroll: the focused tab replays with them once it shows the thread.
         if (message.panel === 'replay' && message.anchor !== null)
           return step(switched.model, [...switched.commands, PresentReplay.make({ participant: follow.participant, name: follow.name, at: message.anchor })])

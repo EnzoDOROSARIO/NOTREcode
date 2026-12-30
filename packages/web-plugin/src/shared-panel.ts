@@ -7,8 +7,9 @@ import {
   sharedPanelsWatch,
 } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { Disconnected, type TransportClient } from '@notrecode/transport/client'
-import { Effect, Equal, Option, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import { Effect, Equal, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Connection, Intent, KernelClient } from './client.ts'
+import { followingAttribute, followingSharedAttribute } from './page-focus.ts'
 import {
   answered,
   type Call,
@@ -361,3 +362,40 @@ export const openSharedPanel = Effect.fnUntraced(function* (at: PanelOptions): E
     ),
   }
 })
+
+/** Who the page follows and, when they are in a panel of the kind asked for, which one; `id: null` while they are elsewhere. */
+export interface FollowedIn {
+  readonly participant: string
+  readonly id: string | null
+}
+
+/**
+ * What the page's two follow attributes say to a view of `kind`: nobody (`null`), somebody outside a panel of this kind,
+ * or somebody in the panel `id`.
+ */
+export const followedOf = (participant: string, shared: string, kind: string): FollowedIn | null => {
+  if (participant === '') return null
+  const space = shared.indexOf(' ')
+  const id = space > 0 && shared.slice(0, space) === kind ? shared.slice(space + 1) : ''
+  return { participant, id: id === '' ? null : id }
+}
+
+/**
+ * Who the page follows, read from `<html>` once and at each change, for an open view of a shared panel of `kind`: it
+ * shows what the followed one looks at, and never opens itself (D2). Outside a page it is nobody, and nothing changes.
+ */
+export const followedIn = (kind: string): Stream.Stream<FollowedIn | null> =>
+  Stream.callback<FollowedIn | null>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const root = typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement
+        const read = () =>
+          Queue.offerUnsafe(queue, followedOf(root?.getAttribute(followingAttribute) ?? '', root?.getAttribute(followingSharedAttribute) ?? '', kind))
+        const observer = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(read)
+        if (root !== undefined) observer?.observe(root, { attributes: true, attributeFilter: [followingAttribute, followingSharedAttribute] })
+        read()
+        return observer
+      }),
+      observer => Effect.sync(() => observer?.disconnect()),
+    ),
+  ).pipe(Stream.changesWith((one, two) => one?.participant === two?.participant && one?.id === two?.id))

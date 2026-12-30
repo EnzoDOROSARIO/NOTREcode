@@ -1,3 +1,4 @@
+import type { Focus } from './contracts/heartbeat.ts'
 import type { HereEntry, PresenceOverview, RowWatcher } from './contracts/views.ts'
 
 /**
@@ -9,6 +10,14 @@ import type { HereEntry, PresenceOverview, RowWatcher } from './contracts/views.
 
 type Placed = Pick<RowWatcher, 'kind' | 'focus' | 'activity'>
 
+/** A focus as a lease row stores it. */
+interface StoredFocus {
+  readonly focus_panel: string | null
+  readonly focus_anchor: string | null
+  readonly focus_shared_kind: string | null
+  readonly focus_shared_id: string | null
+}
+
 /** "Here now"'s helpers: where one is, who a press follows, the name a list shows, and the entries of an overview. */
 export class Here {
   /**
@@ -16,11 +25,17 @@ export class Here {
    * caller's own string, and everyone on the thread reads it back, so the server keeps only these (PR #82 review,
    * should-fix 6): any other word is stored as no focus, and one already stored reads as none.
    */
-  static readonly panels: ReadonlySet<string> = new Set(['thread', 'plans', 'files', 'replay', 'tool'])
+  static readonly panels: ReadonlySet<string> = new Set(['thread', 'plans', 'files', 'replay', 'tool', 'shared'])
 
   /** A stored focus as others read it: none when no panel, or a panel this server does not know. */
-  static readonly focusOf = (panel: string | null, anchor: string | null): { readonly panel: string; readonly anchor: string | null } | null =>
-    panel === null || !Here.panels.has(panel) ? null : { panel, anchor }
+  static readonly focusOf = (row: StoredFocus): Focus | null => {
+    const panel = row.focus_panel
+    if (panel === null || !Here.panels.has(panel)) return null
+    const kind = row.focus_shared_kind
+    const id = row.focus_shared_id
+
+    return kind === null || id === null ? { panel, anchor: row.focus_anchor } : { panel, anchor: row.focus_anchor, shared: { kind, id } }
+  }
 
   /** An agent's run, as presence words it (the header's words). */
   static readonly activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' } as const
@@ -37,6 +52,7 @@ export class Here {
     if (focus === null) return watcher.kind === 'agent' ? 'working' : 'on the thread'
     if (focus.panel === 'tool') return 'running a tool'
     if (focus.panel === 'replay') return 'replaying'
+    if (focus.panel === 'shared') return 'in a shared panel'
     if (focus.panel === 'thread') return focus.anchor === null || messagePlace === undefined ? 'reading' : messagePlace(focus.anchor)
     // A panel is named by its own word only when it is one of ours: an unknown one is a client's free text.
     return Here.panels.has(focus.panel) ? focus.panel : 'on the thread'

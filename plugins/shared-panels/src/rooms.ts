@@ -7,12 +7,15 @@ const showEveryMillis = 100
 /** Who looks: a person, the name presence gives them, and whether they may be shown. */
 export interface Looker {
   readonly person: string
+  /** As presence names them (`presenceIdOf`), so the page that follows them finds their view. */
+  readonly participant: string
   readonly name: string | null
   readonly seen: boolean
 }
 
 interface View {
   readonly person: string
+  readonly participant: string
   name: string | null
   readonly session: string
   at: PanelPlace | null
@@ -40,7 +43,7 @@ export const makeRooms = Effect.gen(function* () {
   const peopleOf = (room: string): SharedPanelsLookElement => ({
     _tag: 'People',
     people: [...(rooms.get(room)?.values() ?? [])].flatMap(view =>
-      view.shown ? [{ person: view.person, name: view.name, session: view.session, at: view.at }] : [],
+      view.shown ? [{ person: view.person, participant: view.participant, name: view.name, session: view.session, at: view.at }] : [],
     ),
   })
   const announce = (room: string) => PubSub.publish(events, { room, element: peopleOf(room) })
@@ -79,7 +82,16 @@ export const makeRooms = Effect.gen(function* () {
           hint: 'Open the panel again: each view picks a new session.',
         })
       }
-      const view: View = { person: looker.person, name: looker.name, session, at: null, shown: looker.seen, sentAt: Number.NEGATIVE_INFINITY, waiting: false }
+      const view: View = {
+        person: looker.person,
+        participant: looker.participant,
+        name: looker.name,
+        session,
+        at: null,
+        shown: looker.seen,
+        sentAt: Number.NEGATIVE_INFINITY,
+        waiting: false,
+      }
       views.set(session, view)
       yield* Effect.addFinalizer(() => leave(room, view))
       if (!view.shown) return Stream.concat(Stream.succeed(peopleOf(room)), heard)

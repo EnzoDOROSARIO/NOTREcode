@@ -214,7 +214,8 @@ export const ShellModel = Schema.Struct({
    * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
    * until a profile names one). Any own input ends it. Transient: never in the URL.
    * `folded`: the tag is tucked into the status bar's chip; the page still follows. `thread`: the thread an agent was
-   * followed from (M38), whose runs of it the server follows; absent for a person or one run.
+   * followed from (M38), whose runs of it the server follows; absent for a person or one run. `shared`: the shared panel
+   * they were last heard in, absent while in none.
    */
   follow: Schema.NullOr(
     Schema.Struct({
@@ -223,6 +224,7 @@ export const ShellModel = Schema.Struct({
       color: Schema.NullOr(Schema.String),
       folded: Schema.Boolean,
       thread: Schema.optionalKey(Schema.String),
+      shared: Schema.optionalKey(Schema.Struct({ kind: Schema.String, id: Schema.String })),
     }),
   ),
   /** The question an island asked the page to ask (`IslandEvents.RunAsked`); `null` while none is open. */
@@ -496,7 +498,13 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The status bar's chip: the follow's tag comes back where this browser left it. */
   RestoredFollow: {},
   /** The followed participant moved (`presence.whereabouts`): its thread, if the follower can read one, and its anchor. */
-  FollowMoved: { thread: Schema.NullOr(Schema.String), panel: Schema.NullOr(Schema.String), anchor: Schema.NullOr(Schema.String) },
+  FollowMoved: {
+    thread: Schema.NullOr(Schema.String),
+    panel: Schema.NullOr(Schema.String),
+    anchor: Schema.NullOr(Schema.String),
+    /** The shared panel they are in: a view of it that is open here shows what they look at; none opens for it (D2). */
+    shared: Schema.NullOr(Schema.Struct({ kind: Schema.String, id: Schema.String })),
+  },
   /** The followed agent called a tool (owner round 40 council): its row opens in the focused tab and scrolls into view. */
   FollowToolShown: { callId: Schema.String },
   /** The followed person replays the thread: their playhead, for the focused tab's replay. */

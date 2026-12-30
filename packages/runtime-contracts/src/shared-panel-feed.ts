@@ -106,6 +106,9 @@ const PanelSession = Schema.String.check(Schema.isBetweenLength(8, 64)).annotate
 
 export const PanelWatcher = Schema.Struct({
   person: Schema.String.annotate({ description: 'Who looks, as the keys of their own values name them (`person/<id>/`).' }),
+  participant: Schema.String.annotate({
+    description: 'Who looks, as presence names them: the page that follows this participant follows this view too.',
+  }),
   name: Schema.NullOr(Schema.String),
   session: Schema.String,
   at: Schema.NullOr(PanelPlace).annotate({ description: 'Where they are; null until they told it.' }),

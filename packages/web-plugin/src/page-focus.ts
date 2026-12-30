@@ -65,6 +65,24 @@ export const focusedDraftProjectAttribute = 'data-focused-draft-project'
 export const followingAttribute = 'data-following'
 
 /**
+ * The shared panel the followed participant is in, `<kind> <id>` (a board's `whiteboard board-1`), or `''` while they
+ * are in none. The shell writes it on `<html>` beside `data-following`; a shared panel's view that is already open reads
+ * it (`./shared-panel`, `followedIn`) to show what the followed one looks at. Opening a panel is never part of following
+ * (D2): the layout stays the follower's.
+ */
+export const followingSharedAttribute = 'data-following-shared'
+
+/**
+ * Marks the element that draws a shared panel, with its kind as the value; `data-shared-id` beside it names the panel.
+ * The page's heartbeat reads the one the person last pressed or focused (`focus.shared`), so who follows them follows
+ * into it.
+ */
+export const sharedPanelAttribute = 'data-shared-panel'
+
+/** The id of the shared panel an element marked `data-shared-panel` draws. */
+export const sharedIdAttribute = 'data-shared-id'
+
+/**
  * Present while a phone shows its bottom bar (absent on a desktop, and in Focus panel). The shell writes it on `<html>`
  * beside the focused thread. The design preset's blur behind an open menu keys on it, and the menus that opt out do too:
  * asking the document whether it holds the bar (`:has()`) makes every insertion anywhere restyle the whole page.

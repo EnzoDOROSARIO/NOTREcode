@@ -59,6 +59,21 @@ describe('what ends following on a touch screen', () => {
       return done !== undefined
     })
 
+  it.effect('a press inside an agent’s page ends it: the page loses the keyboard to its frame', () =>
+    Effect.gen(function* () {
+      // The frame holding the keyboard, as a browser reports it: this test page loads no frame.
+      const frame = document.createElement('iframe')
+      let held: Element = frame
+      Object.defineProperty(document, 'activeElement', { configurable: true, get: () => held })
+      const intoFrame = yield* endedBy(() => globalThis.dispatchEvent(new Event('blur')))
+      assert.isTrue(intoFrame, 'the frame took the press this document never hears')
+      held = document.body
+      const away = yield* endedBy(() => globalThis.dispatchEvent(new Event('blur')))
+      Reflect.deleteProperty(document, 'activeElement')
+      assert.isFalse(away, 'switching to another window is not acting on the page')
+    }),
+  )
+
   it('a scroll past 80 px ends it, a shorter one does not; a tap ends it, a drift that lifts does not', () => {
     assert.strictEqual(Follow.touchScrollPx, 80)
     assert.isFalse(Follow.touchEnds({ dx: 0, dy: 79, ended: false }), 'a thumb nudging the page keeps following')

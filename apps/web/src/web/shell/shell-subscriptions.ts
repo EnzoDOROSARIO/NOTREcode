@@ -9,6 +9,7 @@ import {
   focusedDraftProjectAttribute,
   focusedThreadAttribute,
   followingAttribute,
+  followingSharedAttribute,
   layoutAppsAttribute,
   layoutProjectsAttribute,
   layoutProjectScopeAttribute,
@@ -537,6 +538,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     document.documentElement.setAttribute(shownPanelKindsAttribute, ShellLayout.shownKinds(model.panels.layout).join(' '))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
+    // The shared panel the followed one is in, for a view of it open here (a board shows their board and their view).
+    const followedShared = model.follow?.shared
+    document.documentElement.setAttribute(followingSharedAttribute, followedShared === undefined ? '' : `${followedShared.kind} ${followedShared.id}`)
     // The bottom bar is on screen (the condition `core:phone-nav` draws it under), for the blur behind a phone's open menu.
     document.documentElement.toggleAttribute(phoneNavAttribute, model.panels.phone && model.panels.focused === null)
     const connected = model.status === 'connected'
@@ -596,7 +600,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
             ).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
-                  ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })
+                  ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor, shared: heard.shared })
                   : ShellMessage.InterruptedFollow(),
               ),
             ),

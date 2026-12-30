@@ -84,6 +84,15 @@ export class Lookers {
   }
 
   /**
+   * The view of `participant` to follow on this board when the page follows them: the newest that says where it is, else
+   * their newest; `undefined` while they are not on it.
+   */
+  static readonly viewOf = (people: ReadonlyArray<Looking>, participant: string): Looking | undefined => {
+    const theirs = people.filter(each => each.participant === participant)
+    return theirs.findLast(each => each.at?.view !== undefined) ?? theirs.at(-1)
+  }
+
+  /**
    * What following a view shows: the part of the board it sees, `wait` while it has not told one yet, `gone` once it left
    * or hid where it is, which ends following.
    */

@@ -111,6 +111,31 @@ describe('presence: what a heartbeat may tell the thread (PR #82 review, should-
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.effect('a shared panel a watcher looks at is kept with its place, and a focus without one clears it', () =>
+    Effect.gen(function* () {
+      const { kernel, open } = yield* setup
+      const focusOf = (who: string) =>
+        Effect.map(
+          kernel.invoke(presenceList, { thread: open }).pipe(withInvocation(bob)),
+          view => view.watchers.find(watcher => watcher.participant === who)?.focus,
+        )
+      const board = { panel: 'shared', anchor: null, shared: { kind: 'whiteboard', id: 'board-1' } }
+      yield* kernel.invoke(presenceWatch, { thread: open, focus: board }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* focusOf('alice'), board, 'a board of its own')
+      const page = { panel: 'thread', anchor: 'message-3', shared: { kind: 'page', id: 'page-1' } }
+      yield* kernel.invoke(presenceWatch, { thread: open, focus: page }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* focusOf('alice'), page, 'a page in the message she is on')
+      yield* kernel.invoke(presenceWatch, { thread: open, focus: { panel: 'thread', anchor: 'message-3' } }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* focusOf('alice'), { panel: 'thread', anchor: 'message-3' }, 'back on the message alone')
+      yield* kernel.invoke(presenceWatch, { thread: open, focus: board }).pipe(withInvocation(alice))
+      const here = (yield* kernel.invoke(presenceHere, {}).pipe(withInvocation(bob))).here
+      assert.deepStrictEqual(
+        here.map(entry => [entry.participant, entry.place]),
+        [['alice', 'in a shared panel']],
+      )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.effect('a follow is kept only when it names someone the caller can see', () =>
     Effect.gen(function* () {
       const { kernel, open, secret } = yield* setup

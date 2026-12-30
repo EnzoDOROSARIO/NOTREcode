@@ -1,8 +1,9 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { PresenceKey, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts/heartbeat.ts'
+import { type Focus, PresenceKey, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts/heartbeat.ts'
 import { type AgentsChoice, type PresenceStatus } from './contracts/views.ts'
+import { Here } from './here.ts'
 
 /**
  * One row per (thread, participant, session), renewed in place by each heartbeat.
@@ -136,6 +137,16 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // The shared panel a lease looks at (a board, a page in a message), so following someone opens it too.
+    id: '011-presence-focus-shared',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN focus_shared_kind TEXT`
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN focus_shared_id TEXT`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -147,6 +158,8 @@ const LeaseRow = Schema.Struct({
   run_id: Schema.NullOr(Schema.String),
   focus_panel: Schema.NullOr(Schema.String),
   focus_anchor: Schema.NullOr(Schema.String),
+  focus_shared_kind: Schema.NullOr(Schema.String),
+  focus_shared_id: Schema.NullOr(Schema.String),
   following: Schema.NullOr(Schema.String),
   host: Schema.NullOr(Schema.String),
   owner: Schema.NullOr(Schema.String),
@@ -164,6 +177,8 @@ const decodeFocus = Schema.decodeUnknownEffect(
     Schema.Struct({
       focus_panel: Schema.NullOr(Schema.String),
       focus_anchor: Schema.NullOr(Schema.String),
+      focus_shared_kind: Schema.NullOr(Schema.String),
+      focus_shared_id: Schema.NullOr(Schema.String),
       following: Schema.NullOr(Schema.String),
       presenting: Schema.Number,
       invisible: Schema.Number,
@@ -178,6 +193,8 @@ const decodeMoves = Schema.decodeUnknownEffect(
       run_id: Schema.NullOr(Schema.String),
       focus_panel: Schema.NullOr(Schema.String),
       focus_anchor: Schema.NullOr(Schema.String),
+      focus_shared_kind: Schema.NullOr(Schema.String),
+      focus_shared_id: Schema.NullOr(Schema.String),
     }),
   ),
 )
@@ -217,7 +234,7 @@ export interface Heartbeat {
   readonly name: string | null
   readonly runId: string | null
   /** Omit to keep the stored focus, null to clear it. */
-  readonly focus: { readonly panel: string; readonly anchor: string | null } | null | undefined
+  readonly focus: Focus | null | undefined
   /** Omit to keep who the tab follows, null for nobody. */
   readonly following: string | null | undefined
   /** Omit to keep whether the tab presents. */
@@ -263,18 +280,25 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
         Effect.gen(function* () {
           // The focus before this heartbeat decides whether it changed, and an omitted focus keeps it.
           const before = yield* Effect.flatMap(
-            sql`SELECT focus_panel, focus_anchor, following, presenting, invisible, seen_at FROM presence_leases
+            sql`SELECT focus_panel, focus_anchor, focus_shared_kind, focus_shared_id, following, presenting, invisible, seen_at FROM presence_leases
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`,
             decodeFocus,
           )
           const renewed = before.length > 0
           const previous = renewed ? (before[0] ?? null) : null
-          const kept = previous === null || previous.focus_panel === null ? null : { panel: previous.focus_panel, anchor: previous.focus_anchor }
+          const kept = previous === null ? null : Here.focusOf(previous)
           const focus = heartbeat.focus === undefined ? kept : heartbeat.focus
           const panel = focus === null ? null : focus.panel
           const anchor = focus === null ? null : focus.anchor
-          const changed = renewed && ((previous?.focus_panel ?? null) !== panel || (previous?.focus_anchor ?? null) !== anchor)
+          const sharedKind = focus?.shared?.kind ?? null
+          const sharedId = focus?.shared?.id ?? null
+          const changed =
+            renewed &&
+            ((previous?.focus_panel ?? null) !== panel ||
+              (previous?.focus_anchor ?? null) !== anchor ||
+              (previous?.focus_shared_kind ?? null) !== sharedKind ||
+              (previous?.focus_shared_id ?? null) !== sharedId)
           const following = heartbeat.following === undefined ? (previous?.following ?? null) : heartbeat.following
           const followChanged = renewed && (previous?.following ?? null) !== following
           const presenting = heartbeat.presenting === undefined ? (previous?.presenting ?? 0) === 1 : heartbeat.presenting
@@ -284,15 +308,15 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           if (renewed) {
             yield* sql`UPDATE presence_leases
               SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
-                  focus_panel = ${panel}, focus_anchor = ${anchor}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, following = ${following},
+                  focus_panel = ${panel}, focus_anchor = ${anchor}, focus_shared_kind = ${sharedKind}, focus_shared_id = ${sharedId}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, following = ${following},
                   presenting = ${presenting ? 1 : 0}, invisible = ${heartbeat.invisible ? 1 : 0}, host = ${heartbeat.host}, owner = ${heartbeat.owner}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`
             return { joined: false, focusChanged: changed || followChanged || presentingChanged || invisibleChanged, seenBefore: previous?.seen_at ?? null }
           }
 
-          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, presenting, invisible, host, owner, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${presenting ? 1 : 0}, ${heartbeat.invisible ? 1 : 0}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_shared_kind, focus_shared_id, focus_at, following, presenting, invisible, host, owner, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${sharedKind}, ${sharedId}, ${heartbeat.now}, ${following}, ${presenting ? 1 : 0}, ${heartbeat.invisible ? 1 : 0}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
 
           return { joined: true, focusChanged: false, seenBefore: null }
         }),
@@ -303,7 +327,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const live = (options: { readonly thread: string; readonly now: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
+        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_shared_kind, focus_shared_id, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
           WHERE thread = ${options.thread} AND expires_at > ${options.now} ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeLeases,
       ),
@@ -323,7 +347,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   }) =>
     run(
       Effect.flatMap(
-        sql`SELECT thread, run_id, focus_panel, focus_anchor FROM presence_leases
+        sql`SELECT thread, run_id, focus_panel, focus_anchor, focus_shared_kind, focus_shared_id FROM presence_leases
           WHERE (participant = ${options.participant} OR (${options.runId} IS NOT NULL AND run_id = ${options.runId})) AND expires_at > ${options.now}
             AND (${options.shown === true ? 1 : 0} = 0 OR invisible = 0)
           ORDER BY COALESCE(focus_at, since) DESC, seen_at DESC LIMIT ${options.limit}`,
@@ -339,7 +363,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const everywhere = (options: { readonly now: number; readonly freshAfter: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
+        sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_shared_kind, focus_shared_id, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
           WHERE expires_at > ${options.now} AND invisible = 0
             AND (seen_at > ${options.freshAfter} OR participant IN (SELECT participant FROM presence_prefs WHERE show_idle = 0))
             AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status IN ('invisible', 'invisible-peer'))

@@ -25,6 +25,7 @@ import {
   sharedPanelsSeen,
   sharedPanelsSeenChanged,
 } from '@notrecode/runtime-contracts/shared-panels'
+import { presenceIdOf } from '@notrecode/runtime-contracts/presence-key'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, RcMap, Schema, Semaphore, Stream } from 'effect'
@@ -252,7 +253,12 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const person = yield* personOf()
         const seen = yield* invoke(sharedPanelsSeen, {}).pipe(Effect.orElseSucceed(() => ({ seen: false, name: null })))
 
-        return { person: person.id, name: seen.name, seen: seen.seen } satisfies Looker
+        return {
+          person: person.id,
+          participant: presenceIdOf({ id: person.participant, installation: person.installation }),
+          name: seen.name,
+          seen: seen.seen,
+        } satisfies Looker
       })
       const look = (input: typeof sharedPanelsLook.input.Type) =>
         Stream.unwrap(

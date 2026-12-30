@@ -45,19 +45,29 @@ const WatcherOrigin = Schema.Struct({
   owner: Schema.NullOr(Schema.String),
 })
 
+/** A shared panel of the thread a watcher looks at: its kind and id, as `sharedPanels.look` names it. */
+const SharedFocus = Schema.Struct({
+  kind: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(60)),
+  id: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+})
+
 /**
- * Where a watcher is inside the thread its lease watches: the panel kind and the message or tool call it is on. Scoped
- * to that thread, so the thread's read right is the one gate (D1); non-thread panels publish nothing in M1.
+ * Where a watcher is inside the thread its lease watches: the panel kind and the message or tool call it is on, and the
+ * shared panel it looks at there. Scoped to that thread, so the thread's read right is the one gate (D1).
  */
 export const Focus = Schema.Struct({
   panel: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(40)).annotate({
     description:
-      "The panel kind: `thread`, `plans`, `files`, `replay` while the thread replays (the anchor is the playhead's marker), or `tool` for an agent run's tool call (the anchor is the call id).",
+      "The panel kind: `thread`, `plans`, `files`, `replay` while the thread replays (the anchor is the playhead's marker), `tool` for an agent run's tool call (the anchor is the call id), or `shared` for a shared panel of its own, such as a board.",
   }),
   anchor: Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
     description: 'The message or tool-call id the watcher is on; null when it is only in the panel.',
   }),
+  shared: Schema.optionalKey(SharedFocus).annotate({
+    description: 'The shared panel the watcher looks at: a board of its own (`panel: shared`), or a page in the message it is on.',
+  }),
 })
+export type Focus = typeof Focus.Type
 
 /**
  * Who an agent watcher is (D47): its agent's id, configured name, glyph (`''` for none, which draws the name's initials)

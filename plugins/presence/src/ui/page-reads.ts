@@ -1,4 +1,4 @@
-import { followingAttribute } from '@notrecode/web-plugin/page-focus'
+import { followingAttribute, sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
 import { Duration, Effect, Queue, Stream } from 'effect'
 
 /**
@@ -30,13 +30,65 @@ const followingChanges = Stream.callback<string>(queue =>
   ),
 ).pipe(Stream.changes)
 
+/** Where this tab is, as a heartbeat carries it; `shared` names the shared panel the person works in. */
+interface PlaceNow {
+  readonly panel: string
+  readonly anchor: string | null
+  readonly shared?: { readonly kind: string; readonly id: string }
+}
+
+const sharedSelector = `[${sharedPanelAttribute}]`
+
 /**
- * Where this tab is: the topmost message whose bottom passed the scroller's top, or the replay's playhead. Read once per
- * heartbeat rather than per scroll: a heartbeat is what carries it. A hidden tab publishes nothing.
+ * The shared panel this person last pressed or moved the keyboard into, `null` after a press anywhere else. One pair of
+ * listeners for the page, put on at the first read, as the scroll clock below.
  */
-const focusNow = () => {
+interface LastShared {
+  element: Element | null
+  listening: boolean
+}
+const lastShared: LastShared = { element: null, listening: false }
+
+const rememberShared = (event: Event) => {
+  lastShared.element = event.target instanceof Element ? event.target.closest(sharedSelector) : null
+}
+
+/** The shared panel this tab works in: the one holding the keyboard (a frame inside a page's card too), else the last pressed. */
+const sharedNow = (document: Document): Element | null => {
+  if (!lastShared.listening) {
+    lastShared.listening = true
+    document.addEventListener('pointerdown', rememberShared, { capture: true, passive: true })
+    document.addEventListener('focusin', rememberShared, { capture: true })
+  }
+  const held = document.activeElement?.closest(sharedSelector) ?? null
+  if (held !== null) return held
+  const pressed = lastShared.element
+  return pressed !== null && pressed.isConnected && pressed.getClientRects().length > 0 ? pressed : null
+}
+
+/**
+ * A shared panel as a heartbeat names it: inside a thread's message (an agent's page) it is that message's place; a
+ * panel of its own (a board) is `shared`, with no anchor.
+ */
+const sharedPlace = (element: Element): PlaceNow | undefined => {
+  const kind = element.getAttribute(sharedPanelAttribute) ?? ''
+  const id = element.getAttribute(sharedIdAttribute) ?? ''
+  if (kind === '' || id === '') return undefined
+  const message = element.closest('[data-message-id]')?.getAttribute('data-message-id') ?? ''
+  return message === '' ? { panel: 'shared', anchor: null, shared: { kind, id } } : { panel: 'thread', anchor: message, shared: { kind, id } }
+}
+
+/**
+ * Where this tab is: the shared panel it works in, else the topmost message whose bottom passed the scroller's top, or
+ * the replay's playhead. Read once per heartbeat rather than per scroll: a heartbeat is what carries it. A hidden tab
+ * publishes nothing.
+ */
+const focusNow = (): PlaceNow => {
   const document = page()
   if (document === undefined || document.visibilityState !== 'visible') return { panel: 'thread', anchor: null }
+  const shared = sharedNow(document)
+  const inShared = shared === null ? undefined : sharedPlace(shared)
+  if (inShared !== undefined) return inShared
   const scroller = [...document.querySelectorAll('[id^="thread-scroll"]')].find(element => element.getClientRects().length > 0)
   if (scroller === undefined) return { panel: 'thread', anchor: null }
   const playhead = scroller.closest('[data-thread-panel]')?.querySelector('[data-replay-at]')?.getAttribute('data-replay-at') ?? ''
@@ -119,15 +171,24 @@ const placeSettles = Stream.callback<void>(queue =>
       const onScroll = (event: Event) => {
         if (isThreadScroller(event.target)) Queue.offerUnsafe(queue, undefined)
       }
+      // Going into a shared panel or out of one is a place too: who follows this person goes with them within a second.
+      const onEnter = () => Queue.offerUnsafe(queue, undefined)
       page()?.addEventListener('scroll', onScroll, { capture: true, passive: true })
-      return onScroll
+      page()?.addEventListener('pointerdown', onEnter, { capture: true, passive: true })
+      page()?.addEventListener('focusin', onEnter, { capture: true })
+      return { onScroll, onEnter }
     }),
-    onScroll => Effect.sync(() => page()?.removeEventListener('scroll', onScroll, { capture: true })),
+    listeners =>
+      Effect.sync(() => {
+        page()?.removeEventListener('scroll', listeners.onScroll, { capture: true })
+        page()?.removeEventListener('pointerdown', listeners.onEnter, { capture: true })
+        page()?.removeEventListener('focusin', listeners.onEnter, { capture: true })
+      }),
   ),
 ).pipe(
   Stream.debounce(Duration.millis(settleMillis)),
   Stream.map(() => focusNow()),
-  Stream.changesWith((a, b) => a.panel === b.panel && a.anchor === b.anchor),
+  Stream.changesWith((a, b) => a.panel === b.panel && a.anchor === b.anchor && a.shared?.kind === b.shared?.kind && a.shared?.id === b.shared?.id),
 )
 
 /** A tab's own lease name: two tabs of one person are two sessions of one watcher. */

@@ -1,5 +1,5 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -12,9 +12,11 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Notice } from '@notrecode/web-plugin/notice'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { followedIn } from '@notrecode/web-plugin/shared-panel'
 import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
-import { BoardSummary, whiteboardCreate, whiteboardList, whiteboardRemove } from '../contracts.ts'
+import { BoardSummary, boardPanelKind, whiteboardCreate, whiteboardList, whiteboardRemove } from '../contracts.ts'
 import type { CanvasEvent } from './canvas.ts'
 
 /**
@@ -37,6 +39,8 @@ export const BoardsMessage = UiSchema.TaggedEnum({
   ClickedRemoveConfirmed: { id: Schema.String },
   Removed: { id: Schema.String },
   ClickedReload: {},
+  /** The person this page follows went to another board: this panel shows it (the panel was open already; none opens, D2). */
+  FollowedToBoard: { id: Schema.String },
   CanvasLoaded: { title: Schema.String },
   CanvasSaving: {},
   CanvasSaved: {},
@@ -270,6 +274,8 @@ const listView = BoardsDef.fragment((h, model: BoardsModel) =>
 const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
   h.section
     .attr('data-board-open', model.openId)
+    .attr(sharedPanelAttribute, boardPanelKind)
+    .attr(sharedIdAttribute, model.openId)
     .class(styles.panel)
     .children(
       h.div.class(styles.bar).children(
@@ -333,14 +339,33 @@ export const BoardsNoDeps = BoardsDef.make({
     CancelledRemove: $ => $,
     ClickedRemoveConfirmed: ($, { id }) => $.evolve({ busy: true, error: '' }).run(RemoveBoard.make({ id })),
     Removed: ($, { id }) => $.evolve({ boards: $.model.boards.filter(board => board.id !== id), busy: false }),
+    // The board of the person this page follows; the tab names it, as an Open press does.
+    FollowedToBoard: ($, { id }) => {
+      if (id === $.model.openId) return $
+      const title = $.model.boards.find(board => board.id === id)?.title ?? ''
+      return $.evolve({ openId: id, openTitle: title, status: 'loading', error: '', notice: '' }).emit(IslandEvents.TitleChanged({ title }))
+    },
     ClickedReload: $ => $.evolve({ generation: $.model.generation + 1, status: 'loading', error: '', notice: '' }),
-    CanvasLoaded: ($, { title }) => $.evolve({ openTitle: title, status: 'saved' }),
+    // A board the list did not know yet (followed into before the list caught up) gets its name once it loads.
+    CanvasLoaded: ($, { title }) =>
+      title === $.model.openTitle ? $.evolve({ status: 'saved' }) : $.evolve({ openTitle: title, status: 'saved' }).emit(IslandEvents.TitleChanged({ title })),
     CanvasSaving: $ => $.evolve({ status: 'saving' }),
     CanvasSaved: $ => $.evolve({ status: 'saved', error: '' }),
     CanvasConflict: $ => $.evolve({ status: 'conflict' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     CanvasLookOnly: ($, { message }) => $.evolve({ status: 'look-only', notice: message }),
   },
+  // Following somebody onto a board shows it here; following them about it is the canvas's.
+  subscriptions: () => [
+    Subscription.make(
+      'followed-board',
+      followedIn(boardPanelKind).pipe(
+        Stream.flatMap(followed =>
+          followed === null || followed.id === null ? Stream.empty : Stream.make(BoardsMessage.FollowedToBoard({ id: followed.id })),
+        ),
+      ),
+    ),
+  ],
   view: (h, model) => (model.openId === '' ? listView(h, model) : boardView(h, model)),
 })
 

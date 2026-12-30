@@ -54,6 +54,8 @@ will want that too".
 - [ ] A page keeps one value per person and says "your vote": `notre.state` writes `me/` keys, the page is told which `person/<id>/` keys are its own (`you` on `sharedPanels.watch`), the page kind of `artifacts` declares `personal`, and its description teaches agents to use it for votes and names. The server side is in slice 3's first revision; the page side was left out to keep the card line small. Starts when that revision is on main (from pgcards2) ^pgmyvt3k
 - [ ] The old NOTREui tables (`notreui_cards`, `notreui_shared`) are removed, after copying into shared panels the cards nobody opened since slice 3; until then `notreui.card.open` copies a card the first time it is drawn. Starts two weeks after slice 3 is on main (from pgcards2) ^pgntab7x
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
+- [ ] A page an agent made tells its items and how far down from inside its frame (`notre.place`), so who follows a person into a page follows inside it, and the page's own scroll or key stops following; slice 4b follows to the page's card only. Waits for 4b on main (from pgface4b) ^pgscr7wk
+- [ ] On a phone, following somebody onto a board shows that board: a phone shows one pane and lists people only in the thread header, and following stops on the person's own tap, so the board they switch to stays out of sight. Proposed fix: the follow frame offers "Show their board", the person's own press (D2 holds). Starts once 4b is on main, with a browser test that shows the problem; then a megacook on the phone design (landing lead, messages 2b0220c3 and dae562b1) ^pgphn4vw
 - [ ] Slice 4b: presence's focus names the shared panel (`shared: {kind, id}`), so the thread's faces follow somebody into a board or page; a page tells its items and how far down, and the host stops following when focus moves into its frame. Slice 4a gives boards their own cursors and following; this waits for it to be on main (from pgface4d) ^pgface4b
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
@@ -707,11 +709,32 @@ followed view leaving or hiding.
 | Contract (`PanelPlace`, `People`, `Moved`, `look`, `show`, `seen`), rooms, presence's answer, members rights | Written, unit tests and typecheck green on m1 (runs `9779be959ce641dc`, `d59b300cd3d9608f`) |
 | Web client `people` and `show`, the board's cursors and following | Written, pure parts tested (`lookers.test.ts`); two people on one board in a real serve, desktop and phone, green on m1 (`board-cursors.system.test.ts`, run `e78631df177ac638`) |
 | Found by that test | Presence refused to load without shared panels (its answer now waits for the operation, `status.test.ts`); a board opened where others already look drew nobody until somebody moved (the list is kept and drawn once the scene is loaded; seen on the phone picture, no assertion) |
-| Presence focus `shared: {kind, id}` and following from the thread's faces; a page's items and its frame (points 5, 6) | `^pgface4b` |
+| Presence focus `shared: {kind, id}` and following from the thread's faces; a page's items and its frame (points 5, 6) | 4b below; a page's own items and scroll wait on `^pgscr7wk` |
 | The lead's review | Hiding (Hide where I am, Invisible, or the older `presence.setVisibility {where: false}`) removes the person from every panel they look at at once: presence calls the internal `sharedPanels.seenChanged`, on the server only, whose one effect is to remove; showing again comes back at the next move or look (red without it `a27f9c66f9375a0e`, green `282215daed75306d`; the older call red without it `7e3e31fb3c5f3555`); a page or a guest calling it is refused at the server as not exposed; a reader who hides is not among who looks and nobody without the read right hears a guest's place. The changed files `86ede74715c15f06` and `7e24a4d1ef54475b` |
 | The whole slice, `rrxovyst` | Handed to the landing lead on 2026-12-30, again after the lead's reviews with preflight `e33134a2b7cba38c` green on m1; pictures in owner review `e7c2a302`; lands after slices 2 and 3 |
 
-**Resume here (slice 4):** 4a waits for slices 2 and 3 and then the landing queue; 4b (`^pgface4b`) starts on top of `rrxovyst`.
+**Slice 4b, as built.** A heartbeat's focus may name the shared panel the person works in, `shared: {kind, id}`: the one
+holding the keyboard (a frame inside a page's card too), else the one last pressed, read from `data-shared-panel` and
+`data-shared-id` on the element that draws it (a board's open section, a keeping page's card). A board is the place
+itself (`panel: 'shared'`, placed "in a shared panel"); a page is its message, so following scrolls to it as before.
+Presence keeps it with the lease (migration `011-presence-focus-shared`) and `presence.whereabouts` carries it. The shell
+keeps it with the follow and writes `data-following-shared` beside `data-following`; it never opens a panel for it (D2).
+A boards panel that is open shows the followed person's board, and its canvas follows their view through a new
+`participant` on each `People` entry (presence's name for them), as a press on their face in Excalidraw's list does; it
+lets go when the page stops following or they leave the board. A press into a frame ends following: the page loses the
+keyboard to it (`blur` with the frame active), a switch to another window does not. Excalidraw also asks to stop
+following when it scrolls by itself (a scene loading, a panel resizing); the canvas now ends it only on the person's own
+press, key or wheel, which also fixes following from the faces in its list. The canvas says whom it follows in
+`data-board-following`, and the board's tab takes the name of the board shown.
+
+| Part | State |
+| --- | --- |
+| Focus `shared`, kept and given by `whereabouts`; the shell's follow, the board's following | Written; real browsers on a served installation green on m1 (`board-follow.system.test.ts`, `35122ba5aa0b169c`), desktop pictures `plugins/whiteboard/artifacts/wb-follow-desktop-*`; on a phone the board stays out of sight while following (`^pgphn4vw`) |
+| A page telling its items and how far down, so a follower follows inside a page | Not built: `^pgscr7wk` |
+| The whole slice, `omqtnkrk` | Handed to the landing lead on 2026-12-30 with preflight `e74491e2260ae258` green on m1 (unit files `e6f43a5727e3ff50` and `ca05d6b52e204be5` but one, fixed since); lands after 4a |
+
+**Resume here (slice 4):** 4a waits for slices 2 and 3 and then the landing queue; 4b (`^pgface4b`) is built on top of
+`owtwyxml`, handed over, and waits for the owner's review and the landing queue; tick both with their sha once on main.
 
 **Slice 5, as its council left it (2026-12-30).** Seats Opus 7/10 and DeepSeek Flash 5/10, read-only on the design
 alone; the round is in `.tmp/shared-panels/2026-12-30/council-s5/`. Both put the same weak point first: text from people

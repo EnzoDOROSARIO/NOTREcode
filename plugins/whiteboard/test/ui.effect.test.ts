@@ -1,5 +1,5 @@
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -165,6 +165,19 @@ describe('Whiteboards panel', () => {
         .resolve(LoadBoards, BoardsMessage.Loaded({ boards: [auth] }))
         .expect(Locator.attr('data-notice-tone'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('story: following somebody onto another board shows it here and names it in the tab; the same board again changes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(BoardsNoDeps, {})
+      s.resolve(LoadBoards, BoardsMessage.Loaded({ boards: [auth, architecture] }))
+      s.send(BoardsMessage.FollowedToBoard({ id: architecture.id })).emitted(IslandEvents.TitleChanged({ title: 'Architecture' }))
+      assert.strictEqual(s.model.openId, architecture.id)
+      assert.strictEqual(s.model.openTitle, 'Architecture')
+      const model = s.model
+      s.send(BoardsMessage.FollowedToBoard({ id: architecture.id }))
+      assert.strictEqual(s.model, model, 'the board already shown is kept as it is')
     }),
   )
 

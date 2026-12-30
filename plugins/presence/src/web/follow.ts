@@ -15,7 +15,14 @@ import { presenceWhereabouts } from '../contracts/views.ts'
  * loads it with the first follow.
  */
 export type FollowHeard =
-  | { readonly _tag: 'Moved'; readonly thread: string | null; readonly panel: string | null; readonly anchor: string | null }
+  | {
+      readonly _tag: 'Moved'
+      readonly thread: string | null
+      readonly panel: string | null
+      readonly anchor: string | null
+      /** The shared panel they are in (a board, a page), `null` while in none. */
+      readonly shared: { readonly kind: string; readonly id: string } | null
+    }
   | { readonly _tag: 'Stopped' }
 
 const stopped: FollowHeard = { _tag: 'Stopped' }
@@ -83,14 +90,21 @@ const interrupted = Stream.callback<FollowHeard>(queue =>
         // Judged where the finger went down: a scroll that starts on an avatar is still the avatar's own press.
         if (touchEnds({ dx: finger.clientX - down.x, dy: finger.clientY - down.y, ended }) && endsFollow(event, down.target)) Queue.offerUnsafe(queue, stopped)
       }
+      // A press inside a frame (an agent's page) never reaches this document: the page losing focus to the frame is that press.
+      const intoFrame = () => {
+        if (document.activeElement instanceof HTMLIFrameElement && document.activeElement.closest('[data-follow-control]') === null)
+          Queue.offerUnsafe(queue, stopped)
+      }
       for (const name of ownInputs) globalThis.addEventListener(name, stop, { capture: true, passive: true })
       for (const name of touchInputs) globalThis.addEventListener(name, touch, { capture: true, passive: true })
-      return { stop, touch }
+      globalThis.addEventListener('blur', intoFrame)
+      return { stop, touch, intoFrame }
     }),
     listeners =>
       Effect.sync(() => {
         for (const name of ownInputs) globalThis.removeEventListener(name, listeners.stop, { capture: true })
         for (const name of touchInputs) globalThis.removeEventListener(name, listeners.touch, { capture: true })
+        globalThis.removeEventListener('blur', listeners.intoFrame)
       }),
   ),
 ).pipe(Stream.take(1))
@@ -110,6 +124,7 @@ const followStream = (participant: string, thread?: string) =>
               thread: where.thread,
               panel: where.focus?.panel ?? null,
               anchor: where.focus?.anchor ?? null,
+              shared: where.focus?.shared ?? null,
             })),
             // A follow the server refuses or drops ends like an own input: the frame goes.
             Stream.catch(() => Stream.make(stopped)),

@@ -3,7 +3,7 @@ import editorStyles from '@excalidraw/excalidraw/index.css?inline'
 import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { openSharedPanel, type SharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { type FollowedIn, followedIn, type Looking, openSharedPanel, type SharedPanel } from '@notrecode/web-plugin/shared-panel'
 import { Duration, Effect, Equal, Queue, Schema, Stream } from 'effect'
 import { type ComponentProps, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -323,6 +323,9 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
   const follow = (next: typeof following) => {
     if (following?.socketId === next?.socketId) return
     following = next
+    // Whom the canvas follows, readable as data (golden rule 12): Excalidraw marks only the face in its own list.
+    if (next === null) input.element.removeAttribute('data-board-following')
+    else input.element.setAttribute('data-board-following', next.username)
     // SAFETY: Excalidraw brands its socket ids; the panel's sessions are the ids this canvas gave its collaborators.
     redraw?.({ userToFollow: next as EditorProps['userToFollow'] })
   }
@@ -332,13 +335,38 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
    */
   let looking: ReadonlyMap<string, Collaborator> = new Map()
   const drawLooking = () => editor?.updateScene({ collaborators: looking, captureUpdate: CaptureUpdateAction.NEVER })
-  yield* panel.people.pipe(
-    Stream.runForEach(people =>
+  /**
+   * Who the page follows (the shell's follow mode), while they are on this board: the canvas follows their view as if it
+   * had been pressed in the list of who is here, and lets go when the page stops following or they leave the board.
+   */
+  let pageFollows: FollowedIn | null = null
+  let people: ReadonlyArray<Looking> = []
+  const followPage = () => {
+    if (pageFollows === null || pageFollows.id !== input.boardId) return
+    const view = Lookers.viewOf(people, pageFollows.participant)
+    follow(view === undefined ? null : { socketId: view.session, username: view.name ?? Lookers.nameless })
+  }
+  yield* followedIn(boardPanelKind).pipe(
+    Stream.runForEach(followed =>
       Effect.sync(() => {
-        looking = Lookers.collaboratorsOf(people)
+        // Following goes when the page no longer follows anybody on this board (another board, nobody, or no board).
+        const leftBoard = pageFollows?.id === input.boardId && followed?.id !== input.boardId
+        pageFollows = followed
+        if (followed?.id === input.boardId) followPage()
+        else if (leftBoard) follow(null)
+      }),
+    ),
+    Effect.forkScoped,
+  )
+  yield* panel.people.pipe(
+    Stream.runForEach(heard =>
+      Effect.sync(() => {
+        people = heard
+        looking = Lookers.collaboratorsOf(heard)
         drawLooking()
+        followPage()
         if (following === null) return
-        const shown = Lookers.followedView(people, following.socketId)
+        const shown = Lookers.followedView(heard, following.socketId)
         if (shown._tag === 'Gone') follow(null)
         else if (shown._tag === 'View') editor?.setViewport({ target: shown.view, fit: 'contain', animation: false })
       }),
@@ -348,7 +376,25 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
   // Acting on the board ends following: a press or a wheel, never the view the canvas moved while following.
   const stopFollowing = () => follow(null)
   input.element.addEventListener('wheel', stopFollowing, { passive: true })
-  yield* Effect.addFinalizer(() => Effect.sync(() => input.element.removeEventListener('wheel', stopFollowing)))
+  /**
+   * Whether the event being handled now is the person's own: Excalidraw also asks to stop following when it scrolls by
+   * itself (a scene loading, a panel resizing), and only a press, a key or a wheel of the person's ends it.
+   */
+  let ownInput = false
+  const markInput = () => {
+    ownInput = true
+    queueMicrotask(() => {
+      ownInput = false
+    })
+  }
+  const inputs = ['pointerdown', 'pointerup', 'click', 'keydown', 'wheel'] as const
+  for (const name of inputs) input.element.addEventListener(name, markInput, { capture: true, passive: true })
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      input.element.removeEventListener('wheel', stopFollowing)
+      for (const name of inputs) input.element.removeEventListener(name, markInput, { capture: true })
+    }),
+  )
 
   let fitted = false
   const initialData = restored({
@@ -373,8 +419,10 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
         if (editor !== undefined) tell(editor.getAppState())
       },
       onPointerDown: stopFollowing,
-      onUserFollow: (payload: Parameters<NonNullable<EditorProps['onUserFollow']>>[0]) =>
-        follow(payload.action === 'FOLLOW' ? { socketId: payload.userToFollow.socketId, username: payload.userToFollow.username } : null),
+      onUserFollow: (payload: Parameters<NonNullable<EditorProps['onUserFollow']>>[0]) => {
+        if (payload.action === 'FOLLOW') follow({ socketId: payload.userToFollow.socketId, username: payload.userToFollow.username })
+        else if (ownInput) follow(null)
+      },
       onChange: (elements: Serialized[0], appState: Serialized[1], editorFiles: Serialized[2]) => {
         tell(appState)
         // The first change is the restored scene arriving: fit the whole drawing, a phone's 390 px included, clear of the toolbars.

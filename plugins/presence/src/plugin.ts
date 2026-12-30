@@ -344,7 +344,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     name: row.name,
     agent: null,
     runId: row.run_id,
-    focus: Here.focusOf(row.focus_panel, row.focus_anchor),
+    focus: Here.focusOf(row),
     source: 'lease',
     since: row.since,
     seenAt: row.seen_at,
@@ -367,6 +367,8 @@ const typingLease = (row: TypingRow): LeaseRow => ({
   run_id: null,
   focus_panel: null,
   focus_anchor: null,
+  focus_shared_kind: null,
+  focus_shared_id: null,
   following: null,
   host: null,
   owner: null,
@@ -1137,7 +1139,7 @@ const makePresence = (options: {
       const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers, shown: true })
       for (const move of moves) {
         if (!(yield* readable(move.thread))) continue
-        return { participant, thread: move.thread, focus: Here.focusOf(move.focus_panel, move.focus_anchor) }
+        return { participant, thread: move.thread, focus: Here.focusOf(move) }
       }
       if (runId === null) return nowhere
       // A run that heartbeats nothing is still in its thread, read as the caller so `runs.get` applies its own guard.
@@ -1248,7 +1250,7 @@ const makePresence = (options: {
         const moves = yield* store.moves({ participant: `run:${run.runId}`, runId: run.runId, now, limit: settings.maxWatchers })
         for (const move of moves) {
           if (!(yield* readable(move.thread))) continue
-          const focus = Here.focusOf(move.focus_panel, move.focus_anchor)
+          const focus = Here.focusOf(move)
           return { where: { participant: input.participant, thread: move.thread, focus }, run: run.runId }
         }
         return at(run.thread, run.runId)
@@ -1259,7 +1261,7 @@ const makePresence = (options: {
       const announced = yield* store.moves({ participant: `${agentPrefix}${input.handle}`, runId: null, now, limit: settings.maxWatchers })
       for (const move of announced) {
         if (!(yield* readable(move.thread))) continue
-        return at(move.thread, null, Here.focusOf(move.focus_panel, move.focus_anchor))
+        return at(move.thread, null, Here.focusOf(move))
       }
 
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
@@ -1493,7 +1495,7 @@ const makePresence = (options: {
       const states = early ?? (yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))]))
       const faceOfRow = (row: LeaseRow, typing: boolean): RowWatcher => {
         const watcher = named.get(row.participant)
-        const focus = Here.focusOf(row.focus_panel, row.focus_anchor)
+        const focus = Here.focusOf(row)
         const activity = row.kind === 'agent' && row.run_id !== null ? (states.get(row.run_id) ?? null) : null
         const face = {
           participant: row.participant,
