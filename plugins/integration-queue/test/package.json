@@ -24,6 +24,7 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@notrecode/workspace-test": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",

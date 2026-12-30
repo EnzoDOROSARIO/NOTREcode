@@ -169,7 +169,7 @@ describe('notre agents send --via peer against a second installation', () => {
         yield* run(a, ['peers', 'discover', urlB, '--accept'])
 
         // `wake: false` keeps the peer from starting a turn: this proof is the delivery, not the answer (the answer over
-        // the reply address is plugins/federation/test/agent-mail.test.ts).
+        // the reply address is plugins/agent-mail/test/federated-mail.test.ts).
         const sent = yield* run(a, ['agents', 'send', agentResource, '--body', 'hi', '--via', 'peer', '--wake', 'false'])
         const mailOnA = new RegExp(`^message (\\S+) to ${agentResource}: delivered$`, 'mu').exec(sent)?.[1] ?? assert.fail(sent)
         // A's mailbox thread: the thread the mail was written from, and where its answer would land.

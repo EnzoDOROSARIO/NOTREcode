@@ -12,6 +12,7 @@
     "./node": "./src/node.ts",
     "./hosted": "./src/hosted.ts",
     "./redaction": "./src/redaction.ts",
+    "./remote-run-ids": "./src/remote-run-ids.ts",
     "./settings": "./src/settings.ts",
     "./services": "./src/services.ts",
     "./tui/federation": "./src/tui/federation.ts",

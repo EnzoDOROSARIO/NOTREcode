@@ -12,18 +12,13 @@
     "plugins/comments → plugins/config",
     "plugins/compute → plugins/compute-local",
     "plugins/federation → packages/runtime",
-    "plugins/federation → plugins/agent-mail",
     "plugins/federation → plugins/config",
     "plugins/leftovers → packages/runtime",
     "plugins/triggers → packages/runtime",
     "plugins/triggers → plugins/config",
     "plugins/web-auth → packages/runtime",
-    "plugins/federation → plugins/participants",
-    "plugins/federation → plugins/presence",
-    "plugins/workspace → plugins/integration-queue",
     "plugins/agent-runtimes → plugins/config",
     "plugins/leftovers → plugins/mcp",
-    "plugins/delegation → plugins/agent-mail",
     "plugins/fleet → plugins/paired-servers"
   ]
 }

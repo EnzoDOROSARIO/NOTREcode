@@ -19,9 +19,9 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate 
 import { triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { triggersDisable, triggersList } from '@notrecode/triggers/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
-import { agentMailPlugin, agentsSend } from '@notrecode/agent-mail'
-import { agentChildren, delegationReport } from '../src/contracts.ts'
-import { delegationPlugin } from '../src/plugin.ts'
+import { agentMailPlugin, agentsSend } from '../src/index.ts'
+import { agentChildren, delegationReport } from '@notrecode/delegation/contracts'
+import { delegationPlugin } from '@notrecode/delegation'
 
 /**
  * A coordinator is told when a turn it started in its finished child ends, as it was for the first brief. Every case

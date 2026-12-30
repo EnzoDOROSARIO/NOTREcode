@@ -6,18 +6,16 @@ import { builtin } from '@notrecode/runtime'
 import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { timelineItems } from '@notrecode/threads/timeline'
 import { Effect, Exit, Option, Queue, Schedule, Schema, Stream } from 'effect'
-// The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
+// Federation routes the operations of participants and presence by id and takes no dependency on them, so this case lives with presence.
 import { participantsResolve, participantsSet } from '@notrecode/participants/contracts'
-import { presenceWhereabouts, type Whereabouts } from '@notrecode/presence/contracts/views'
-import { makePresencePlugin } from '@notrecode/presence'
-import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure, peersCall } from '../src/contracts.ts'
-import { sharesAudit } from '../src/sharing-contracts.ts'
-import { nodeFederationLayer } from '../src/platform.ts'
-import type { Json } from '../src/redaction.ts'
-import { RemoteRunIds } from '../src/remote-run-ids.ts'
-import { ResourceIds } from '../src/resources.ts'
-import { startAgentInstallation } from './agent-installation.ts'
-import { as, invocationOf, overTheWire, text } from './harness.ts'
+import { presenceWhereabouts, type Whereabouts } from '../src/contracts/views.ts'
+import { makePresencePlugin } from '../src/index.ts'
+import { capabilitiesAccept, capabilitiesGrant, identitiesEnsure, Invitation, peersCall, ResourceIds, sharesAudit } from '@notrecode/federation/contracts'
+import { nodeFederationLayer } from '@notrecode/federation/platform'
+import type { Json } from '@notrecode/federation/redaction'
+import { RemoteRunIds } from '@notrecode/federation/remote-run-ids'
+import { startAgentInstallation } from '@notrecode/federation-test/agent-installation'
+import { as, invocationOf, overTheWire, text } from '@notrecode/federation-test/harness'
 
 /**
  * Multiplayer M54 (VISION §6 item 33): bob, on installation B, co-edits a thread alice's installation A hosts. His

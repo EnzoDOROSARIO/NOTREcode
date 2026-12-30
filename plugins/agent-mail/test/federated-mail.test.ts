@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, SentMail } from '@notrecode/agent-mail'
+import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, SentMail } from '../src/index.ts'
 import { membersPlugin, orgsCreate } from '@notrecode/members'
 import { builtin } from '@notrecode/runtime'
 import { withInvocation } from '@notrecode/kernel/invocation'
@@ -16,11 +16,11 @@ import {
   peersCall,
   peersDiscover,
   ResourceIds,
-} from '../src/contracts.ts'
+} from '@notrecode/federation/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { nodeFederationLayer } from '../src/platform.ts'
-import { startAgentInstallation } from './agent-installation.ts'
-import { as, startInstallation } from './harness.ts'
+import { nodeFederationLayer } from '@notrecode/federation/platform'
+import { startAgentInstallation } from '@notrecode/federation-test/agent-installation'
+import { as, startInstallation } from '@notrecode/federation-test/harness'
 
 const NoConfig = Schema.Struct({})
 

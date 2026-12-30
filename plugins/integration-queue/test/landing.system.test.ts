@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsPlugin } from '@notrecode/runs'
 import { Effect, FileSystem, Path } from 'effect'
-import { integrationsList, landingEnqueue } from '@notrecode/integration-queue/contracts'
-import { integrationQueuePlugin } from '@notrecode/integration-queue'
+import { integrationsList, landingEnqueue } from '../src/contracts.ts'
+import { integrationQueuePlugin } from '../src/index.ts'
 import {
   workspacesAutoLand,
   workspacesCreate,
@@ -12,8 +12,8 @@ import {
   workspacesLandReady,
   workspacesRevision,
   workspacesSnapshot,
-} from '../src/contracts.ts'
-import { initRepo, overLimitJj, services, workspaceKernel } from './harness.ts'
+} from '@notrecode/workspace/contracts'
+import { initRepo, overLimitJj, services, workspaceKernel } from '@notrecode/workspace-test/harness'
 
 /**
  * The landing board on real jj workspaces (owner round 50, after DSH's Workspaces page): one project section with its

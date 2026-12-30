@@ -2719,6 +2719,15 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/delegation':
+        specifier: workspace:*
+        version: link:../../delegation
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
+      '@notrecode/federation-test':
+        specifier: workspace:*
+        version: link:../../federation/test
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -2728,18 +2737,30 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../../members
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/triggers':
+        specifier: workspace:*
+        version: link:../../triggers
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
@@ -5753,9 +5774,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
-      '@notrecode/agent-mail':
-        specifier: workspace:*
-        version: link:../../agent-mail
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:../../backlog
@@ -6558,9 +6576,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
-      '@notrecode/agent-mail':
-        specifier: workspace:*
-        version: link:../../agent-mail
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts
@@ -6588,12 +6603,6 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
-      '@notrecode/participants':
-        specifier: workspace:*
-        version: link:../../participants
-      '@notrecode/presence':
-        specifier: workspace:*
-        version: link:../../presence
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -7533,6 +7542,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
+      '@notrecode/workspace-test':
+        specifier: workspace:*
+        version: link:../../workspace/test
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../../workstream
@@ -9259,9 +9271,18 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../federation
+      '@notrecode/federation-test':
+        specifier: workspace:*
+        version: link:../../federation/test
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -9280,6 +9301,9 @@ importers:
       '@notrecode/presence':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -13298,9 +13322,6 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
-      '@notrecode/integration-queue':
-        specifier: workspace:*
-        version: link:../../integration-queue
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

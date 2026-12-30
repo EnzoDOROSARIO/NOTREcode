@@ -74,11 +74,6 @@
           "test": "two panels keep their own state: folding, filtering and a diff in one leave the other as it was"
         },
         {
-          "kind": "system",
-          "file": "plugins/workspace/test/landing.system.test.ts",
-          "test": "Auto queues a ready workspace for landing only when its project has Auto on and the passed checks covered its current commit"
-        },
-        {
           "kind": "screenshot",
           "desktop": "plugins/workspace/artifacts/r50-land/after-1280.png",
           "phone": "plugins/workspace/artifacts/r50-land/after-390.png"

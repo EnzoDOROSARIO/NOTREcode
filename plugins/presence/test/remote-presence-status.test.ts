@@ -3,15 +3,14 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { messagesWatch, presenceGet, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-// The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import { type PresenceView, presenceIdOf, presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts'
-import { presenceChanged, presenceOverview, presenceSetStatus, presenceTyping } from '@notrecode/presence/contracts/views'
-import { makePresencePlugin } from '@notrecode/presence'
-import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
-import { nodeFederationLayer } from '../src/platform.ts'
-import { ResourceIds } from '../src/resources.ts'
-import { startAgentInstallation } from './agent-installation.ts'
-import { as, invocationOf, overTheWire } from './harness.ts'
+// Federation routes the operations of presence by id and takes no dependency on it, so these cases live here.
+import { type PresenceView, presenceIdOf, presenceLeave, presenceList, presenceWatch } from '../src/contracts/heartbeat.ts'
+import { presenceChanged, presenceOverview, presenceSetStatus, presenceTyping } from '../src/contracts/views.ts'
+import { makePresencePlugin } from '../src/index.ts'
+import { capabilitiesAccept, capabilitiesGrant, Invitation, ResourceIds } from '@notrecode/federation/contracts'
+import { nodeFederationLayer } from '@notrecode/federation/platform'
+import { startAgentInstallation } from '@notrecode/federation-test/agent-installation'
+import { as, invocationOf, overTheWire } from '@notrecode/federation-test/harness'
 
 /**
  * Multiplayer M75: Invisible holds across installations. Bob co-edits A's thread from B, so his lease lives on A (M49); A

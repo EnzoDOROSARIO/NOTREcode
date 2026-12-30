@@ -5,11 +5,11 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { type NotificationEvent, notifyPublish } from '@notrecode/runtime-contracts/notifications'
 import { Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
-import { integrationsWatch, isSettled } from '@notrecode/integration-queue/contracts'
-import { integrationQueuePlugin } from '@notrecode/integration-queue'
-import { workspacesAutoLand, workspacesCreate, workspacesLandReady, workspacesRevision, workspacesSnapshot } from '../src/contracts.ts'
-import { publishAutoLanded } from '../src/notification.ts'
-import { initRepo, services, workspaceKernel } from './harness.ts'
+import { integrationsWatch, isSettled } from '../src/contracts.ts'
+import { integrationQueuePlugin } from '../src/index.ts'
+import { workspacesAutoLand, workspacesCreate, workspacesLandReady, workspacesRevision, workspacesSnapshot } from '@notrecode/workspace/contracts'
+import { publishAutoLanded } from '@notrecode/workspace/notification'
+import { initRepo, services, workspaceKernel } from '@notrecode/workspace-test/harness'
 
 /**
  * Auto's inbox entry, on the queue path: a landing Auto queued tells the owner what moved and how to take it back when the

@@ -5,10 +5,10 @@ import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
-import { integrationsList } from '@notrecode/integration-queue/contracts'
-import { integrationQueuePlugin } from '@notrecode/integration-queue'
-import { workspacesAutoLand, workspacesCreate, workspacesLandReady, workspacesRevision, workspacesSnapshot } from '../src/contracts.ts'
-import { initRepo, services, workspaceKernel } from './harness.ts'
+import { integrationsList } from '../src/contracts.ts'
+import { integrationQueuePlugin } from '../src/index.ts'
+import { workspacesAutoLand, workspacesCreate, workspacesLandReady, workspacesRevision, workspacesSnapshot } from '@notrecode/workspace/contracts'
+import { initRepo, services, workspaceKernel } from '@notrecode/workspace-test/harness'
 
 describe('landing.enqueue callers in the workspace plugin', () => {
   it.live(
