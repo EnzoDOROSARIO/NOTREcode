@@ -4,6 +4,7 @@ import { makeDeviceStore, migrations } from '@notrecode/relay/store'
 import { migrate } from '@notrecode/storage'
 import { type Duration, Effect, PubSub, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { deviceCeiling } from './device-auth.ts'
 import { workerExposedOperations } from './worker-app.ts'
 
 /** Joiners one offer may hold at once, as `research/worker-pairing-2026-12-27.md` sets them. */
@@ -37,7 +38,7 @@ export const makePairingHost = Effect.fn('deploy pairing host')(function* (optio
         store,
         sessions,
         revoked,
-        exposureOf: device => new Set(device.expose.filter(id => workerExposedOperations.includes(id))),
+        exposureOf: device => deviceCeiling(device.expose, workerExposedOperations),
         revocationCheck: options.revocationCheck,
         reconnect: options.reconnect,
         requestDecisionCheck: options.requestDecisionCheck,

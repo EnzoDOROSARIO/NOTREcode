@@ -256,6 +256,12 @@ The stack keeps its deploy records in the store `notrecode-state`, made once wit
 in `apps/work-service`, so it never reads or writes the account's default store. `/v1/rendezvous/*` is limited to 20
 connections a minute per address (IPv6 per /64), and a caller over that gets a 429 before its relay room is reached.
 
+Pairing is off unless `NOTRECODE_PAIRING=on`; it also needs `NOTRECODE_RELAY_URL`, this Worker's own address as
+`wss://<host>`, which every offer names. Turned on, the owner's token gets `pairing.offer` (method `code`),
+`pairing.requests`, `pairing.decide`, `devices.list` and `devices.revoke`; a device paired that way calls the Worker with
+its own credential, as itself, on the thread operations its offer granted and nothing else, until it is revoked
+(`src/pairing-profile.ts`, `src/device-auth.ts`).
+
 ```sh
 cd deploy
 

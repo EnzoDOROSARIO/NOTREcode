@@ -1,6 +1,7 @@
 import type { DurableObjectState, RateLimit } from '@cloudflare/workers-types'
 import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
 import { type AgentProfileEnv, makeProfileApp, type ProfileApp } from './agent-profile.ts'
+import type { PairingProfileEnv } from './pairing-profile.ts'
 import { roomGate } from './room-gate.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -10,9 +11,9 @@ interface ThreadsNamespace {
 
 /**
  * What this deployment binds. The agent loop is off unless `NOTRECODE_AGENT_LOOP` is `on`, and then needs its limits;
- * see `./agent-profile.ts`.
+ * see `./agent-profile.ts`. Pairing is off unless `NOTRECODE_PAIRING` is `on` and `RELAY` is bound; see `./pairing-profile.ts`.
  */
-export interface WorkerEnv extends AgentProfileEnv {
+export interface WorkerEnv extends AgentProfileEnv, PairingProfileEnv {
   /** Durable Object namespace: one instance per installation, each with its own SQLite database. */
   readonly THREADS: ThreadsNamespace
   /** Durable Object namespace: one relay room per rendezvous id (`/v1/rendezvous/<id>`); stores nothing. */
@@ -64,6 +65,7 @@ export class ThreadsObject {
   fetch(request: Request): Promise<Response> {
     this.#app ??= makeProfileApp({
       env: this.#env,
+      relay: this.#env.RELAY,
       storage: this.#state.storage,
       token: this.#env.NOTRECODE_TOKEN ?? '',
       participantId: this.#env.NOTRECODE_PARTICIPANT ?? 'cloudflare-worker',

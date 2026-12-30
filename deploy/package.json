@@ -21,6 +21,7 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/pairing": "workspace:*",
     "@notrecode/relay": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",

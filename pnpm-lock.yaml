@@ -1419,6 +1419,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../plugins/models
+      '@notrecode/pairing':
+        specifier: workspace:*
+        version: link:../plugins/pairing
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../plugins/relay

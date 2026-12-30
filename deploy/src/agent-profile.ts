@@ -9,6 +9,8 @@ import { ConfigProvider, Effect, Layer, Option, Record, Schema } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { agentUsagePlugin } from './agent-usage.ts'
+import { pairingEnabled, pairingExposedOperations, type PairingProfileEnv, workerPairingPlugins } from './pairing-profile.ts'
+import type { RelayBinding } from './relay-socket.ts'
 import { makeWorkerApp, workerExposedOperations } from './worker-app.ts'
 
 /**
@@ -242,7 +244,9 @@ const bearerOf = (request: Request): string | undefined => {
 }
 
 export interface ProfileAppOptions {
-  readonly env: AgentProfileEnv
+  readonly env: AgentProfileEnv & PairingProfileEnv
+  /** The `RELAY` binding; pairing (`NOTRECODE_PAIRING=on`) dials the object's own relay room through it. */
+  readonly relay?: RelayBinding | undefined
   readonly storage: DurableObjectStorage
   /** The secret binding value; empty refuses every request, so a missing secret fails closed instead of open. */
   readonly token: string
@@ -268,12 +272,24 @@ export interface ProfileApp {
  */
 export const makeProfileApp = (options: ProfileAppOptions): ProfileApp => {
   const profile = agentProfileFromEnv(options.env, options.agentTools)
+  // Pairing needs the relay binding: without it there is no room to pair through, so it stays off.
+  const pairing =
+    pairingEnabled(options.env) && options.relay !== undefined
+      ? {
+          plugins: workerPairingPlugins({ relay: options.env.NOTRECODE_RELAY_URL?.trim() || undefined, binding: options.relay }),
+          expose: pairingExposedOperations,
+        }
+      : { plugins: [], expose: [] }
+  const devices = pairing.plugins.length === 0 ? undefined : { exposure: workerExposedOperations }
   const plain = () =>
     makeWorkerApp({
       storage: options.storage,
       token: options.token,
       ...(options.participantId === undefined ? {} : { participantId: options.participantId }),
       ...(options.probe === undefined ? {} : { probe: options.probe }),
+      additionalPlugins: pairing.plugins,
+      expose: [...workerExposedOperations, ...pairing.expose],
+      devices,
     })
   if (profile._tag === 'Refused') {
     // Only the token's holder learns which setting to fix: anybody else gets the answer they get today, so a stranger
@@ -287,14 +303,19 @@ export const makeProfileApp = (options: ProfileAppOptions): ProfileApp => {
           : threads.handler(request),
     }
   }
-  if (profile._tag === 'Off') return { handler: request => plain().handler(request) }
+  if (profile._tag === 'Off') {
+    // One app per object: its kernel, and the plugin scope pairing keeps its host socket in, outlive one request.
+    const app = plain()
+    return { handler: request => app.handler(request) }
+  }
   const app = makeWorkerApp({
     storage: options.storage,
     token: options.token,
     ...(options.participantId === undefined ? {} : { participantId: options.participantId }),
     ...(options.probe === undefined ? {} : { probe: options.probe }),
-    additionalPlugins: [...profile.plugins, ...(options.additionalPlugins ?? [])],
-    expose: [...workerExposedOperations, ...profile.expose],
+    additionalPlugins: [...profile.plugins, ...pairing.plugins, ...(options.additionalPlugins ?? [])],
+    expose: [...workerExposedOperations, ...profile.expose, ...pairing.expose],
+    devices,
   })
   return { handler: request => app.handler(request) }
 }

@@ -29,6 +29,10 @@ const ThreadsWorker = Cloudflare.Worker('NotrecodeThreads', {
     // Resolved at deploy time from the environment and bound as a `secret_text`: never in state, never in the repo.
     NOTRECODE_TOKEN: Config.Redacted('NOTRECODE_TOKEN'),
     NOTRECODE_PARTICIPANT: Config.String('NOTRECODE_PARTICIPANT').pipe(Config.withDefault('cloudflare-worker')),
+    // Pairing by code through this Worker's own relay room: off unless `on`, and then offers name NOTRECODE_RELAY_URL
+    // (`wss://<this worker's host>`), read from the environment so no address lives in the repository.
+    NOTRECODE_PAIRING: Config.String('NOTRECODE_PAIRING').pipe(Config.withDefault('off')),
+    NOTRECODE_RELAY_URL: Config.String('NOTRECODE_RELAY_URL').pipe(Config.withDefault('')),
   },
 })
 

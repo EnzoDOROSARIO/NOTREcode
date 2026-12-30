@@ -750,6 +750,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 18. ○ Small plugins and apps run on Cloudflare without redeploying the host: each has its own database, and I can update one, go back to an earlier version or try a change on a copy. missing: the plugin host itself; a proof loads seven built-in plugins unchanged in local workerd (poc/worker-plugin-host), nothing ran on a real account.
 19. ◐ An agent can look at an app that speaks the Fabric protocol: find it from its address, see its live version and files, and copy its source and shared data into a new folder without running any of it. The plugin is off until I turn it on. missing: a copy of an app of someone else's; looking at one and listing its files worked on 2026-12-27, the copy ran only against a small app of our own.
 20. ○ An agent works on Cloudflare while my computers are off, with any model I have an API key for, and "Runs on" says what it can and cannot do there. missing: a thread cannot choose it, stopping and going on after a restart are not proven there, and there are no files or shell; one turn without tools runs in local workerd against a test model server (deploy/test/agent-turn.system.test.ts, research/cloudflare-agents-2026-12-27.md).
+21. ◐ A phone pairs with my Cloudflare deployment by a code I compare and approve, then works there as itself, only on threads, until I revoke it; pairing is off until I turn it on. missing: a run on a real account, a backup and a rotation of the deployment's key, and pairing by link.
 
 ## 13. Security and trust
 

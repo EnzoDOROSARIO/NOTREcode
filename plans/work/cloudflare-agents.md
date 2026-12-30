@@ -52,8 +52,8 @@ What each can do, costs and leaves out is in [the research page](../../research/
 - [ ] What the local stores do not do yet, from the store step's own list, one row each:
   - [x] Pair by code in local workerd through the relay host and the object's SQLite store (ask b0v7h22f). `deploy/test/relay-host.system.test.ts` on a fleet host covers matching codes, eight waiting requests, five refusals, one approval per offer, reconnect, a thread created under the device ID, a denied operation and the device row and rendezvous after restart. ^cfag0011
         Resume step 1 with the participant kind across the thread and transport contracts.
-  - [ ] Put the store in the deployment's plugin set: its tables are migrated only in a fixture object today, so a deploy would not have them. The Worker profile then pairs single-use by default (`singleUse`), as the fixture does ^cfag0012
-  - [ ] Give the store readers: an operation or page that lists devices, shows the hands waiting and revokes one ^cfagread
+  - [x] Put the store in the deployment's plugin set, single use, opt-in (`NOTRECODE_PAIRING=on` with the `RELAY` binding): `deploy/src/pairing-profile.ts`, a device's own credential over HTTP in `deploy/src/device-auth.ts`; `deploy/test/worker-pairing.system.test.ts` pairs a device by code through the deployed entry, writes as it, refuses it outside its grant and after a revoke (fleet `a43f70774e5a0cbd`, with the six other deploy system files) ^cfag0012
+  - [x] Give the store readers: `devices.list`, `pairing.requests` and `devices.revoke` for the owner's token, never a device's; proven by the same test ^cfagread
   - [x] Issue a credential in the store itself, shown once. The relay plugin's store mints it (32 random bytes, kept only as
         its sha-256, a later hand-over replaces the hash); the `keep` that recorded a caller's credential belonged to the
         copy under `deploy/src/` that was removed. The object pairs through that store (`deploy/src/pairing-host.ts`), and
