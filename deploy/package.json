@@ -18,6 +18,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/relay": "workspace:*",

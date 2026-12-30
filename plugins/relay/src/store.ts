@@ -242,6 +242,9 @@ const maxRefusedRequests = 5
 /** Joiners one door parks at once. Beyond it the door answers nothing until the owner decides. */
 const maxPendingRequests = 5
 
+/** The most joiners a caller may let one door park: `code.waiting` is clamped to 1…this, so no caller lifts the bound. */
+const pendingRequestsCeiling = 16
+
 /** A request the owner has not decided yet, and what their decision made of it. */
 export interface PairingRequestRow {
   readonly id: string
@@ -456,7 +459,9 @@ const mintToken = Effect.gen(function* () {
 })
 
 /** Devices and pending pairings on the installation's own sqlite file, shared by `notre pair` and the serving process. */
-export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
+export const makeDeviceStore = (sql: SqlClient.SqlClient, code: { readonly waiting?: number; readonly singleUse?: boolean } = {}) => {
+  const waiting = code.waiting !== undefined && Number.isFinite(code.waiting) ? Math.trunc(code.waiting) : maxPendingRequests
+  const waitingLimit = Math.min(Math.max(waiting, 1), pendingRequestsCeiling)
   const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) => Effect.mapError(effect, storageFailure)
 
   /** The device columns every read selects, in one place: each one builds the same `Device`. */
@@ -672,7 +677,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           )
         const of = (status: string) => counts.find(row => row.status === status)?.count ?? 0
         if (of('refused') >= maxRefusedRequests) return undefined
-        if (of('pending') >= maxPendingRequests) return undefined
+        if (of('pending') >= waitingLimit) return undefined
         const id = yield* randomId('req_', 9)
         yield* sql`INSERT INTO relay_requests (id, door, did, name, code, status, created_at) VALUES (${id}, ${options.door}, ${options.did}, ${options.name}, ${options.sas}, 'pending', ${now})`
 
@@ -708,8 +713,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
       const now = yield* Clock.currentTimeMillis
       const rows = yield* run(
         (options.door === undefined
-          ? sql`${requestSelect} WHERE r.status = 'pending' ORDER BY r.created_at`
-          : sql`${requestSelect} WHERE r.status = 'pending' AND r.door = ${options.door} ORDER BY r.created_at`
+          ? sql`${requestSelect} WHERE r.status = 'pending' ORDER BY r.created_at, r.rowid`
+          : sql`${requestSelect} WHERE r.status = 'pending' AND r.door = ${options.door} ORDER BY r.created_at, r.rowid`
         ).pipe(Effect.flatMap(decodeRequests)),
       )
 
@@ -742,6 +747,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           now,
         })
         yield* sql`UPDATE relay_requests SET status = 'allowed', device_id = ${device.device.id} WHERE id = ${id}`
+        if (code.singleUse) {
+          // Keep the offer row for the approved channel to collect its answer. Close every other request in this transaction.
+          yield* sql`UPDATE relay_pairings SET kind = 'spent' WHERE id = ${row.door}`
+          yield* sql`UPDATE relay_requests SET status = 'refused' WHERE door = ${row.door} AND status = 'pending'`
+        }
 
         return { request: { ...requestOf(row, now), status: 'allowed' as const, deviceId: device.device.id }, device: device.device }
       }),

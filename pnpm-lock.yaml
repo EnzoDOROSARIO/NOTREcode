@@ -1410,6 +1410,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../packages/events-bus
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../plugins/federation
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel

@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./client": "./src/client.ts",
+    "./host": "./src/host.ts",
     "./hub": "./src/hub.ts",
     "./node": "./src/node.ts",
     "./carrier": "./src/carrier.ts",
