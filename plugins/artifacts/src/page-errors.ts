@@ -21,7 +21,7 @@ import {
  * on its own.
  */
 
-/** The different reports kept per page and day, newest first; any more are counted only. */
+/** The different reports kept per page and day, newest first; any more are counted only, as "and N more". */
 const linesKept = 5
 /** A page that fails in a loop stops being counted there: the line still says it kept failing. */
 const countCeiling = 9_999
@@ -54,11 +54,21 @@ const failureOf = (cause: { readonly message: string }) =>
 /** Today, as the server's clock reads it in UTC: a report and its count belong to one calendar day. */
 const today = Effect.map(Clock.currentTimeMillis, millis => new Date(millis).toISOString().slice(0, 10))
 
-/** Adds one report to what a page reported today: the same text counts again and moves first. */
-const withReport = (lines: ReadonlyArray<PageErrorLine>, report: Omit<PageErrorLine, 'count'>): ReadonlyArray<PageErrorLine> => {
-  const same = lines.find(line => line.kind === report.kind && line.text === report.text)
-  const others = lines.filter(line => line !== same)
-  return [{ ...report, count: Math.min((same?.count ?? 0) + 1, countCeiling) }, ...others].slice(0, linesKept)
+/** What a page reported on one day: how many different errors, and the last few of them. */
+type DayReports = Pick<PageErrors, 'count' | 'lines'>
+
+/**
+ * Adds one report to what a page reported today. The same text again, as every new open of the page sends it, adds to
+ * its line (`(3 times)`) and moves it first; only a different one adds to the day's count, so two faults read as two
+ * however often the page was opened. One that fell out of the kept lines counts again when it comes back.
+ */
+const withReport = (now: DayReports, report: Omit<PageErrorLine, 'count'>): DayReports => {
+  const same = now.lines.find(line => line.kind === report.kind && line.text === report.text)
+  const others = now.lines.filter(line => line !== same)
+  return {
+    count: same === undefined ? Math.min(now.count + 1, countCeiling) : now.count,
+    lines: [{ ...report, count: Math.min((same?.count ?? 0) + 1, countCeiling) }, ...others].slice(0, linesKept),
+  }
 }
 
 /** Control and direction characters a page could hide words with are dropped; a backtick could close the quote. */
@@ -68,9 +78,9 @@ const quotable = (text: string) => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace
 const toldText = (errors: PageErrors): string => {
   const kinds = { error: 'script error', rejection: 'promise nobody caught', blocked: 'blocked load' }
   const lines = errors.lines.map(line => `${kinds[line.kind]}${line.count > 1 ? ` (${line.count} times)` : ''}: ${quotable(line.text)}`)
-  const more = errors.count - errors.lines.reduce((sum, line) => sum + line.count, 0)
+  const more = errors.count - errors.lines.length
   return [
-    `The page "${errors.page}" reported ${errors.count === 1 ? '1 error' : `${errors.count} errors`} on ${errors.day}. What it reported, as the page wrote it:`,
+    `The page "${errors.page}" reported ${errors.count === 1 ? '1 error' : `${errors.count} different errors`} on ${errors.day}. What it reported, as the page wrote it:`,
     '```text',
     ...lines,
     ...(more > 0 ? [`and ${more} more`] : []),
@@ -95,7 +105,7 @@ export const makePageErrors = (sql: SqlClient.SqlClient) => {
       const day = yield* today
       const row = (yield* read(thread, page))[0]
       const now = row === undefined || row.day !== day ? { count: 0, lines: [] } : row
-      const next = { page, day, count: Math.min(now.count + 1, countCeiling), lines: withReport(now.lines, line) }
+      const next = { page, day, ...withReport(now, line) }
       const lines = JSON.stringify(next.lines)
       yield* sql`INSERT INTO artifact_page_errors (thread, page, day, count, lines) VALUES (${thread}, ${page}, ${day}, ${next.count}, ${lines})
         ON CONFLICT (thread, page) DO UPDATE SET day = excluded.day, count = excluded.count, lines = excluded.lines`

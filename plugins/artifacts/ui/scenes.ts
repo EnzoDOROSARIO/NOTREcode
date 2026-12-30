@@ -246,7 +246,7 @@ const tripErrors = {
     output: {
       page: 'trip',
       day: '2026-12-02',
-      count: 3,
+      count: 2,
       lines: [
         { kind: 'rejection', text: 'Error: no seats left on the ferry', count: 1 },
         { kind: 'error', text: 'ReferenceError: drawTheMap is not defined (line 1)', count: 2 },

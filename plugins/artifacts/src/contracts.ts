@@ -466,7 +466,7 @@ export const PageErrorLine = Schema.Struct({
 })
 export type PageErrorLine = typeof PageErrorLine.Type
 
-/** Today's reports of one page: their count, and the last few different ones, newest first. */
+/** Today's reports of one page: how many different ones, and the last few of them with how often each came, newest first. */
 export const PageErrors = Schema.Struct({
   page: Schema.String,
   day: Schema.String,
@@ -481,7 +481,7 @@ export const artifactsPageErrorsReport = defineOperation({
   exposure: ['default'],
   kind: 'mutation',
   description:
-    "Count one error a page drawn in a card reported (a script error, a promise nobody caught, a load its frame blocked) under that page and today's date. Called by the frame the server serves, never by the page; changes nothing else.",
+    "Count one error a page drawn in a card reported (a script error, a promise nobody caught, a load its frame blocked) under that page and today's date. The same report again, as each new open of the page sends it, adds to how often that one came, not to the count of different errors. Called by the frame the server serves, never by the page; changes nothing else.",
   input: Schema.Struct({
     ...PageAt,
     kind: PageErrorKind,
@@ -497,7 +497,7 @@ export const artifactsPageErrorsGet = defineOperation({
   id: 'artifacts.pageErrors.get',
   exposure: ['default'],
   kind: 'query',
-  description: 'What one page reported today: the count and the last few different reports, as the page wrote them. Read-only.',
+  description: 'What one page reported today: how many different errors, and the last few of them with how often each came, as the page wrote them. Read-only.',
   input: Schema.Struct(PageAt),
   output: PageErrors,
   error: ArtifactStorageFailure,

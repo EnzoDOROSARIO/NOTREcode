@@ -110,26 +110,26 @@ describe('the port of a page', () => {
         report('blocked', 'blocked by the frame: img-src https://example.com/a.png')
         report('error', 'x'.repeat(301))
         report('nonsense', 'not a kind')
-        const counted = yield* card.counted(count => count === 3)
+        const counted = yield* card.counted(count => count === 2)
         assert.deepStrictEqual(
           counted.lines.map(line => [line.kind, line.count]),
           [
             ['blocked', 1],
             ['error', 2],
           ],
-          'the same report counts again, the newest first; one too long or of no kind is not counted',
+          'the same report adds to its line, not to the count of different errors, the newest first; one too long or of no kind is not counted',
         )
         assert.strictEqual(counted.page, 'trip')
         frame.set('done/passport', true)
         yield* frame.gets(({ values }) => values['done/passport'] === true)
 
         const later = yield* open(device, { thread, artifact })
-        assert.strictEqual((yield* later.counted(count => count > 0)).count, 3)
+        assert.strictEqual((yield* later.counted(count => count > 0)).count, 2)
 
         const next = yield* store(kernel, thread, page({ continues: true }))
         const changed = yield* open(device, { thread, artifact: next })
         ;(yield* openFrame(changed.port)).receive({ type: 'notre.page-error', kind: 'rejection', text: 'Error: no route' })
-        assert.strictEqual((yield* changed.counted(count => count === 4)).page, 'trip')
+        assert.strictEqual((yield* changed.counted(count => count === 3)).page, 'trip')
       }),
     ),
   )

@@ -80,7 +80,7 @@ describe('the Media panel scenes', () => {
       for (const scene of ['artifacts-card-errors', 'artifacts-card-errors-phone']) {
         const kernel = kernelFor(scene)
         const read = yield* kernel.client.invoke(artifactsPageErrorsGet, { thread: 't1', artifact: `sha256:${'c'.repeat(64)}` })
-        assert.strictEqual(read.count, 3)
+        assert.strictEqual(read.count, 2, 'two different faults, one of them twice')
         assert.deepStrictEqual(
           read.lines.map(line => line.kind),
           ['rejection', 'error'],
