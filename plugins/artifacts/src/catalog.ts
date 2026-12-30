@@ -4,6 +4,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Artifact, ArtifactStorageFailure, artifactUri } from './contracts.ts'
 import { mediaReadsMigration } from './media-reads.ts'
+import { artifactPageErrorsMigration } from './page-errors.ts'
 import { artifactPagesMigration } from './pages.ts'
 
 export const catalogMigrations: ReadonlyArray<Migration> = [
@@ -52,6 +53,7 @@ export const catalogMigrations: ReadonlyArray<Migration> = [
     ),
   },
   artifactPagesMigration,
+  artifactPageErrorsMigration,
 ]
 
 const Row = Schema.Struct({

@@ -92,6 +92,46 @@ export const PageStateValues = Schema.Struct({
 })
 export type PageStateValues = typeof PageStateValues.Type
 
+/**
+ * What went wrong on a page, as the frame document reports it before the page runs: a script error, a promise nobody
+ * caught, a load the frame's policy blocked. Each is cut to 300 characters and at most 20 go out per load, so a page that
+ * fails in a loop cannot flood its card. The page shares the window and could forge one; it only ever adds to its own count.
+ */
+export const PageError = Schema.Struct({
+  type: Schema.Literal('notre.page-error'),
+  kind: Schema.Literals(['error', 'rejection', 'blocked']),
+  text: Schema.String.check(Schema.isMaxLength(300)),
+})
+export type PageError = typeof PageError.Type
+
+const errorScript = `(() => {
+  let left = 20
+  const textOf = value => {
+    if (value instanceof Error) return value.name + ': ' + value.message
+    try {
+      const json = JSON.stringify(value)
+      return json === undefined ? String(value) : json
+    } catch (error) {
+      return String(value)
+    }
+  }
+  const report = (kind, text) => {
+    if (left <= 0) return
+    left--
+    parent.postMessage({ type: 'notre.page-error', kind: kind, text: String(text).slice(0, 300) }, '*')
+  }
+  addEventListener('error', event => {
+    if (event instanceof ErrorEvent) {
+      report('error', (event.error instanceof Error ? textOf(event.error) : event.message) + (event.lineno ? ' (line ' + event.lineno + ')' : ''))
+      return
+    }
+    const target = event.target
+    if (target instanceof Element) report('blocked', 'could not load ' + (target.getAttribute('src') || target.getAttribute('href') || target.tagName.toLowerCase()))
+  }, true)
+  addEventListener('unhandledrejection', event => report('rejection', textOf(event.reason)))
+  addEventListener('securitypolicyviolation', event => report('blocked', 'blocked by the frame: ' + event.effectiveDirective + ' ' + (event.blockedURI || 'inline')))
+})()`
+
 const stateScript = `(() => {
   const listeners = []
   const localSets = new Map()
@@ -234,9 +274,9 @@ const stateScript = `(() => {
 
 const policyHead = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PageFrame.contentPolicy}">`
 
-/** A stored page as the frame's document: the no-network policy, the page's theme, its height reporter, the state bridge when a port is given, then the page. */
+/** A stored page as the frame's document: the no-network policy, the page's theme, its height reporter, the error reporter and the state bridge when a port is given, then the page. */
 const documentOf = (source: string, state: PageStatePort | undefined = undefined): string =>
-  `${policyHead}${themeStyle()}${heightReporter}${state === undefined ? '' : `<script>${stateScript}</script>`}${source}`
+  `${policyHead}${themeStyle()}${heightReporter}${state === undefined ? '' : `<script>${errorScript}</script><script>${stateScript}</script>`}${source}`
 
 const decodeFrameReady = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.Literal(PageFrame.readyType) }))
 const decodeFrameHeight = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.Literal('notre.frame-height'), height: Schema.Finite }))

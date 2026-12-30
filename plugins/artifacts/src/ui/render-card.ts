@@ -12,7 +12,7 @@ import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { Context, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
-import { artifactsGet } from '../contracts.ts'
+import { artifactsGet, artifactsPageErrorsTell } from '../contracts.ts'
 import { type PageStatePort, PageStatePortSchema, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { openPagePort } from './page-port.ts'
 
@@ -72,6 +72,12 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   Noticed: { notice: Schema.NullOr(Schema.String) },
   /** Plugin UI registered after the first frame: the diagram's slot item may have arrived. */
   RegistryChanged: { version: Schema.Int },
+  /** How many errors the page reported today, as the server counts them. */
+  ErrorsCounted: { count: Schema.Int },
+  /** The person pressed Tell the agent. */
+  Tell: {},
+  /** The reports were posted, or why not. */
+  Told: { error: Schema.String },
 })
 
 /** What the finished call stored; none while it has no result, or failed. */
@@ -97,6 +103,10 @@ class CardPage extends Context.Service<
     /** Opens it the first time; undefined where there is no thread to keep anything in. */
     readonly port: Effect.Effect<PageStatePort | undefined>
     readonly notices: Stream.Stream<string | null>
+    /** How many errors the page reported today; nothing where it keeps nothing. */
+    readonly errors: Stream.Stream<number>
+    /** Posts them as the person's message; fails with what to do next. */
+    readonly tell: Effect.Effect<void, string>
   }
 >()('artifacts/ui/CardPage') {
   static readonly layer = Layer.effect(
@@ -109,7 +119,8 @@ class CardPage extends Context.Service<
       // The thread this card is drawn in, never one the stored page or the call names.
       const thread = params['threadId'] ?? ''
       const stored = storedOf(params)
-      if (thread === '' || Option.isNone(stored)) return { port: Effect.succeed(undefined), notices: Stream.empty }
+      if (thread === '' || Option.isNone(stored))
+        return { port: Effect.succeed(undefined), notices: Stream.empty, errors: Stream.empty, tell: Effect.fail('This card has no thread to post in.') }
       // Not interruptible: a load that is replaced meanwhile would leave a half opened one in the card's scope.
       const opened = yield* openPagePort({ thread, artifact: stored.value.id }).pipe(
         Effect.provideService(KernelClient, client),
@@ -118,7 +129,18 @@ class CardPage extends Context.Service<
         Effect.cached,
       )
 
-      return { port: Effect.map(opened, ({ port }) => port), notices: Stream.unwrap(Effect.map(opened, ({ notice }) => notice)) }
+      return {
+        port: Effect.map(opened, ({ port }) => port),
+        notices: Stream.unwrap(Effect.map(opened, ({ notice }) => notice)),
+        errors: Stream.unwrap(Effect.map(opened, ({ errors }) => errors)).pipe(
+          Stream.map(read => read?.count ?? 0),
+          Stream.changes,
+        ),
+        tell: client.invoke(artifactsPageErrorsTell, { thread, artifact: stored.value.id }).pipe(
+          Effect.asVoid,
+          Effect.mapError(error => `${describeError(error)}.`),
+        ),
+      }
     }),
   )
 }
@@ -163,6 +185,17 @@ export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', 
           }),
         )
     }),
+  )
+}
+
+/** Posts what the page reported, once the person pressed Tell the agent. */
+export class TellAgent extends Command.Service<TellAgent>()('artifact-card/TellAgent', { args: {}, success: RenderCardMessage, mode: 'queue' }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      CardPage,
+      page => () =>
+        page.tell.pipe(Effect.match({ onSuccess: () => RenderCardMessage.Told({ error: '' }), onFailure: error => RenderCardMessage.Told({ error }) })),
+    ),
   )
 }
 
@@ -226,6 +259,10 @@ const RenderCardModel = Schema.Struct({
   fullScreen: Schema.Boolean,
   registry: Schema.Int,
   notice: Schema.NullOr(Schema.String),
+  /** Errors the page reported today, and what became of Tell the agent since the count last changed. */
+  errors: Schema.Int,
+  told: Schema.Literals(['no', 'telling', 'told', 'failed']),
+  toldError: Schema.String,
 })
 type RenderCardModel = typeof RenderCardModel.Type
 
@@ -271,14 +308,50 @@ const noticeLine = RenderCardDef.fragment((h, notice: string | null) =>
       ),
 )
 
+const errorCount = (count: number) => (count === 1 ? '1 error' : `${count.toLocaleString('en')} errors`)
+
+/**
+ * What the page reported today, under the card, with the one button that sends it: nothing reaches the agent on its own.
+ * The page cannot draw here, so it cannot press it either.
+ */
+const errorLine = RenderCardDef.fragment((h, model: RenderCardModel) =>
+  model.errors === 0
+    ? []
+    : h.div
+        .attr('data-artifact-errors', String(model.errors))
+        .class(styles.notice)
+        .children(
+          h.p
+            .attr('role', 'status')
+            .class(styles.noticeText)
+            .children(
+              model.told === 'told'
+                ? `The page reported ${errorCount(model.errors)} today. The agent was told.`
+                : `The page reported ${errorCount(model.errors)} today.`,
+            ),
+          model.told === 'failed' ? h.p.attr('role', 'alert').class(inlineError).children(model.toldError) : [],
+          model.told === 'told'
+            ? []
+            : Button(h, { props: { type: 'button', disabled: model.told === 'telling' }, onPress: RenderCardMessage.Tell() })
+                .attr('data-artifact-tell-agent', '')
+                .class(buttonClasses.secondarySm)
+                .children(model.told === 'telling' ? 'Telling the agent…' : 'Tell the agent'),
+        ),
+)
+
 export const RenderCardNoDeps = RenderCardDef.make({
-  init: $ => $.set({ card: null, loading: true, error: '', fullScreen: false, registry: 0, notice: null }).run(LoadCard.make()),
+  init: $ =>
+    $.set({ card: null, loading: true, error: '', fullScreen: false, registry: 0, notice: null, errors: 0, told: 'no', toldError: '' }).run(LoadCard.make()),
   update: {
     Loaded: ($, { card }) => $.evolve({ card, loading: false, error: '', fullScreen: false }),
     Failed: ($, { message }) => $.evolve({ loading: false, error: message }),
     Fullscreen: ($, { open }) => $.evolve({ fullScreen: open }),
     Noticed: ($, { notice }) => $.evolve({ notice }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+    // A new count is news the agent was not told yet.
+    ErrorsCounted: ($, { count }) => $.evolve({ errors: count, told: 'no', toldError: '' }),
+    Tell: $ => $.evolve({ told: 'telling', toldError: '' }).run(TellAgent.make()),
+    Told: ($, { error }) => $.evolve({ told: error === '' ? 'told' : 'failed', toldError: error }),
   },
   subscriptions: ({ model }) => [
     model.card?.kind === 'mermaid'
@@ -289,6 +362,12 @@ export const RenderCardNoDeps = RenderCardDef.make({
       : Subscription.make(
           'notice',
           Stream.unwrap(Effect.map(CardPage, page => page.notices)).pipe(Stream.map(notice => RenderCardMessage.Noticed({ notice }))),
+        ),
+    model.card?.state === undefined
+      ? false
+      : Subscription.make(
+          'errors',
+          Stream.unwrap(Effect.map(CardPage, page => page.errors)).pipe(Stream.map(count => RenderCardMessage.ErrorsCounted({ count }))),
         ),
   ],
   view: (h, model: RenderCardModel) => {
@@ -313,6 +392,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
           ),
           model.fullScreen ? [] : body(h, card, false),
           model.fullScreen ? [] : noticeLine(h, model.notice),
+          model.fullScreen ? [] : errorLine(h, model),
         ),
       model.fullScreen
         ? h.div
@@ -332,6 +412,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
               ),
               body(h, card, true),
               noticeLine(h, model.notice),
+              errorLine(h, model),
             )
         : [],
     )
@@ -342,6 +423,8 @@ export const RenderCardNoDeps = RenderCardDef.make({
 export const RenderCardEvents = IslandEvents
 
 /** Per instance: each card reads its own tool call's params (a shared layer would read the first card's for all). */
-export const ArtifactRenderCard = RenderCardNoDeps.pipe(Component.provide([LoadCard.layer.pipe(Layer.provideMerge(CardPage.layer))], { local: true }))
+export const ArtifactRenderCard = RenderCardNoDeps.pipe(
+  Component.provide([Layer.mergeAll(LoadCard.layer, TellAgent.layer).pipe(Layer.provideMerge(CardPage.layer))], { local: true }),
+)
 
 export default { component: ArtifactRenderCard, events: RenderCardEvents } satisfies IslandModule

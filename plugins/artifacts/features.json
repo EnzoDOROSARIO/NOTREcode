@@ -261,13 +261,13 @@
     {
       "id": "render-card",
       "title": "A stored page or diagram drawn under its tool row",
-      "summary": "When an agent stores a page (text/html) or a Mermaid diagram (text/vnd.mermaid) with artifacts.put, the web timeline draws it under that tool row: a page in a sandboxed frame with no network and no reach into the page, a diagram through the diagrams plugin's local renderer, or its source while that plugin is off. Open full screen covers the page; Escape or Close full screen returns. A page whose head names it with a `notre-page` tag keeps what people set on it: a tick is still there after a reload, shows in every browser that has the thread open, and stays on the right thing when the agent stores a changed version; the older card then says that a newer one took over. This needs the shared-panels plugin, which is on by default. Any other artifact draws nothing. Turn it off with the artifacts `cards` setting.",
+      "summary": "When an agent stores a page (text/html) or a Mermaid diagram (text/vnd.mermaid) with artifacts.put, the web timeline draws it under that tool row: a page in a sandboxed frame with no network and no reach into the page, a diagram through the diagrams plugin's local renderer, or its source while that plugin is off. Open full screen covers the page; Escape or Close full screen returns. A page whose head names it with a `notre-page` tag keeps what people set on it: a tick is still there after a reload, shows in every browser that has the thread open, and stays on the right thing when the agent stores a changed version; the older card then says that a newer one took over. This needs the shared-panels plugin, which is on by default. When the page's own scripts fail (an error, a promise nobody caught, a load its frame blocked), the card says how many it reported today, and **Tell the agent** posts them to the thread as the person's message, quoted as the page's text. Any other artifact draws nothing. Turn it off with the artifacts `cards` setting.",
       "surfaces": ["web"],
-      "operations": ["artifacts.put", "artifacts.get"],
+      "operations": ["artifacts.put", "artifacts.get", "artifacts.pageErrors.get", "artifacts.pageErrors.report", "artifacts.pageErrors.tell"],
       "settings": ["artifacts.cards"],
       "evidence": {
         "web": {
-          "scenes": ["artifacts-card-page", "artifacts-card-diagram", "artifacts-card-phone"],
+          "scenes": ["artifacts-card-page", "artifacts-card-diagram", "artifacts-card-phone", "artifacts-card-errors", "artifacts-card-errors-phone"],
           "screenshots": ["plugins/artifacts/artifacts/cards-desktop-01-page.png", "plugins/artifacts/artifacts/cards-phone-01-page.png"],
           "recordings": []
         }

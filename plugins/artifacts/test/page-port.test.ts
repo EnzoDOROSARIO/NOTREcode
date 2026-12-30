@@ -11,7 +11,7 @@ import type { PageStatePort, PageStateValues } from '@notrecode/web-plugin/sandb
 import { Effect, Exit, Option, Queue, type Schema, Scope, Stream } from 'effect'
 import { type Device, makeDevice } from '../../shared-panels/test/device.ts'
 import { readersPlugin } from '../../shared-panels/test/readers-plugin.ts'
-import { artifactsPut } from '../src/contracts.ts'
+import { artifactsPut, type PageErrors } from '../src/contracts.ts'
 import { openPagePort } from '../src/ui/page-port.ts'
 import { alice, artifactsKernel, scratch } from './harness.ts'
 
@@ -35,10 +35,13 @@ const trip = Effect.gen(function* () {
 /** The port of one card on a device. */
 const open = Effect.fnUntraced(function* (device: Device, at: { readonly thread: string; readonly artifact: string }) {
   const scope = yield* Effect.acquireRelease(Scope.make(), made => Scope.close(made, Exit.void))
-  const { port, notice } = yield* openPagePort(at).pipe(Effect.provideService(KernelClient, device.client), Scope.provide(scope))
+  const { port, notice, errors } = yield* openPagePort(at).pipe(Effect.provideService(KernelClient, device.client), Scope.provide(scope))
 
   return {
     port,
+    /** Waits until the count the server holds for the page passes. */
+    counted: (test: (count: number) => boolean) =>
+      Effect.map(Stream.runHead(Stream.filter(errors, (read): read is PageErrors => read !== null && test(read.count))), found => Option.getOrThrow(found)),
     /** Waits until the notice is one of these, and returns it. */
     notice: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(notice, test)), Option.getOrThrow),
     close: Scope.close(scope, Exit.void),
@@ -87,6 +90,44 @@ const saved = (kernel: KernelShape, thread: string) =>
 const run = <A, E>(test: Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) => test.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('the port of a page', () => {
+  it.live('counts what the frame reported per page, not per load: a card opened later reads it, a new version adds to it, values keep going', () =>
+    run(
+      Effect.gen(function* () {
+        const { kernel, thread, artifact } = yield* trip
+        const device = yield* makeDevice(kernel)
+        const card = yield* open(device, { thread, artifact })
+        const frame = yield* openFrame(card.port)
+        const report = (kind: string, text: string) => frame.receive({ type: 'notre.page-error', kind, text })
+        yield* card.counted(count => count === 0)
+        report('error', 'TypeError: list is undefined (line 4)')
+        report('error', 'TypeError: list is undefined (line 4)')
+        report('blocked', 'blocked by the frame: img-src https://example.com/a.png')
+        report('error', 'x'.repeat(301))
+        report('nonsense', 'not a kind')
+        const counted = yield* card.counted(count => count === 3)
+        assert.deepStrictEqual(
+          counted.lines.map(line => [line.kind, line.count]),
+          [
+            ['blocked', 1],
+            ['error', 2],
+          ],
+          'the same report counts again, the newest first; one too long or of no kind is not counted',
+        )
+        assert.strictEqual(counted.page, 'trip')
+        frame.set('done/passport', true)
+        yield* frame.gets(({ values }) => values['done/passport'] === true)
+
+        const later = yield* open(device, { thread, artifact })
+        assert.strictEqual((yield* later.counted(count => count > 0)).count, 3)
+
+        const next = yield* store(kernel, thread, page({ continues: true }))
+        const changed = yield* open(device, { thread, artifact: next })
+        ;(yield* openFrame(changed.port)).receive({ type: 'notre.page-error', kind: 'rejection', text: 'Error: no route' })
+        assert.strictEqual((yield* changed.counted(count => count === 4)).page, 'trip')
+      }),
+    ),
+  )
+
   it.live('brings a set to the frame of another device, and to a port opened afterwards', () =>
     run(
       Effect.gen(function* () {

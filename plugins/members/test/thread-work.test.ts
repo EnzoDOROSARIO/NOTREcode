@@ -157,6 +157,7 @@ const posting = ({ id, draft, board }: On): ReadonlyArray<Call> => [
   ['drafts.append', { draftId: draft, text: 'words' }],
   ['sharedPanels.set', { thread: id, kind: 'page', id: 'none', changes: [{ key: 'one', value: true }], write: { client: 'phone', count: 1 } }],
   ['sharedPanels.change', { thread: id, kind: 'page', id: 'none', changes: [{ key: 'agent/one', value: true, revision: 0 }] }],
+  ['artifacts.pageErrors.tell', { thread: id, artifact: 'sha256:0000000000000000000000000000000000000000000000000000000000000000' }],
   ['notreui.card.open', { threadId: id, cardKey: 'id:one' }],
   ['threads.side.promote', { thread: id, messageIds: ['none'] }],
 ]
@@ -164,6 +165,11 @@ const reading = ({ id, board }: On): ReadonlyArray<Call> => [
   ...looking(board),
   ['notreui.saved.save', { threadId: id, source: 'root = Card("One", [])' }],
   ['viewer.open', { thread: id, sourceText: 'words' }],
+  ['artifacts.pageErrors.get', { thread: id, artifact: 'sha256:0000000000000000000000000000000000000000000000000000000000000000' }],
+  [
+    'artifacts.pageErrors.report',
+    { thread: id, artifact: 'sha256:0000000000000000000000000000000000000000000000000000000000000000', kind: 'error', text: 'x is not defined' },
+  ],
   ['threads.side.open', { thread: id }],
   ['threads.side.ask', { thread: id, text: 'Which table?' }],
 ]

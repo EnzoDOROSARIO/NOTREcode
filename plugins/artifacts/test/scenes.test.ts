@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { messagesList } from '@notrecode/threads/contracts'
-import { artifactsGet, artifactsMedia } from '../src/contracts.ts'
+import { artifactsGet, artifactsMedia, artifactsPageErrorsGet } from '../src/contracts.ts'
 import scenes from '../ui/scenes.ts'
 
 /** The Media panel's scenes (`plugins/artifacts/ui/scenes.ts`) answer its reads through their Schemas. */
@@ -18,6 +18,8 @@ describe('the Media panel scenes', () => {
   it('declares the entry states, a phone viewport and the all-threads panel', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/artifacts/ui/scenes.ts', scenes }]), [
       'artifacts-card-diagram',
+      'artifacts-card-errors',
+      'artifacts-card-errors-phone',
       'artifacts-card-page',
       'artifacts-card-phone',
       'artifacts-empty',
@@ -68,6 +70,21 @@ describe('the Media panel scenes', () => {
         const read = yield* kernel.client.invoke(artifactsGet, { id: `sha256:${'c'.repeat(64)}`, include: 'text', maxChars: 200_000 })
         assert.strictEqual(read.artifact.mediaType, mediaType)
         assert.isNotNull(read.text)
+        assert.deepStrictEqual(kernel.refusedCalls(), [])
+      }
+    }),
+  )
+
+  it.effect('the page errors scenes decode as artifacts.pageErrors.get: the card reads a count and the reports behind it', () =>
+    Effect.gen(function* () {
+      for (const scene of ['artifacts-card-errors', 'artifacts-card-errors-phone']) {
+        const kernel = kernelFor(scene)
+        const read = yield* kernel.client.invoke(artifactsPageErrorsGet, { thread: 't1', artifact: `sha256:${'c'.repeat(64)}` })
+        assert.strictEqual(read.count, 3)
+        assert.deepStrictEqual(
+          read.lines.map(line => line.kind),
+          ['rejection', 'error'],
+        )
         assert.deepStrictEqual(kernel.refusedCalls(), [])
       }
     }),

@@ -1196,6 +1196,7 @@
     "agents mail": "the fixture cannot answer id",
     "agents threads": "the fixture cannot answer handle",
     "artifacts get": "the fixture cannot answer id",
+    "artifacts page-errors get": "the fixture cannot answer thread and artifact: it stores no page",
     "checkpoints diff": "the fixture cannot answer the checkpoints.diff operation (not registered in this boot)",
     "checkpoints list": "the fixture cannot answer the checkpoints.list operation (not registered in this boot)",
     "code actions": "the fixture cannot answer the code.actions operation (not registered in this boot)",

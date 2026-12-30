@@ -54,6 +54,9 @@ import {
   artifactIdOf,
   artifactUri,
   operations,
+  artifactsPageErrorsGet,
+  artifactsPageErrorsReport,
+  artifactsPageErrorsTell,
 } from './contracts.ts'
 import { readDelivery } from './deliver.ts'
 import { makeHandles } from './handles.ts'
@@ -347,6 +350,34 @@ const exposures = exposeTools({
     },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
     { _tag: 'Internal', operation: artifactsMaterialize.id, reason: 'materializes an upload into the thread workspace for shell and file tools' },
+    {
+      _tag: 'Internal',
+      operation: artifactsPageErrorsReport.id,
+      reason: 'the frame the server serves counts what the page in it reported; artifacts.pageErrors.get reads the count',
+    },
+    {
+      _tag: 'Tool',
+      operation: artifactsPageErrorsGet.id,
+      title: 'Read what a page reported today',
+      readOnly: true,
+      render: {
+        _tag: 'Table',
+        rows: 'lines',
+        columns: [
+          { label: 'KIND', value: '{kind}' },
+          { label: 'TIMES', value: '{count}' },
+          { label: 'REPORT', value: '{text}' },
+        ],
+        empty: 'the page reported nothing today',
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: artifactsPageErrorsTell.id,
+      title: 'Tell the agent what a page reported',
+      readOnly: false,
+      render: { _tag: 'Text', lines: [{ status: 'posted {told} reports to the thread' }] },
+    },
   ],
 })
 

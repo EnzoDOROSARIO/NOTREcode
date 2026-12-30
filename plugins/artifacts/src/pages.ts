@@ -7,6 +7,7 @@ import type { Migration } from '@notrecode/storage'
 import { Array, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { artifactsGet, artifactsPut, ArtifactStorageFailure } from './contracts.ts'
+import { makePageErrors, pageErrorContributions } from './page-errors.ts'
 
 /**
  * Pages that keep what people set on them. A stored HTML page that names itself with a `notre-page` tag is noted here
@@ -130,12 +131,13 @@ export const makeArtifactPages = (sql: SqlClient.SqlClient) => {
     Effect.withSpan('artifacts pages unsettled'),
   )
 
-  /** Removes the page names of threads deleted for good, and their notes. */
+  /** Removes the page names of threads deleted for good, their notes and what their pages reported. */
   const remove = Effect.fn('artifacts pages remove')(
     function* (threads: ReadonlyArray<string>) {
       if (!Array.isReadonlyArrayNonEmpty(threads)) return
       yield* sql`DELETE FROM artifact_page WHERE ${sql.in('thread', threads)}`
       yield* sql`DELETE FROM artifact_page_purging WHERE ${sql.in('thread', threads)}`
+      yield* sql`DELETE FROM artifact_page_errors WHERE ${sql.in('thread', threads)}`
     },
     sql.withTransaction,
     Effect.mapError(failureOf),
@@ -178,7 +180,8 @@ const pageTagOfStored = Effect.fn('artifacts read page tag')(function* (id: stri
 
 /** What the artifacts plugin adds for its pages: their names on every put, the panel they share, and their removal. */
 export const artifactPages = Effect.gen(function* () {
-  const store = makeArtifactPages(yield* SqlClient.SqlClient)
+  const sql = yield* SqlClient.SqlClient
+  const store = makeArtifactPages(sql)
   const purge = followThreadPurge({ plugin: 'artifacts', kept: 'names of pages', operations: { purge: 'threads.purge', read: 'threads.get' }, notes: store })
   yield* purge.resume
 
@@ -232,6 +235,7 @@ export const artifactPages = Effect.gen(function* () {
               return found.newest ? { panel: found.page } : { panel: found.page, closed: 'A newer version of this page is below' }
             }),
     }),
+    ...pageErrorContributions(makePageErrors(sql), store.pageOf),
     purge.contribution,
   ]
 })

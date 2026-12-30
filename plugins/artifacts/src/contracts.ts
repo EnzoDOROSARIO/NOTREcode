@@ -446,6 +446,83 @@ export const artifactsCopyNamed = defineOperation({
   error: Schema.Union([ArtifactNamedUnread, ArtifactStorageFailure]),
 })
 
+/** What a page reported: a script error, a promise nobody caught, or a load its frame blocked. */
+export const PageErrorKind = Schema.Literals(['error', 'rejection', 'blocked'])
+export type PageErrorKind = typeof PageErrorKind.Type
+
+/** How much of one report is kept and told: the frame cuts it there, and the server keeps no more. */
+export const pageErrorChars = 300
+
+const PageAt = {
+  thread: Schema.NonEmptyString.annotate({ description: 'The thread the page was posted in.' }),
+  artifact: ArtifactId.annotate({ description: 'The stored page, as its card names it.' }),
+}
+
+/** One kind of report of a page today: how often it came and its text, as the page wrote it. */
+export const PageErrorLine = Schema.Struct({
+  kind: PageErrorKind,
+  text: Schema.String.check(Schema.isMaxLength(pageErrorChars)),
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+})
+export type PageErrorLine = typeof PageErrorLine.Type
+
+/** Today's reports of one page: their count, and the last few different ones, newest first. */
+export const PageErrors = Schema.Struct({
+  page: Schema.String,
+  day: Schema.String,
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  lines: Schema.Array(PageErrorLine),
+})
+export type PageErrors = typeof PageErrors.Type
+
+export const artifactsPageErrorsReport = defineOperation({
+  id: 'artifacts.pageErrors.report',
+  // The card's island calls it from the page: an operation the page's connection is not served takes the card out of its slot.
+  exposure: ['default'],
+  kind: 'mutation',
+  description:
+    "Count one error a page drawn in a card reported (a script error, a promise nobody caught, a load its frame blocked) under that page and today's date. Called by the frame the server serves, never by the page; changes nothing else.",
+  input: Schema.Struct({
+    ...PageAt,
+    kind: PageErrorKind,
+    text: Schema.String.check(Schema.isMaxLength(pageErrorChars)).annotate({ description: 'The report as the page wrote it, cut short by the frame.' }),
+  }),
+  output: PageErrors,
+  error: ArtifactStorageFailure,
+  // Only the count changes: a write that names nothing would make every card read again, its frame reload and report again.
+  invalidates: ['artifacts.pageErrors.get'],
+})
+
+export const artifactsPageErrorsGet = defineOperation({
+  id: 'artifacts.pageErrors.get',
+  exposure: ['default'],
+  kind: 'query',
+  description: 'What one page reported today: the count and the last few different reports, as the page wrote them. Read-only.',
+  input: Schema.Struct(PageAt),
+  output: PageErrors,
+  error: ArtifactStorageFailure,
+})
+
+/** The page's reports could not be posted to its thread: the person may not post there, or the thread refused it. */
+export class PageErrorsNotTold extends Schema.TaggedError<PageErrorsNotTold>()('PageErrorsNotTold', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const artifactsPageErrorsTell = defineOperation({
+  id: 'artifacts.pageErrors.tell',
+  exposure: ['default'],
+  kind: 'mutation',
+  personOnly: "press Tell the agent under the page's card yourself",
+  description:
+    "Post what one page reported today to its thread as the person's message, the reports quoted as the page's own text, so the agent that wrote the page reads them. Only a person runs it, from the page's card.",
+  input: Schema.Struct(PageAt),
+  output: Schema.Struct({ told: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  error: Schema.Union([PageErrorsNotTold, ArtifactStorageFailure]),
+  // The message it posts reaches the timeline through the thread's own feed.
+  invalidates: ['artifacts.pageErrors.get'],
+})
+
 export const operations = [
   artifactsPut,
   artifactsDeliver,
@@ -461,4 +538,7 @@ export const operations = [
   artifactsOpen,
   artifactsMedia,
   artifactsCopyNamed,
+  artifactsPageErrorsReport,
+  artifactsPageErrorsGet,
+  artifactsPageErrorsTell,
 ] as const

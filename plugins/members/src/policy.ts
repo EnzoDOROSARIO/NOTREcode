@@ -115,6 +115,9 @@ export const defaultOperationRights = {
   'sharedPanels.look': 'read',
   'sharedPanels.show': 'read',
   'sharedPanels.kinds': 'read',
+  // What a page in the thread reported: every reader's frame counts it, and everyone who reads the thread sees the count.
+  'artifacts.pageErrors.get': 'read',
+  'artifacts.pageErrors.report': 'read',
   'thread.pullRequest.list': 'read',
   'prCockpit.threads.pullRequests': 'read',
   'deviceCockpit.accessibility.read': 'read',
@@ -281,6 +284,8 @@ export const defaultOperationRights = {
   'sharedPanels.set': 'queue',
   // The agent's own values in a shared panel: the same right as `sharedPanels.set`.
   'sharedPanels.change': 'queue',
+  // Posts the page's reports as the person's message: the right to post.
+  'artifacts.pageErrors.tell': 'queue',
   // Copies what an older version kept of a card into its shared panels: a write, like `whiteboard.open`.
   'notreui.card.open': 'queue',
   'questions.ask': 'steer',

@@ -1,6 +1,7 @@
-import type { KernelClient } from '@notrecode/web-plugin/client'
-import { PageStateOn, type PageStatePort, PageStateSet, type PageStateValues } from '@notrecode/web-plugin/sandboxed-page'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageError, PageStateOn, type PageStatePort, PageStateSet, type PageStateValues } from '@notrecode/web-plugin/sandboxed-page'
 import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { artifactsPageErrorsGet, artifactsPageErrorsReport, type PageErrors } from '../contracts.ts'
 import { type Cause, Effect, Equal, Fiber, Match, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 
 /** What connects `notre.state` in the frames of one page to the shared panel that keeps its values. */
@@ -8,6 +9,8 @@ interface PagePort {
   readonly port: PageStatePort
   /** The one line to show under the page, null while there is nothing to tell. */
   readonly notice: Stream.Stream<string | null>
+  /** What the page reported today, as the server counts it; null until it was read, or when it could not be. */
+  readonly errors: Stream.Stream<PageErrors | null>
 }
 
 interface Frame {
@@ -31,12 +34,14 @@ type Job =
   | { readonly _tag: 'Set'; readonly frame: Frame; readonly set: PageStateSet }
   | { readonly _tag: 'Changed' }
   | { readonly _tag: 'Scripts'; readonly run: boolean }
+  | { readonly _tag: 'Reported'; readonly error: PageError }
 
 const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'
 const notKept = 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.'
 
 const decodeOn = Schema.decodeUnknownOption(PageStateOn)
 const decodeSet = Schema.decodeUnknownOption(PageStateSet)
+const decodeError = Schema.decodeUnknownOption(PageError)
 
 /**
  * Opens the shared panel of a stored page for the frames that draw it. The panel is named by the arguments alone: what a
@@ -50,6 +55,14 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
   // One queue for all frames, so what the inline frame set is in the panel before the full screen frame is answered.
   const jobs = yield* Queue.unbounded<Job, Cause.Done>()
   const scriptsRun = yield* SubscriptionRef.make(true)
+  const client = yield* KernelClient
+  const errors = yield* SubscriptionRef.make<PageErrors | null>(null)
+  // What the page reported before this card opened, today: a page that failed on its last open says so at once.
+  yield* client.invoke(artifactsPageErrorsGet, at).pipe(
+    Effect.flatMap(read => SubscriptionRef.set(errors, read)),
+    Effect.ignore,
+    Effect.forkScoped,
+  )
   const asked = new Set<Frame>()
 
   const differences = (known: Map<string, Schema.Json | undefined>, values: Readonly<Record<string, Schema.Json>>) => {
@@ -104,6 +117,12 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
       },
       Changed: () => post(asked),
       Scripts: ({ run }) => SubscriptionRef.set(scriptsRun, run),
+      // A report the server did not count is dropped: the count is a hint for the person, never a record.
+      Reported: ({ error }) =>
+        client.invoke(artifactsPageErrorsReport, { ...at, kind: error.kind, text: error.text }).pipe(
+          Effect.flatMap(counted => SubscriptionRef.set(errors, counted)),
+          Effect.ignore,
+        ),
     })
 
   yield* panel.values.pipe(
@@ -127,6 +146,11 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
               Queue.offerUnsafe(jobs, { _tag: 'Asked', frame })
               return
             }
+            const reported = decodeError(data)
+            if (Option.isSome(reported)) {
+              Queue.offerUnsafe(jobs, { _tag: 'Reported', error: reported.value })
+              return
+            }
             const set = decodeSet(data)
             // A page that has no values yet cannot know what it changes.
             if (Option.isSome(set) && frame.answered) Queue.offerUnsafe(jobs, { _tag: 'Set', frame, set: set.value })
@@ -148,5 +172,6 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
       }),
       Stream.changesWith((one, two) => one === two),
     ),
+    errors: SubscriptionRef.changes(errors),
   }
 })

@@ -7,7 +7,7 @@ import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { type PageStatePort, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect, Option, Schema } from 'effect'
 import { renderCardSlot } from '../src/ui-metadata.ts'
-import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps } from '../src/ui/render-card.ts'
+import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps, TellAgent } from '../src/ui/render-card.ts'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row: a stored page in a sandboxed, no-network frame, a diagram
@@ -155,6 +155,41 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
+  it.effect('what the page reported is one line with Tell the agent, which only a press runs; a new count asks again', () =>
+    Effect.gen(function* () {
+      const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const shown = { label: 'plan.html', html: source, state: port }
+      const line = Locator.attr('data-artifact-errors')
+      const tell = Locator.attr('data-artifact-tell-agent')
+      const s = yield* HtmlScene.make(RenderCardNoDeps, {})
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
+        .expectMount(SandboxedPage.drawn({ ...shown, fit: { min: 48, max: 360 } }))
+        .expect(line)
+        .toBeAbsent()
+      s.subscription('errors', RenderCardMessage.ErrorsCounted({ count: 3 }))
+        .expect(Locator.inside(line, Locator.attr('role', 'status')))
+        .toHaveText('The page reported 3 errors today.')
+        .expect(tell)
+        .toHaveText('Tell the agent')
+      s.click(tell).expect(tell).toHaveText('Telling the agent…')
+      s.resolve(TellAgent, RenderCardMessage.Told({ error: '' }))
+        .expect(Locator.inside(line, Locator.attr('role', 'status')))
+        .toHaveText('The page reported 3 errors today. The agent was told.')
+        .expect(tell)
+        .toBeAbsent()
+      s.subscription('errors', RenderCardMessage.ErrorsCounted({ count: 4 }))
+        .expect(tell)
+        .toHaveText('Tell the agent')
+      s.click(tell)
+      s.resolve(TellAgent, RenderCardMessage.Told({ error: 'You may not post in this thread.' }))
+        .expect(Locator.inside(line, Locator.attr('role', 'alert')))
+        .toHaveText('You may not post in this thread.')
+        .expect(tell)
+        .toHaveText('Tell the agent')
+    }),
+  )
+
   it.effect('a line that names a command has its button, inline and in full screen, and a line that names none has no button', () =>
     Effect.gen(function* () {
       const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
@@ -188,7 +223,7 @@ describe('the page and diagram card on Effect UI', () => {
     Effect.sync(() => {
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
       const card = { kind: 'html', title: 'plan.html', source: '<p>Checklist</p>', truncated: false } as const
-      const rest = { loading: false, error: '', fullScreen: false, registry: 0, notice: null }
+      const rest = { loading: false, error: '', fullScreen: false, registry: 0, notice: null, errors: 0, told: 'no', toldError: '' } as const
       // How `notre serve --hot` and the dev server both keep a card's state: written as JSON, or not kept at all.
       const kept = Schema.encodeOption(Schema.toCodecJson(RenderCardNoDeps.model))
       assert.isTrue(Option.isSome(kept({ ...rest, card })))

@@ -235,6 +235,27 @@ const releasePage =
   '<main style="padding:16px"><h1 style="margin:0 0 8px;font-size:18px">Header fix: release plan</h1>' +
   '<ol><li>Collapse the nav under 640 px</li><li>Keep the search field 44 px tall</li><li>Ship behind the flag, then remove it</li></ol></main>'
 
+/** A page that keeps its ticks, and what it reported today: one error twice and one promise nobody caught. */
+const tripPage =
+  '<head><meta name="notre-page" content="trip"></head><main style="padding:16px"><h1 style="margin:0 0 8px;font-size:18px">Trip plan</h1>' +
+  '<p>Day one: the harbour. Day two: the hills.</p></main>'
+const tripErrors = {
+  operation: 'artifacts.pageErrors.get',
+  reply: {
+    ok: true as const,
+    output: {
+      page: 'trip',
+      day: '2026-12-02',
+      count: 3,
+      lines: [
+        { kind: 'rejection', text: 'Error: no seats left on the ferry', count: 1 },
+        { kind: 'error', text: 'ReferenceError: drawTheMap is not defined (line 1)', count: 2 },
+      ],
+    },
+  },
+}
+const tripCard = [...cardFixtures({ mediaType: 'text/html', name: 'trip.html', text: tripPage }), tripErrors]
+
 const releaseDiagram = 'graph TD\n  A[Report] --> B{Phone?}\n  B -- yes --> C[Collapse nav]\n  B -- no --> D[Keep bar]\n  C --> E[Ship]\n  D --> E'
 
 /** What the File preview panel reads: one stored file, its bytes as text or none. */
@@ -361,6 +382,14 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: cardFixtures({ mediaType: 'text/html', name: 'release-plan.html', text: releasePage }),
     },
+    {
+      id: 'artifacts-card-errors',
+      label: 'A page card whose page reported 3 errors today, with Tell the agent',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: tripCard,
+    },
+    { id: 'artifacts-card-errors-phone', label: 'The page errors line on a phone', state: 'phone', viewport: 'phone', fixtures: tripCard },
     { id: 'artifacts-files-one', label: 'One delivered file under an artifacts.deliver tool row', state: 'populated', viewport: 'desktop', fixtures: [] },
     { id: 'artifacts-files-many', label: 'Six delivered files: four rows, the rest behind Show 2 more', state: 'populated', viewport: 'desktop', fixtures: [] },
     { id: 'artifacts-files-phone', label: 'Six delivered files on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
