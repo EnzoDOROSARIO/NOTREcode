@@ -135,7 +135,9 @@ describe('commit trailers in an agent shell', () => {
         assert.include(yield* template('description'), trailer)
         // The same shell environment, one command later: the user's own settings are still loaded beside ours. The test repository
         // names an author of its own, which hides the user's from a plain list.
-        const user = yield* withProcessEnv({ JJ_CONFIG: config, NOTRECODE_NO_TRAILERS: undefined })(shell({ kernel, command: 'jj config list --user --include-overridden' }))
+        const user = yield* withProcessEnv({ JJ_CONFIG: config, NOTRECODE_NO_TRAILERS: undefined })(
+          shell({ kernel, command: 'jj config list --user --include-overridden' }),
+        )
         assert.include(user.stdout, 'user.name = "Trailer User"')
         assert.include(user.stdout, 'templates.commit_trailers')
       }).pipe(Effect.provide(services)),
