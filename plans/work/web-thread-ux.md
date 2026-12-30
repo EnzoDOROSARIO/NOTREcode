@@ -1058,3 +1058,7 @@ These were there before the pull request (probe on main `234f285d`, run `6ef9d76
 
 - [ ] On a 390 px phone with open questions in Status, the "Questions · 2 waiting" row at the bottom of the box covers the second question's last answer (its radio and "No"). It is on main already (before picture `.tmp/to-answer/2026-12-29/before/phone-status.webp`, run `2abd5247d8e51292`). Waits because the orchestrator asked to record it, not fix it (mail c4b121b9). Starts with the next work on the Status box on a phone ^phqsrwcv
 - [x] The "To answer" row in Status (`questions.waiting`, `plugins/agent-loop/src/ui/question-waiting.ts`) is in the feature map's questions row with its system test and pictures (`plugins/agent-loop/artifacts/question-waiting/`); proof: `node --run map -- --check` green, and the folded line says what waits in other threads (`agent-loop.waiting`, run `ecad4cf1c884fa1a`) ^qwfeat2x
+
+## Left by the islands tap check (2026-12-30)
+
+- [ ] The checkpoint Diff button (`[data-checkpoint-action="diff"]`) and Find importable (`[data-action="find-importable"]`) miss all four taps 21.5 px from their centre in the islands walk (run `14d2ab5d020cc759`, before the test checked the box first). Unverified: something may cover them, so a person's tap would land on that. Starts with a hit test on a 390 px phone that names the element each tap lands on (lead, mail f7766fe2). ^tapcvr4k
