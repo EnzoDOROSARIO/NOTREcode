@@ -241,6 +241,7 @@ describe('server profile over loopback', () => {
               'integrations.move',
               'integrations.retry',
               'invites.audit',
+              'landing.closePullRequest',
               'landing.enqueue',
               'leftovers.abandon',
               'leftovers.land',
