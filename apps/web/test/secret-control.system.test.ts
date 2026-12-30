@@ -44,8 +44,9 @@ describe('secret:ALIAS fields and Settings › Secrets (owner r18 #4-5)', () => 
             yield* openSettings(page, viewport)
             const dialog = page.getByRole('dialog')
 
+            // Settings › Secrets ↗ opens Secrets as its own panel and closes Settings (Settings holds configuration only).
             yield* settingsTab(page, 'Secrets')
-            const secrets = dialog.locator('[data-secrets-settings="loaded"]')
+            const secrets = page.locator('[data-secrets-settings="loaded"]')
             yield* Effect.promise(() => secrets.waitFor({ timeout: 30_000 }))
             yield* paths.shoot(page, `${dir}/secrets-${viewport.name}.png`)
             if (viewport.touch === true) assert.deepStrictEqual(yield* smallTargets(secrets), [], 'every Secrets control is a 44 px target on a phone')
@@ -62,6 +63,7 @@ describe('secret:ALIAS fields and Settings › Secrets (owner r18 #4-5)', () => 
             assert.strictEqual(yield* Effect.promise(() => secrets.locator('[data-secret-name]').inputValue()), 'ANTHROPIC_API_KEY')
             yield* Effect.promise(() => secrets.locator('[data-secret-cancel]').click())
 
+            yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Runtime')
             const tokens = dialog.locator('[data-key="server.tokens"]')
             yield* Effect.promise(() => tokens.waitFor({ timeout: 30_000 }))

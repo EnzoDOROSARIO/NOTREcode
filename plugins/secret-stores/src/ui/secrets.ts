@@ -738,7 +738,7 @@ const secretTable = SecretsDef.fragment((h, model: SecretsModel, shown: Readonly
             .attr('type', 'button')
             .attr('data-secrets-sort', model.descending ? 'descending' : 'ascending')
             .attr('aria-label', `Sort by name, ${model.descending ? 'Z to A' : 'A to Z'}`)
-            .class(styles.sort)
+            .class(classes(styles.sort, phoneTargets))
             .on('click', SecretsMessage.Sorted())
             .children('Name', h.span.attr('data-sort-glyph', model.descending ? 'down' : 'up').children(model.descending ? '↓' : '↑')),
         ),
