@@ -1,6 +1,6 @@
 import type { CliFailure, ServeConnection } from '@notrecode/cli-plugin'
 import type { ScopeChain } from '@notrecode/kernel/invocation'
-import { type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
+import { ByteSize, type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { decodeRpc, type HeldRequest, HeldRequests, ReadOnlyTools, type RpcMessage, Unanswered } from './resend.ts'
@@ -25,6 +25,9 @@ export const ForwardedCaller = Schema.Struct({
 export type ForwardedCaller = typeof ForwardedCaller.Type
 
 export const forwardedCallerHeader = 'x-notrecode-forwarded-caller'
+
+/** The largest MCP message taken, by the endpoint and by the program that forwards to it: a call may carry a picture as base64. */
+export const mcpBodyLimit = ByteSize.mebibytes(32)
 
 /** A header value is ASCII: the claim's JSON is URI-encoded, so a project path with any character survives. */
 const encodeClaim = (claim: ForwardedCaller) => encodeURIComponent(JSON.stringify(claim))

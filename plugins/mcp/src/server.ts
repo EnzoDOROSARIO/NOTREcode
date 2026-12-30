@@ -4,6 +4,7 @@ import { CallerGrant, CallerOwner, type Invocation, type Participant, type Scope
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { lockedThreads } from '@notrecode/threads/ancestry'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
+import { withBodyLimit } from '@notrecode/transport/body-limit'
 import { TurnAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { agentTurnPerson } from '@notrecode/runtime-contracts/turn-admission'
 import { CallerTools, type CallerToolsShape, ApprovalWait } from '@notrecode/runtime-contracts/caller-tools'
@@ -16,7 +17,7 @@ import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { CardApprovals } from './card-approvals.ts'
 import { mcpServersAdd } from './contracts/servers.ts'
-import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
+import { forwardedCallerHeader, forwardedClaimFor, mcpBodyLimit } from './forward.ts'
 import { shellWord } from '@notrecode/runtime-contracts/notre-command'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import { presetCallOperations, toolsCall, toolsIds, toolsSurface } from './contracts/tools.ts'
@@ -849,5 +850,5 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
       ...(claim.value.only === undefined ? {} : { only: claim.value.only }),
     }
     return yield* yield* appFor(filters)
-  })
+  }).pipe(withBodyLimit(mcpBodyLimit))
 })

@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { layerStaticTokens, type Authenticated } from '@notrecode/transport'
+import { defaultBodyLimit, withBodyLimit } from '@notrecode/transport/body-limit'
 import { Effect, Schema } from 'effect'
 import { HttpEffect } from 'effect/http'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
@@ -39,7 +40,8 @@ const serving = (kernel: KernelShape, bearer = token) =>
   Effect.gen(function* () {
     const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(Effect.provide(layerStaticTokens(credentials)))
 
-    const handler = HttpEffect.toWebHandler(app)
+    // Every Node server reads at most the default limit unless a route asks for more.
+    const handler = HttpEffect.toWebHandler(app.pipe(withBodyLimit(defaultBodyLimit)))
     const headers = {
       authorization: `Bearer ${bearer}`,
       accept: 'application/json, text/event-stream',
@@ -107,6 +109,22 @@ describe('MCP over Streamable HTTP', () => {
         const result = Effect.runSync(Schema.decodeUnknownEffect(CountResult)(JSON.parse(called.body)))
         assert.isNotTrue(result.result.isError)
         assert.deepStrictEqual(result.result.content, [{ type: 'text', text: '0' }])
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('a message larger than a server reads by default is answered: a call may carry a picture', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const server = yield* serving(kernel)
+        const session = (yield* server.post(initialize, undefined)).session
+        yield* server.post(initialized, session)
+
+        const listed = yield* server.post({ ...listTools(2), params: { _meta: { padding: 'x'.repeat(2 * 1024 * 1024) } } }, session)
+
+        assert.strictEqual(listed.status, 200)
+        assert.deepStrictEqual(namesOf(listed.body), ['notes.add', 'notes.list'])
       }),
     ).pipe(Effect.provide(services())),
   )
