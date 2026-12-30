@@ -386,6 +386,38 @@ describe('terminal on a real supervisor', () => {
     30_000,
   )
 
+  // A new terminal stands at its prompt while Run still waits for the page's width: an Enter the person presses there
+  // starts nothing of theirs, so the run still goes on and the same press joins it.
+  it.live(
+    'Run in terminal joins its run when the person presses Enter in the new tab before the code is typed',
+    () =>
+      withTerminalRun({ sizedWaitMs: 60_000 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const text = 'echo "ran $((6*7))"'
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', key: 'early', text, open: [] })
+          assert.strictEqual(first.key, 'early')
+          const cursorOf = Effect.map(kernel.invoke(processesLogs, { name: first.name, tail: 1 }), logs => logs.cursor)
+          yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), '$ ')
+          const beforeEnter = yield* cursorOf
+          yield* kernel.invoke(terminalInput, { name: first.name, data: '\r' })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: first.name, from: beforeEnter }), '$ ')
+          const again = yield* kernel.invoke(terminalRun, { thread: 't1', key: 'early', text, open: [] })
+          assert.strictEqual(again.name, first.name)
+          // The page's width lets the code go out; the person's next command comes after anything Run typed.
+          yield* kernel.invoke(terminalResize, { name: first.name, size: { cols: 120, rows: 20 } })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'ran 42')
+          yield* kernel.invoke(terminalInput, { name: first.name, data: 'echo "end $((1+1))"\r' })
+          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'end 2'))
+          assert.strictEqual(seen.split('ran 42').length - 1, 1, 'the code runs once')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name),
+            [first.name],
+          )
+        }),
+      ),
+    30_000,
+  )
+
   it.live(
     'Run in terminal keeps one lock per thread while another thread waits for a taken terminal',
     () =>

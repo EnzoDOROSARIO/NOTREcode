@@ -588,7 +588,9 @@ export const makeRunInTerminal = Effect.fn('terminal run setup')(function* (opti
      */
     beforeInput: (name: string, data: string) =>
       Effect.suspend(() => {
-        if (typing.has(name) || !/[\r\n]/u.test(data)) return Effect.void
+        // While Run still waits to type here (its prompt, the page's width, the quiet after Ctrl+C), its code has not gone
+        // out: an Enter of the person's starts nothing of theirs that would end the run.
+        if (typing.has(name) || waiting.has(name) || !/[\r\n]/u.test(data)) return Effect.void
         const entry = wentTo.get(name)
         if (entry === undefined || entry.terminal === null) return Effect.void
         // A probe that hangs must not hold the person's key: past the limit the Enter goes out and the run is kept.
