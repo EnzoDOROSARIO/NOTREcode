@@ -151,7 +151,7 @@ const heldClient = (input: {
       if (operation.id === 'projects.list') return answered(operation, { projects: [] })
       return Effect.die(`the thread list should not call ${operation.id} here`)
     },
-    invokeById: operation => (operation === 'config.get' ? Effect.succeed({ settings: [] }) : Effect.die(`the thread list should not call ${operation} here`)),
+    invokeById: operation => (operation === 'config.values' ? Effect.succeed({ values: {} }) : Effect.die(`the thread list should not call ${operation} here`)),
     stream: operation => {
       if (operation.id === threadsCountsWatch.id) return Stream.concat(Stream.fromEffect(answered(operation, counts)), Stream.never)
       return Stream.never
