@@ -129,7 +129,11 @@ describe('the Node bundle copied out of the checkout', () => {
               const scripts = yield* Effect.forEach(reports, name =>
                 Effect.flatMap(fs.readFileString(path.join(coverage, name)), Schema.decodeUnknownEffect(Coverage)),
               )
-              const bundleUrl = yield* path.toFileUrl(yield* fs.realPath(bundle))
+              // `notre.mjs` only imports the build's own entry, and the supervisor re-enters that file (`OwnEntry.of`), so an
+              // update that replaces `notre.mjs` never changes the build a running supervisor belongs to.
+              const ownEntry = /^import '\.\/(notre-[^']+\.mjs)'$/m.exec(yield* fs.readFileString(bundle))?.[1]
+              assert.isDefined(ownEntry, 'notre.mjs imports the build’s own entry')
+              const bundleUrl = yield* path.toFileUrl(yield* fs.realPath(path.join(installed, ownEntry)))
               assert.include(
                 scripts.flatMap(report => report.result.map(script => script.url)),
                 bundleUrl.href,
