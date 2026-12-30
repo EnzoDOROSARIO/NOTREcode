@@ -189,7 +189,11 @@ export class StartThread extends Command.Service<StartThread>()('health-island/S
 
       return ({ target }: { readonly target: string }) => {
         const subject =
-          target === HealthTarget.all ? { all: true } : target.startsWith('row:') ? { key: target.slice('row:'.length) } : { check: target.slice('check:'.length) }
+          target === HealthTarget.all
+            ? { all: true }
+            : target.startsWith('row:')
+              ? { key: target.slice('row:'.length) }
+              : { check: target.slice('check:'.length) }
         return client.invoke(healthStartThread, subject).pipe(
           Effect.map(started =>
             HealthMessage.StartedThread({ target, threadId: started.threadId, title: started.title, text: started.text, existed: started.existed }),
