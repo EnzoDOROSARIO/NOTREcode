@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { EventBus, EventBuses, type EventBusShape } from '@notrecode/events-bus'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -6,14 +7,31 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform, temporaryDatabase, withDatabaseFile } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { SharedPanelFailure, SharedPanelRefused, sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { SharedPanels, sharedPanelsKinds, sharedPanelsSeed, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
+import {
+  type PanelPlace,
+  SharedPanelFailure,
+  SharedPanelRefused,
+  sharedPanelsLook,
+  sharedPanelsSet,
+  sharedPanelsShow,
+  sharedPanelsWatch,
+} from '@notrecode/runtime-contracts/shared-panel-feed'
+import { adminExposure, defaultExposure, exposureOf, guestExposure, uiExposure } from '@notrecode/runtime-contracts/exposure-groups'
+import {
+  SharedPanels,
+  sharedPanelsKinds,
+  sharedPanelsSeed,
+  sharedPanelsSeen,
+  sharedPanelsSeenChanged,
+  sharePanel,
+} from '@notrecode/runtime-contracts/shared-panels'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Layer, Queue, Ref, Schema, Stream } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { sharedPanelsGet } from '../src/contracts.ts'
+import { entries } from '../src/exposures.ts'
 import { sharedPanelsPlugin } from '../src/index.ts'
 
 const database = temporaryDatabase('shared-panels.db')
@@ -882,6 +900,205 @@ describe('values each person keeps', () => {
       assert.isNull((yield* watch(kernel)).first.you)
       yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'me/vote', value: 'yes' }] })
       assert.deepStrictEqual(yield* valuesOf(kernel), { 'me/vote': 'yes' })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('who looks at a panel', () => {
+  const bob = human('bob')
+  const names = new Map([
+    [alice.participant.id, 'Alice'],
+    [bob.participant.id, 'Bob'],
+  ])
+
+  /** Stands for presence: everyone is shown by name, except who hides. */
+  const presence = (hidden: Ref.Ref<ReadonlySet<string>>) =>
+    definePlugin({
+      id: 'presence-stand-in',
+      version: '1',
+      operations: [],
+      setup: Effect.succeed([
+        contribute(sharedPanelsSeen).impl({
+          name: 'stand-in',
+          strength: 'normal',
+          run: () =>
+            Effect.gen(function* () {
+              const { participant } = yield* CurrentInvocation
+              const seen = !(yield* Ref.get(hidden)).has(participant.id)
+
+              return { seen, name: seen ? (names.get(participant.id) ?? null) : null }
+            }),
+        }),
+      ]),
+    })
+
+  const look = (kernel: KernelShape, session: string, as: Invocation = alice, where: typeof panel = panel) =>
+    Effect.gen(function* () {
+      const heard = yield* Queue.unbounded<typeof sharedPanelsLook.output.Type, unknown>()
+      const fiber = yield* kernel.stream(sharedPanelsLook, { ...where, session }).pipe(
+        Stream.provideService(CurrentInvocation, as),
+        Stream.runForEach(element => Queue.offer(heard, element)),
+        Effect.catch(error => Queue.fail(heard, error)),
+        Effect.forkScoped,
+      )
+
+      return { next: Queue.take(heard), leave: Fiber.interrupt(fiber) }
+    })
+
+  const show = (kernel: KernelShape, session: string, at: PanelPlace | null, as: Invocation = alice) =>
+    kernel.invoke(sharedPanelsShow, { ...panel, session, at }).pipe(withInvocation(as))
+
+  /** Who a `People` names, and where; a `Moved` as it is. */
+  const read = (element: typeof sharedPanelsLook.output.Type) =>
+    element._tag === 'People' ? element.people.map(each => [each.name, each.session, each.at]) : element
+
+  const startWith = (hidden: ReadonlySet<string> = new Set()) =>
+    Effect.gen(function* () {
+      const ref = yield* Ref.make(hidden)
+
+      return { kernel: yield* start([owner(), presence(ref)]), hidden: ref }
+    })
+
+  it.effect('two people see each other come and go, and a move reaches everyone with only that view’s place', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* startWith()
+      const alices = yield* look(kernel, 'alice-laptop')
+      assert.deepStrictEqual(read(yield* alices.next), [['Alice', 'alice-laptop', null]])
+      const bobs = yield* look(kernel, 'bob-phone-1', bob)
+      const both = [
+        ['Alice', 'alice-laptop', null],
+        ['Bob', 'bob-phone-1', null],
+      ]
+      assert.deepStrictEqual(read(yield* bobs.next), both)
+      assert.deepStrictEqual(read(yield* alices.next), both)
+
+      const at = { point: { x: 12, y: -4 }, selection: ['box-1'] }
+      assert.deepStrictEqual(yield* show(kernel, 'alice-laptop', at), { shown: true })
+      const moved = { _tag: 'Moved', session: 'alice-laptop', at } as const
+      assert.deepStrictEqual(yield* bobs.next, moved)
+      assert.deepStrictEqual(yield* alices.next, moved)
+
+      yield* bobs.leave
+      assert.deepStrictEqual(read(yield* alices.next), [['Alice', 'alice-laptop', at]])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a move sooner than a tenth of a second after the last waits, and only the latest one goes', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* startWith()
+      const alices = yield* look(kernel, 'alice-laptop')
+      yield* alices.next
+      const bobs = yield* look(kernel, 'bob-phone-1', bob)
+      yield* bobs.next
+      yield* alices.next
+
+      const to = (x: number) => ({ point: { x, y: 0 } })
+      yield* show(kernel, 'alice-laptop', to(1))
+      assert.deepStrictEqual(yield* bobs.next, { _tag: 'Moved', session: 'alice-laptop', at: to(1) })
+      yield* show(kernel, 'alice-laptop', to(2))
+      yield* show(kernel, 'alice-laptop', to(3))
+      yield* TestClock.adjust('100 millis')
+      assert.deepStrictEqual(yield* bobs.next, { _tag: 'Moved', session: 'alice-laptop', at: to(3) })
+      yield* show(kernel, 'bob-phone-1', to(9), bob)
+      // Nothing of Alice's came in between: the next one heard is Bob's.
+      assert.deepStrictEqual(yield* bobs.next, { _tag: 'Moved', session: 'bob-phone-1', at: to(9) })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('somebody who hides where they are hears the others and is shown to nobody, also after hiding later', () =>
+    Effect.gen(function* () {
+      const { kernel, hidden } = yield* startWith(new Set([bob.participant.id]))
+      const alices = yield* look(kernel, 'alice-laptop')
+      yield* alices.next
+      const bobs = yield* look(kernel, 'bob-phone-1', bob)
+      assert.deepStrictEqual(read(yield* bobs.next), [['Alice', 'alice-laptop', null]])
+      assert.deepStrictEqual(yield* show(kernel, 'bob-phone-1', { item: 'title' }, bob), { shown: false })
+
+      yield* show(kernel, 'alice-laptop', { item: 'title', offset: 0.5 })
+      assert.deepStrictEqual(yield* bobs.next, { _tag: 'Moved', session: 'alice-laptop', at: { item: 'title', offset: 0.5 } })
+      // Alice hears her own move too: her other views draw it.
+      assert.strictEqual((yield* alices.next)._tag, 'Moved')
+      yield* Ref.set(hidden, new Set([alice.participant.id, bob.participant.id]))
+      assert.deepStrictEqual(yield* show(kernel, 'alice-laptop', { item: 'title' }), { shown: false })
+      assert.deepStrictEqual(read(yield* bobs.next), [])
+      // Bob's view was never shown, so Alice heard nothing of it: what she hears next is the list without herself.
+      assert.deepStrictEqual(read(yield* alices.next), [])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('who hides goes from every panel they look at at once, without moving there, and comes back only by moving again', () =>
+    Effect.gen(function* () {
+      const { kernel, hidden } = yield* startWith()
+      const other = { ...panel, id: 'two' }
+      const alices = yield* look(kernel, 'alice-laptop')
+      yield* alices.next
+      const alicesPhone = yield* look(kernel, 'alice-phone-1', alice, other)
+      yield* alicesPhone.next
+      const bobs = yield* look(kernel, 'bob-laptop', bob)
+      yield* bobs.next
+      const bobsOther = yield* look(kernel, 'bob-laptop-2', bob, other)
+      yield* bobsOther.next
+      const at = { point: { x: 3, y: 4 } }
+      yield* show(kernel, 'alice-laptop', at)
+      assert.deepStrictEqual(yield* bobs.next, { _tag: 'Moved', session: 'alice-laptop', at })
+      const hid = kernel.invoke(sharedPanelsSeenChanged, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* hid, { views: 0 }, 'somebody who may be shown is left as they are')
+
+      // Her status changes elsewhere: she makes no move on either panel.
+      yield* Ref.set(hidden, new Set([alice.participant.id]))
+      assert.deepStrictEqual(yield* hid, { views: 2 })
+      assert.deepStrictEqual(read(yield* bobs.next), [['Bob', 'bob-laptop', null]])
+      assert.deepStrictEqual(read(yield* bobsOther.next), [['Bob', 'bob-laptop-2', null]])
+
+      // It only ever removes: shown again, she comes back with her next move, on that panel alone.
+      yield* Ref.set(hidden, new Set())
+      assert.deepStrictEqual(yield* hid, { views: 0 })
+      assert.deepStrictEqual(yield* show(kernel, 'alice-laptop', at), { shown: true })
+      assert.deepStrictEqual(read(yield* bobs.next), [
+        ['Alice', 'alice-laptop', at],
+        ['Bob', 'bob-laptop', null],
+      ])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it('no page, guest or agent can call the operation that removes who hid: presence calls it on the server', () => {
+    const operations = sharedPanelsPlugin().operations ?? []
+    for (const group of [defaultExposure, uiExposure, adminExposure, guestExposure])
+      assert.notInclude(exposureOf({ expose: [group], operations }), sharedPanelsSeenChanged.id, group)
+    assert.include(
+      entries.flatMap(entry => (entry._tag === 'Internal' ? [entry.operation] : [])),
+      sharedPanelsSeenChanged.id,
+      'no tool for agents either',
+    )
+  })
+
+  it.effect('a program hears who looks and is not among them; it is shown nowhere, nor is a view that does not look', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* startWith()
+      const alices = yield* look(kernel, 'alice-laptop')
+      yield* alices.next
+      const coder = agent('coder')
+      const agents = yield* look(kernel, 'agent-run-1', coder)
+      assert.deepStrictEqual(read(yield* agents.next), [['Alice', 'alice-laptop', null]])
+
+      const program = yield* Effect.flip(show(kernel, 'agent-run-1', null, coder))
+      assert.instanceOf(program, SharedPanelRefused)
+      assert.strictEqual(program.reason, 'people-only')
+      const away = yield* Effect.flip(show(kernel, 'alice-phone', null))
+      assert.instanceOf(away, SharedPanelRefused)
+      assert.strictEqual(away.reason, 'not-looking')
+      const taken = yield* Effect.flip(Effect.flatMap(look(kernel, 'alice-laptop', bob), each => each.next))
+      assert.instanceOf(taken, SharedPanelRefused)
+      assert.strictEqual(taken.reason, 'bad-value')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('without presence, which knows who hides, nobody is shown', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const alices = yield* look(kernel, 'alice-laptop')
+      assert.deepStrictEqual(read(yield* alices.next), [])
+      assert.deepStrictEqual(yield* show(kernel, 'alice-laptop', { item: 'title' }), { shown: false })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

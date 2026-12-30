@@ -1,4 +1,11 @@
-import { sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
+import {
+  type PanelPlace as PlaceInPanel,
+  type PanelWatcher,
+  sharedPanelsLook,
+  sharedPanelsSet,
+  sharedPanelsShow,
+  sharedPanelsWatch,
+} from '@notrecode/runtime-contracts/shared-panel-feed'
 import { Disconnected, type TransportClient } from '@notrecode/transport/client'
 import { Effect, Equal, Option, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Connection, Intent, KernelClient } from './client.ts'
@@ -40,6 +47,13 @@ interface PanelOptions extends PanelPlace {
   readonly startsFrom?: string
   /** For those keys: puts this person's change on top of the value that was kept instead, three times at most. */
   readonly merge?: Merge
+  /** This view shows who else looks and where (`people`, `show`). Off by default: a view that draws nobody pays nothing. */
+  readonly look?: boolean
+}
+
+/** Somebody who looks at the panel; `mine` is a view of the person of this one, on another tab or device. */
+export interface Looking extends PanelWatcher {
+  readonly mine: boolean
 }
 
 export interface SharedPanel {
@@ -52,6 +66,10 @@ export interface SharedPanel {
   readonly setTogether: (values: ReadonlyArray<readonly [string, Schema.Json]>, options?: { readonly pressed?: boolean }) => Effect.Effect<void>
   /** The one thing to tell the person about their changes, null while there is nothing to tell. */
   readonly notice: Stream.Stream<PanelNotice | null>
+  /** The other views that look at the panel and where each is, with `look`; always empty without it. */
+  readonly people: Stream.Stream<ReadonlyArray<Looking>>
+  /** Where this view is now, for the others; sent ten times a second at most, the latest always. Nothing without `look`. */
+  readonly show: (at: PlaceInPanel | null) => Effect.Effect<void>
 }
 
 type State = SubscriptionRef.SubscriptionRef<PanelState>
@@ -213,6 +231,76 @@ const join = Effect.fnUntraced(function* (client: TransportClient, options: Pane
   }
 })
 
+/** How often this view tells where it is, at most: the server holds a view to the same. */
+const showEvery = '100 millis'
+
+/** Where this view is, and how many times it was asked to tell it: the count tells a new place from the same one. */
+interface Wanted {
+  readonly at: PlaceInPanel | null
+  readonly count: number
+}
+
+interface Room {
+  readonly session: string | null
+  readonly people: ReadonlyArray<PanelWatcher>
+}
+
+const lookedAt = (room: Room, element: typeof sharedPanelsLook.output.Type): Room =>
+  element._tag === 'People'
+    ? { ...room, people: element.people }
+    : { ...room, people: room.people.map(each => (each.session === element.session ? { ...each, at: element.at } : each)) }
+
+/**
+ * Looks at the panel while there is a connection, as a new session each time, and tells where this view is: again after
+ * each join, since a new session starts with no place.
+ */
+const lookAt = Effect.fnUntraced(function* (
+  client: TransportClient,
+  at: PanelPlace,
+  room: SubscriptionRef.SubscriptionRef<Room>,
+  wanted: SubscriptionRef.SubscriptionRef<Wanted>,
+) {
+  const look = Effect.gen(function* () {
+    while (true) {
+      const session = Intent.fresh()
+      yield* SubscriptionRef.set(room, { session, people: [] })
+      yield* client.stream(sharedPanelsLook, { ...at, session }).pipe(
+        Stream.runForEach(element => SubscriptionRef.update(room, now => lookedAt(now, element))),
+        Effect.ignore,
+      )
+      yield* SubscriptionRef.set(room, { session: null, people: [] })
+      yield* Effect.sleep(retryAfter)
+    }
+  })
+  const tell = Effect.gen(function* () {
+    let toldSession: string | null = null
+    let toldCount = -1
+    while (true) {
+      const next = yield* Stream.runHead(
+        Stream.zipLatest(SubscriptionRef.changes(room), SubscriptionRef.changes(wanted)).pipe(
+          Stream.filter(([now, place]) => now.session !== null && now.people.length > 0 && (now.session !== toldSession || place.count !== toldCount)),
+        ),
+      )
+      if (Option.isNone(next)) return
+      const [now, place] = next.value
+      if (now.session === null) continue
+      toldSession = now.session
+      toldCount = place.count
+      if (place.count > 0) yield* client.invoke(sharedPanelsShow, { ...at, session: now.session, at: place.at }).pipe(Effect.ignore)
+      yield* Effect.sleep(showEvery)
+    }
+  })
+  yield* Effect.forkScoped(tell)
+  yield* client.status.pipe(
+    Stream.map(status => status === 'connected'),
+    Stream.changes,
+    Stream.switchMap(connected =>
+      connected ? Stream.fromEffectDrain(look) : Stream.fromEffectDrain(SubscriptionRef.set(room, { session: null, people: [] })),
+    ),
+    Stream.runDrain,
+  )
+})
+
 /**
  * Opens a panel whose values everybody who looks at it shares (`sharePanel` declares its kind on the server). A change
  * is shown at once; saving it, sending it again after a lost connection and giving way to a newer one happen here.
@@ -228,7 +316,27 @@ export const openSharedPanel = Effect.fnUntraced(function* (at: PanelOptions): E
       changed(now, key, { ...(value === undefined ? {} : { value }), held: !pressed || !connected || !isLive(now) }, pressed),
     )
   })
+  const room = yield* SubscriptionRef.make<Room>({ session: null, people: [] })
+  const wanted = yield* SubscriptionRef.make<Wanted>({ at: null, count: 0 })
+  if (at.look === true) {
+    const place: PanelPlace = {
+      ...(at.thread === undefined ? {} : { thread: at.thread }),
+      ...(at.project === undefined ? {} : { project: at.project }),
+      kind: at.kind,
+      id: at.id,
+    }
+    yield* Effect.forkScoped(lookAt(client, place, room, wanted))
+  }
+
   return {
+    people: SubscriptionRef.changes(room).pipe(
+      Stream.map(now => {
+        const self = now.people.find(each => each.session === now.session)?.person
+        return now.people.flatMap(each => (each.session === now.session ? [] : [{ ...each, mine: each.person === self }]))
+      }),
+      Stream.changesWith((one, two) => Equal.equals(one, two)),
+    ),
+    show: place => (at.look === true ? SubscriptionRef.update(wanted, now => ({ at: place, count: now.count + 1 })) : Effect.void),
     values: SubscriptionRef.changes(state).pipe(
       Stream.map(shownValues),
       Stream.changesWith((one, two) => Equal.equals(one, two)),

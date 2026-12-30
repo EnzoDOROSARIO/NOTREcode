@@ -7,9 +7,11 @@ import { openSharedPanel, type SharedPanel } from '@notrecode/web-plugin/shared-
 import { Duration, Effect, Equal, Queue, Schema, Stream } from 'effect'
 import { type ComponentProps, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
+import type { PanelPlace } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { boardPanelKind, whiteboardOpen, whiteboardRead } from '../contracts.ts'
 import { mergeShape } from '../merge.ts'
 import { openOrLook } from '../open-board.ts'
+import { type Collaborator, type EditorView, Lookers } from './lookers.ts'
 
 /**
  * The Excalidraw editor bound to one board: its own chunk with React, loaded the first time a board opens, so the page
@@ -59,14 +61,15 @@ interface RestoredScene {
 /** The editor calls this canvas makes. */
 interface EditorApi {
   readonly setViewport: (options: {
-    readonly target: Serialized[0]
+    readonly target: Serialized[0] | { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
     readonly fit: 'contain'
-    readonly offsets: { readonly ui: true }
+    readonly offsets?: { readonly ui: true }
     readonly animation: false
   }) => void
   readonly updateScene: (scene: {
     readonly elements?: Serialized[0]
     readonly appState?: { readonly viewBackgroundColor: string }
+    readonly collaborators?: ReadonlyMap<string, Collaborator>
     readonly captureUpdate: (typeof CaptureUpdateAction)['NEVER']
   }) => void
   readonly getSceneElementsIncludingDeleted: () => Serialized[0]
@@ -135,14 +138,17 @@ const editorStyle = Effect.acquireRelease(
 const restored = (scene: { readonly elements: ReadonlyArray<Element>; readonly appState: object; readonly files: object }) =>
   loadFromBlob(new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'notrecode', ...scene })], { type: 'application/json' }), null, null)
 
-const mount = (element: globalThis.Element, props: ComponentProps<typeof Excalidraw>, leave: Effect.Effect<void>) =>
+type EditorProps = ComponentProps<typeof Excalidraw>
+
+/** Draws the editor; `again` draws it with props that changed since, as whom it follows. */
+const mount = (element: globalThis.Element, props: EditorProps, leave: Effect.Effect<void>) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const root = createRoot(element)
       root.render(createElement(Excalidraw, props))
-      return root
+      return { root, again: (changed: Partial<EditorProps>) => root.render(createElement(Excalidraw, { ...props, ...changed })) }
     }),
-    root =>
+    ({ root }) =>
       Effect.andThen(
         leave,
         Effect.sync(() => root.unmount()),
@@ -174,6 +180,7 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
     id: input.boardId,
     startsFrom: shapePrefix,
     merge: ({ mine, was, kept }) => mergeShape({ mine, was, kept }),
+    look: true,
   }).pipe(Effect.provideService(KernelClient, input.client))
 
   /** What the editor and the panel agree on, per shape and picture: a change is sent only when it differs from it. */
@@ -297,13 +304,59 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
     Effect.forkScoped,
   )
 
+  /** Where this person is on the board, for the others: sent when it changed, ten times a second at most by the panel. */
+  const places = yield* Queue.sliding<PanelPlace>(1)
+  yield* Stream.fromQueue(places).pipe(Stream.runForEach(panel.show), Effect.forkScoped)
+  let pointer: { readonly x: number; readonly y: number } | undefined
+  let told = ''
+  const tell = (state: EditorView) => {
+    const place = Lookers.placeOf(state, pointer)
+    const text = JSON.stringify(place)
+    if (text === told) return
+    told = text
+    Queue.offerUnsafe(places, place)
+  }
+
+  /** The view this person follows, while they follow one: its part of the board fills theirs. */
+  let following: { readonly socketId: string; readonly username: string } | null = null
+  let redraw: ((changed: Partial<EditorProps>) => void) | undefined
+  const follow = (next: typeof following) => {
+    if (following?.socketId === next?.socketId) return
+    following = next
+    // SAFETY: Excalidraw brands its socket ids; the panel's sessions are the ids this canvas gave its collaborators.
+    redraw?.({ userToFollow: next as EditorProps['userToFollow'] })
+  }
+  /**
+   * Who else looks, kept: the list heard first may come before the editor is drawn or its scene loaded, and nothing is
+   * heard again until somebody moves, so the editor is given it again once it is ready.
+   */
+  let looking: ReadonlyMap<string, Collaborator> = new Map()
+  const drawLooking = () => editor?.updateScene({ collaborators: looking, captureUpdate: CaptureUpdateAction.NEVER })
+  yield* panel.people.pipe(
+    Stream.runForEach(people =>
+      Effect.sync(() => {
+        looking = Lookers.collaboratorsOf(people)
+        drawLooking()
+        if (following === null) return
+        const shown = Lookers.followedView(people, following.socketId)
+        if (shown._tag === 'Gone') follow(null)
+        else if (shown._tag === 'View') editor?.setViewport({ target: shown.view, fit: 'contain', animation: false })
+      }),
+    ),
+    Effect.forkScoped,
+  )
+  // Acting on the board ends following: a press or a wheel, never the view the canvas moved while following.
+  const stopFollowing = () => follow(null)
+  input.element.addEventListener('wheel', stopFollowing, { passive: true })
+  yield* Effect.addFinalizer(() => Effect.sync(() => input.element.removeEventListener('wheel', stopFollowing)))
+
   let fitted = false
   const initialData = restored({
     elements: shapesOf(values),
     appState: background === undefined ? {} : { viewBackgroundColor: background },
     files: Object.fromEntries(pictures.map(each => [each.id, each])),
   }).then((scene: RestoredScene) => ({ elements: scene.elements, appState: scene.appState, files: scene.files, scrollToContent: true }))
-  yield* mount(
+  const mounted = yield* mount(
     input.element,
     {
       initialData,
@@ -313,11 +366,22 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
       onExcalidrawAPI: (api: EditorApi | null) => {
         editor = api ?? undefined
       },
+      // Draws the others' cursors and the list of who is here, where following one starts.
+      isCollaborating: true,
+      onPointerUpdate: (payload: Parameters<NonNullable<EditorProps['onPointerUpdate']>>[0]) => {
+        pointer = { x: payload.pointer.x, y: payload.pointer.y }
+        if (editor !== undefined) tell(editor.getAppState())
+      },
+      onPointerDown: stopFollowing,
+      onUserFollow: (payload: Parameters<NonNullable<EditorProps['onUserFollow']>>[0]) =>
+        follow(payload.action === 'FOLLOW' ? { socketId: payload.userToFollow.socketId, username: payload.userToFollow.username } : null),
       onChange: (elements: Serialized[0], appState: Serialized[1], editorFiles: Serialized[2]) => {
+        tell(appState)
         // The first change is the restored scene arriving: fit the whole drawing, a phone's 390 px included, clear of the toolbars.
         if (!fitted && editor !== undefined && elements.length > 0) {
           fitted = true
           editor.setViewport({ target: elements, fit: 'contain', offsets: { ui: true }, animation: false })
+          drawLooking()
           // The repairs Excalidraw made while loading are not a change of this person's: they are not sent.
           for (const element of elements) known.set(element.id, versionOf(element.version, element.versionNonce))
         }
@@ -348,4 +412,5 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
     // Leaving the board sends what is still waiting; the panel's session saves it.
     send,
   )
+  redraw = mounted.again
 })

@@ -45,7 +45,7 @@ export const ownerOf = (input: { readonly thread?: string | undefined; readonly 
 
 /** The call is understood and not carried out; `hint` names the next step. It may name a key, never a value. */
 export class SharedPanelRefused extends Schema.TaggedError<SharedPanelRefused>()('SharedPanelRefused', {
-  reason: Schema.Literals(['unknown-kind', 'unknown-panel', 'closed', 'condition', 'people-only', 'bad-value', 'too-large', 'too-many', 'late']),
+  reason: Schema.Literals(['unknown-kind', 'unknown-panel', 'closed', 'condition', 'people-only', 'bad-value', 'too-large', 'too-many', 'late', 'not-looking']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -79,13 +79,59 @@ const SharedPanelsWatchElement = Schema.TaggedStruct('Values', {
 })
 export type SharedPanelsWatchElement = typeof SharedPanelsWatchElement.Type
 
+const Coordinate = Schema.Finite.check(Schema.isBetween({ minimum: -1e9, maximum: 1e9 }))
+const ItemId = Schema.String.check(Schema.isBetweenLength(1, 200))
+
+/**
+ * Where a person is in a panel, in the content's own measure and never in screen pixels, so a phone and a desktop agree.
+ * A board tells a point on the board, what is selected and the part it shows; a page tells the item under the pointer
+ * or with focus, and how far down that item.
+ */
+export const PanelPlace = Schema.Struct({
+  point: Schema.optionalKey(Schema.Struct({ x: Coordinate, y: Coordinate })).annotate({ description: 'The pointer, in the content’s coordinates.' }),
+  item: Schema.optionalKey(ItemId).annotate({ description: 'The item under the pointer or with focus: a field, a button, a section.' }),
+  offset: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))).annotate({
+    description: 'How far down `item` the person is, from 0 (its top) to 1 (its end).',
+  }),
+  view: Schema.optionalKey(
+    Schema.Struct({ x: Coordinate, y: Coordinate, width: Coordinate.check(Schema.isGreaterThan(0)), height: Coordinate.check(Schema.isGreaterThan(0)) }),
+  ).annotate({ description: 'The part of the content the person sees; a follower fits it inside their own view.' }),
+  selection: Schema.optionalKey(Schema.Array(ItemId).check(Schema.isMaxLength(100))).annotate({ description: 'What the person has selected.' }),
+})
+export type PanelPlace = typeof PanelPlace.Type
+
+const PanelSession = Schema.String.check(Schema.isBetweenLength(8, 64)).annotate({
+  description: 'One view of the panel: chosen by the client, new for each view and each look, 8 to 64 characters.',
+})
+
+export const PanelWatcher = Schema.Struct({
+  person: Schema.String.annotate({ description: 'Who looks, as the keys of their own values name them (`person/<id>/`).' }),
+  name: Schema.NullOr(Schema.String),
+  session: Schema.String,
+  at: Schema.NullOr(PanelPlace).annotate({ description: 'Where they are; null until they told it.' }),
+})
+export type PanelWatcher = typeof PanelWatcher.Type
+
+/** Everyone who looks at the panel, sent when somebody comes or goes. The watcher's own views are in it too. */
+const PeopleElement = Schema.TaggedStruct('People', { people: Schema.Array(PanelWatcher) })
+
+/** One of them moved: only that view's place, so a move costs the same however many look. */
+const MovedElement = Schema.TaggedStruct('Moved', { session: Schema.String, at: Schema.NullOr(PanelPlace) })
+
+export const SharedPanelsLookElement = Schema.Union([PeopleElement, MovedElement])
+export type SharedPanelsLookElement = typeof SharedPanelsLookElement.Type
+
 export const sharedPanelsWatch = defineOperation({
   id: 'sharedPanels.watch',
   kind: 'subscription',
   exposure: ['ui'],
   description:
     'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. The values each person keeps for themselves are stored under `person/<id>/`, which `you` names for the watcher. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
-  input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId }).check(oneOwner),
+  input: Schema.Struct({
+    ...panelOwnerFields,
+    kind: PanelKind,
+    id: PanelId,
+  }).check(oneOwner),
   output: SharedPanelsWatchElement,
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
   // The first element always holds every entry, so a restart loses nothing.
@@ -136,5 +182,29 @@ export const sharedPanelsSet = defineOperation({
     /** In the order of the call. */
     changes: Schema.Array(Schema.Struct({ saved: Schema.Boolean, entry: SharedPanelEntry })),
   }),
+  error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
+})
+
+export const sharedPanelsLook = defineOperation({
+  id: 'sharedPanels.look',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    "Be among the people who look at one shared panel, as one view named by `session`, and hear who else does: everyone (`People`) when somebody comes or goes, the watcher's own views too, and one view's place (`Moved`) when it moves. Somebody who hides where they are, or is invisible, hears the others and is shown to nobody; so is a program. Nothing is stored: a view leaves when its feed ends.",
+  input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, session: PanelSession }).check(oneOwner),
+  output: SharedPanelsLookElement,
+  error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
+  // Who looks is held in this process: after a restart each view joins again.
+  onGenerationChange: 'restart',
+})
+
+export const sharedPanelsShow = defineOperation({
+  id: 'sharedPanels.show',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Say where this view is in a shared panel it looks at with `sharedPanels.look` and the same `session`, for the others who look at it. Nothing is stored: it goes when that look ends. Who you are comes from your sign-in, never from the call; somebody who hides where they are, or is invisible, is shown to nobody. Held to ten a second per view, the latest always sent. Runs only as a person moves in the panel.',
+  input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId, session: PanelSession, at: Schema.NullOr(PanelPlace) }).check(oneOwner),
+  output: Schema.Struct({ shown: Schema.Boolean.annotate({ description: 'False when the others do not see you: you hide where you are.' }) }),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
 })

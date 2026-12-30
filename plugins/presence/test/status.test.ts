@@ -16,6 +16,9 @@ import {
   presenceWatch,
   presenceWhereabouts,
 } from '@notrecode/presence'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { sharedPanelsSeen } from '@notrecode/runtime-contracts/shared-panels'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
@@ -296,6 +299,28 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
         status: 'visible',
         showIdle: true,
       })
+    }).pipe(Effect.provide(database)),
+  )
+  it.effect('a shared panel shows a person who is Visible, and nobody who hides where they are or is Invisible', () =>
+    Effect.gen(function* () {
+      // The shared panels plugin defines the question and shows nobody on its own; presence answers it.
+      const panels = definePlugin({
+        id: 'shared-panels-stand-in',
+        version: '1',
+        operations: [sharedPanelsSeen],
+        setup: Effect.succeed([
+          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([panels, makePresencePlugin()])
+      const seen = (who: Invocation) => kernel.invoke(sharedPanelsSeen, {}).pipe(withInvocation(who))
+      assert.isTrue((yield* seen(bea)).seen, 'Visible is the default')
+      assert.isTrue((yield* seen(guest)).seen, 'a guest too')
+      yield* kernel.invoke(presenceSetStatus, { status: 'hide-where' }).pipe(withInvocation(bea))
+      assert.isFalse((yield* seen(bea)).seen)
+      yield* kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(withInvocation(bea))
+      assert.isFalse((yield* seen(bea)).seen)
+      assert.isTrue((yield* seen(sam)).seen, 'sam keeps his own')
     }).pipe(Effect.provide(database)),
   )
 })

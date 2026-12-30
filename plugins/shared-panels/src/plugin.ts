@@ -10,11 +10,21 @@ import {
   type PanelOwner,
   SharedPanelFailure,
   SharedPanelRefused,
+  sharedPanelsLook,
   sharedPanelsSet,
+  sharedPanelsShow,
   sharedPanelsWatch,
   type SharedPanelsWatchElement,
 } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { type PanelLimits, sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh, sharedPanelsSeed } from '@notrecode/runtime-contracts/shared-panels'
+import {
+  type PanelLimits,
+  sharedPanelsCheck,
+  sharedPanelsKinds,
+  sharedPanelsRefresh,
+  sharedPanelsSeed,
+  sharedPanelsSeen,
+  sharedPanelsSeenChanged,
+} from '@notrecode/runtime-contracts/shared-panels'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, RcMap, Schema, Semaphore, Stream } from 'effect'
@@ -23,6 +33,7 @@ import { SqlClient } from 'effect/sql'
 import { operations, sharedPanelsGet } from './contracts.ts'
 import { entries as exposures } from './exposures.ts'
 import type { SharedPanelsOptions } from './options.ts'
+import { type Looker, makeRooms } from './rooms.ts'
 import { makeSharedPanelStore, migrations, type SharedPanelStore } from './store.ts'
 
 /** A call changed a panel: which one and its newest revision, never a value. */
@@ -228,6 +239,47 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           if (declared?.personal !== true || !(yield* callerIsPerson)) return undefined
           return yield* personOf()
         })
+
+      const rooms = yield* makeRooms
+      /** The room of one view id: the place a person tells is in that view's content. */
+      const roomOf = (input: { readonly thread?: string; readonly project?: string; readonly kind: string; readonly id: string }) => {
+        const owner = ownerOf(namedOf(input))
+        return JSON.stringify([owner.scope, owner.owner, input.kind, input.id])
+      }
+      /** The person who calls, and whether presence lets them be shown; a program is nobody here. */
+      const lookerOf = Effect.gen(function* () {
+        if (!(yield* callerIsPerson)) return undefined
+        const person = yield* personOf()
+        const seen = yield* invoke(sharedPanelsSeen, {}).pipe(Effect.orElseSucceed(() => ({ seen: false, name: null })))
+
+        return { person: person.id, name: seen.name, seen: seen.seen } satisfies Looker
+      })
+      const look = (input: typeof sharedPanelsLook.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === input.kind)
+            if (declared === undefined) return yield* unknownKind(input.kind)
+            return yield* rooms.join(roomOf(input), input.session, yield* lookerOf)
+          }).pipe(Effect.withSpan('shared-panels look')),
+        )
+      const show = Effect.fn('shared-panels show')(function* (input: typeof sharedPanelsShow.input.Type) {
+        const looker = yield* lookerOf
+        if (looker === undefined) {
+          return yield* new SharedPanelRefused({
+            reason: 'people-only',
+            message: 'Only a person is shown where they are in a shared panel.',
+            hint: 'Read the values of the panel with sharedPanels.get; a program has no place in it.',
+          })
+        }
+
+        return { shown: yield* rooms.show(roomOf(input), input.session, looker, input.at) }
+      })
+      /** The caller hid: every view of theirs leaves the others' lists, if presence no longer lets them be shown. */
+      const seenChanged = Effect.fn('shared-panels seen changed')(function* () {
+        const looker = yield* lookerOf
+
+        return { views: looker === undefined ? 0 : yield* rooms.hide(looker) }
+      })
 
       // One permit per owner, so an owner that is slow in one thread holds no other. It is there for the purge alone: a
       // write looks whether its thread exists and stores under the permit, and the purge removes under it, so a write
@@ -450,6 +502,11 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           strength: 'default',
           run: at => follow({ at, store, bus, ceiling: ceiling.keys, you: watcherOf(at.kind) }),
         }),
+        contribute(sharedPanelsLook).impl({ name: 'rooms', strength: 'default', run: look }),
+        contribute(sharedPanelsShow).impl({ name: 'rooms', strength: 'default', run: show }),
+        // Only presence knows who chose to hide, so without it nobody is shown.
+        contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+        contribute(sharedPanelsSeenChanged).impl({ name: 'rooms', strength: 'default', run: seenChanged }),
         contribute(sharedPanelsSet).impl({ name: 'sqlite', strength: 'default', run: set }),
         contribute(sharedPanelsSeed).impl({ name: 'sqlite', strength: 'default', run: seed }),
         contribute(sharedPanelsKinds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) }),

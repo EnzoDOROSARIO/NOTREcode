@@ -7,6 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { sharedPanelsSeen, sharedPanelsSeenChanged } from '@notrecode/runtime-contracts/shared-panels'
 import { Clock, Duration, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Agents } from './agents.ts'
@@ -1033,6 +1034,12 @@ const makePresence = (options: {
     })
 
   /**
+   * Somebody who hid leaves the shared panels they look at now, not at their next move there. Showing again needs no
+   * call: their next move or look reads the status. Without the shared-panels plugin there is nothing to tell.
+   */
+  const hideInSharedPanels = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(sharedPanelsSeenChanged, {})).pipe(Effect.ignore)
+
+  /**
    * Sets the status or the idle choice (M75); a field left out keeps its value. Going Invisible or hiding where ends
    * presenting, so showing again never brings a presentation back. Others see the switch to Invisible as a leave.
    */
@@ -1049,9 +1056,28 @@ const makePresence = (options: {
       yield* store.setStatus({ participant: id, status: input.status, showIdle: input.showIdle })
       const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(id) : []
       yield* announceAll(id, stopped)
+      if (input.status === 'invisible' || input.status === 'hide-where') yield* hideInSharedPanels
 
       return yield* visibility()
     })
+
+  /**
+   * Whether the caller may be shown in a shared panel they look at, with their name: only a person who shows where they
+   * are, since a face on a board says where somebody is.
+   */
+  const seen = () =>
+    Effect.gen(function* () {
+      const id = presenceIdOf((yield* CurrentInvocation).participant)
+      const prefs = yield* store.prefsOf(id)
+      if (prefs.status !== 'visible') return { seen: false, name: null }
+      const profile = PresenceKey.profileIdOf(id)
+      const names = yield* profilesOf(profile === undefined ? [] : [profile])
+
+      return { seen: true, name: names.get(profile ?? '') ?? null }
+    }).pipe(
+      // A status that cannot be read may be a hidden one: nobody is shown then.
+      Effect.orElseSucceed(() => ({ seen: false, name: null })),
+    )
 
   /** Sets either preference or both; a field left out keeps its stored value. */
   const setVisibility = (input: { readonly where?: boolean | undefined; readonly agents?: AgentsChoice | undefined }) =>
@@ -1064,6 +1090,7 @@ const makePresence = (options: {
       const stopped = where === false ? yield* store.stopPresenting(id) : []
       // Either choice changes every thread one is on: the rows, headers and "Here now" that show it re-read now.
       yield* announceAll(id, stopped)
+      if (where === false) yield* hideInSharedPanels
 
       return yield* visibility()
     })
@@ -1595,7 +1622,7 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility, setStatus, whereabouts, overview, here, typing, subscribersForPeer }
+  return { list, watch, leave, changed, threadOf, visibility, seen, setVisibility, setStatus, whereabouts, overview, here, typing, subscribersForPeer }
 }
 
 /**
@@ -1650,6 +1677,9 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
         contribute(presenceHere).impl({ name: 'sqlite', strength: 'default', run: () => presence.here() }),
         contribute(presenceTyping).impl({ name: 'sqlite', strength: 'default', run: presence.typing }),
+        // Stronger than the shared panels' own answer, which shows nobody since it cannot know who hides. Only while the
+        // shared panels plugin defines the operation: presence loads without it.
+        whenLoaded(contribute(sharedPanelsSeen).impl({ name: 'presence', strength: 'normal', run: presence.seen })),
         // The threads plugin's `presence.get`, by id: this plugin takes no dependency on threads (M75).
         contributeEach({
           select: operation => operation.id === 'presence.get',

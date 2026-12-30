@@ -48,11 +48,13 @@ will want that too".
 - [ ] `whiteboard.draw` takes an optional `idempotencyKey`, kept with the write and its answer, so a call sent again after a lost answer returns the ids of the first and does not draw twice (accepted with slice 2, "Agents"). Left out of the first `draw` through the panel: its description says a repeat draws again, as today. Starts when slice 2 is on main (from pagekeep) ^pgdemp3k
 - [ ] Two shapes that got the same place in the drawing order are given distinct places by one rule, on the canvas and in `export`, and a shape put between two such neighbours stores their distinct places in the same call (accepted with slice 2, "The canvas", point 5). Today they are drawn by place, then id, which is stable but does not repair the places. Starts when slice 2 is on main (from pagekeep) ^pgsame7x
 - [ ] `whiteboard.list` shows, for a board drawn together, the revision and the number of shapes of its panel: today it shows those of the row, from when the board was copied, while `read`, `draw` and `update` give the panel's. Starts when slice 2 is on main (from pagekeep) ^pgrvsn4b
+- [ ] The board's fonts come with notrecode instead of from esm.sh, which the page's security policy blocks today (console errors on the board pages of slice 4a's test; whether text then falls back to another font is unchecked). Bundled, not allowed: loading them from another company's server tells it who opens a board. Seen with slice 4a's board pictures; starts when slice 4a is on main (from pgface4d) ^pgfnt7bd
 - [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
 - [ ] A vote card whose personal values a guest who may only read does not see, as an option of the card's kind; until then the card says that everybody who can read the thread sees each vote. Raised by both seats of slice 3's council; starts with slice 3's guests test (from pgcards2) ^pgbaxt3k
 - [ ] A page keeps one value per person and says "your vote": `notre.state` writes `me/` keys, the page is told which `person/<id>/` keys are its own (`you` on `sharedPanels.watch`), the page kind of `artifacts` declares `personal`, and its description teaches agents to use it for votes and names. The server side is in slice 3's first revision; the page side was left out to keep the card line small. Starts when that revision is on main (from pgcards2) ^pgmyvt3k
 - [ ] The old NOTREui tables (`notreui_cards`, `notreui_shared`) are removed, after copying into shared panels the cards nobody opened since slice 3; until then `notreui.card.open` copies a card the first time it is drawn. Starts two weeks after slice 3 is on main (from pgcards2) ^pgntab7x
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
+- [ ] Slice 4b: presence's focus names the shared panel (`shared: {kind, id}`), so the thread's faces follow somebody into a board or page; a page tells its items and how far down, and the host stops following when focus moves into its frame. Slice 4a gives boards their own cursors and following; this waits for it to be on main (from pgface4d) ^pgface4b
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
 - [ ] A change made without a connection survives a reload of the browser tab (`packages/web-plugin/src/outbox.ts` with `keep: 'tab'` could hold it). Kept under the installation and the signed-in person: another sign-in in the same tab never reads or sends it, signing out says what is unsent and then deletes it, and after 30 days it is gone. Left out of slices 1 and 2 to keep them small; until then the panel says to keep the tab open. Starts when slice 2 is on main (from pagekeep) ^pgkeept5
@@ -525,6 +527,7 @@ On a scratch home, not kept as product code:
 | `draw` and `update` through the panel; a board revision is its panel's, and may be 0 | Written, unit tests; `idempotencyKey` left out (`^pgdemp3k`) |
 | A board whose thread is deleted for good moves to the installation | Written, unit test; the preview naming it left (`^pgwbprg4`) |
 | The whole slice, `skskzotp` to `pvvulkzv` | Handed to the landing lead on 2026-12-30 with preflight `ded9bbbeb471c406` green on m1; lands after the owner's Good on its pictures |
+| A board opened by somebody who may only look: the drawing, no tools, and why (`board-look-only.system.test.ts`) | Green on m1 (run `efaa41d6188c62b0`); its desktop and phone pictures are in the owner's review `07deb16b` |
 
 **Resume here:** slice 2 waits for the owner's Good and then the landing queue; tick `^pgdraw5e` with its sha once it is on
 main. Slice 3 is built on top of it, from "Slice 3, as its council left it".
@@ -650,10 +653,13 @@ The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the c
 | --- | --- |
 | Conditions checked inside the write (refused with reason `condition`), values per person (`me/` rewritten to `person/<id>/`, `you` on the feed, `people` on `get`) | Written, unit tests green on m1 (run `9b2e26ffd7ad0e3d`) |
 | `whiteboard.open` needs the right to draw, since it writes the copy | Fixed in slice 2's line, with the thread rights test |
-| NOTREui cards in shared panels: one panel per card and one for the thread's `@` values; the send of a message answers, locks and closes; `notreui.card.open` copies an old card once; the old state and closed operations are gone | Written, unit tests; m1 run pending |
+| NOTREui cards in shared panels: one panel per card and one for the thread's `@` values; the send of a message answers, locks and closes; `notreui.card.open` copies an old card once; the old state and closed operations are gone | Written, unit tests green on m1 (run `9779be959ce641dc`) |
 | A page's own values ("your vote") | Its own line, `^pgmyvt3k` |
+| Somebody who may only read the thread sees a card's answers and that it is closed, and can change nothing | Fixed at the lead's request: red before (run `4f6863f830c9f605`), green after (`7c2ef723b619aa79`) |
+| Two windows of one thread: a card answered in one shows answered and locked in the other (`notreui-card-live.system.test.ts`) | Green on m1 (run `69ab28aa9b008b99`); its pictures went to the orchestrator |
+| The whole slice, `vpwmtmlq` and `qotstmqy` | Handed to the landing lead on 2026-12-30 with preflight `fe27dd3d29e87d2a` green on m1, then again after the reader fix: unit files and typecheck `d236e4859c9b861d`, preflight `de25ed4b4efa8f60`; the cards look as on main (scene captures `16d443de87701333`); lands after slice 2 |
 
-**Resume here (slice 3):** run the NOTREui and members tests on m1, then the preflight on the tip, then hand over.
+**Resume here (slice 3):** waits for slice 2 and then the landing queue; tick `^pgcards2` with its sha once it is on main.
 
 **Slice 4, what is settled before its council:**
 
@@ -686,6 +692,26 @@ The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the c
    frame, since moving across a page is not acting.
 7. Deferred to plans/31: `People` lives in one server process, so several processes or a peer see part of the room; a
    per-kind "hide my cursor" setting.
+
+**Slice 4a, as built.** Who looks is its own subscription, `sharedPanels.look {kind, id, session}`, instead of a `session` on
+`watch` (points 1 and 2 kept, in another shape): every client of `watch` (cards, pages, `whiteboard.read`, tests) keeps one
+element type, and a view that draws nobody never opens it (`openSharedPanel({look: true})`). `sharedPanels.show` is refused
+as `not-looking` without that look, and as `people-only` from a program. Presence answers a new internal
+`sharedPanels.seen`; without presence nobody is shown, because only presence knows who hides. A room is one view id of one
+kind. Members: both need the right to read. The whiteboard draws the others' cursors and selections with Excalidraw's own
+collaborators and follows a face pressed in its list, fit-contain; a press or a wheel on the board ends it, and so does the
+followed view leaving or hiding.
+
+| Part | State |
+| --- | --- |
+| Contract (`PanelPlace`, `People`, `Moved`, `look`, `show`, `seen`), rooms, presence's answer, members rights | Written, unit tests and typecheck green on m1 (runs `9779be959ce641dc`, `d59b300cd3d9608f`) |
+| Web client `people` and `show`, the board's cursors and following | Written, pure parts tested (`lookers.test.ts`); two people on one board in a real serve, desktop and phone, green on m1 (`board-cursors.system.test.ts`, run `e78631df177ac638`) |
+| Found by that test | Presence refused to load without shared panels (its answer now waits for the operation, `status.test.ts`); a board opened where others already look drew nobody until somebody moved (the list is kept and drawn once the scene is loaded; seen on the phone picture, no assertion) |
+| Presence focus `shared: {kind, id}` and following from the thread's faces; a page's items and its frame (points 5, 6) | `^pgface4b` |
+| The lead's review | Hiding (Hide where I am, Invisible, or the older `presence.setVisibility {where: false}`) removes the person from every panel they look at at once: presence calls the internal `sharedPanels.seenChanged`, on the server only, whose one effect is to remove; showing again comes back at the next move or look (red without it `a27f9c66f9375a0e`, green `282215daed75306d`; the older call red without it `7e3e31fb3c5f3555`); a page or a guest calling it is refused at the server as not exposed; a reader who hides is not among who looks and nobody without the read right hears a guest's place. The changed files `86ede74715c15f06` and `7e24a4d1ef54475b` |
+| The whole slice, `rrxovyst` | Handed to the landing lead on 2026-12-30, again after the lead's reviews with preflight `e33134a2b7cba38c` green on m1; pictures in owner review `e7c2a302`; lands after slices 2 and 3 |
+
+**Resume here (slice 4):** 4a waits for slices 2 and 3 and then the landing queue; 4b (`^pgface4b`) starts on top of `rrxovyst`.
 
 **Slice 5, a page that prepares a message.** `notre.compose(text)` after a press puts the text in the thread's composer, where the person
 reads, changes and sends it. A text already there is kept. It works for a person only, in the composer of the thread the card is in, is limited in length and

@@ -111,6 +111,9 @@ export const defaultOperationRights = {
   // What people set together in a thread is read with the thread. The kinds are what plugins declared, of no thread.
   'sharedPanels.get': 'read',
   'sharedPanels.watch': 'read',
+  // Who looks, and where, is seen by everyone who may read the panel; a reader shows where they are too.
+  'sharedPanels.look': 'read',
+  'sharedPanels.show': 'read',
   'sharedPanels.kinds': 'read',
   'thread.pullRequest.list': 'read',
   'prCockpit.threads.pullRequests': 'read',

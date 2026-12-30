@@ -643,7 +643,9 @@
     "drafts.keep",
     "drafts.kept",
     "drafts.keptWatch",
+    "sharedPanels.look",
     "sharedPanels.set",
+    "sharedPanels.show",
     "sharedPanels.watch"
   ],
   "admin": [

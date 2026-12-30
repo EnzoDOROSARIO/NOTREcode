@@ -136,6 +136,35 @@ export const sharedPanelsSeed = defineOperation({
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
 })
 
+/**
+ * Whether the person who calls may be shown in the panels they look at, and by which name. The presence plugin answers
+ * from their status: somebody who hides where they are, or is invisible, is shown nowhere. Without an answer nobody is
+ * shown, because only presence knows who chose to hide.
+ */
+export const sharedPanelsSeen = defineOperation({
+  id: 'sharedPanels.seen',
+  kind: 'query',
+  description: 'Whether the person who calls may be shown in the shared panels they look at, and their name. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ seen: Schema.Boolean, name: Schema.NullOr(Schema.String) }),
+})
+
+/**
+ * The person who calls may no longer be shown: every panel they look at, in any view, stops showing them at once,
+ * without waiting for their next move. Its only effect is to remove them from what others see; somebody who shows
+ * themselves again comes back at their next move or look, which read the status anyway. Presence calls it on the server
+ * when somebody hides; no page, guest or agent can.
+ */
+export const sharedPanelsSeenChanged = defineOperation({
+  id: 'sharedPanels.seenChanged',
+  kind: 'mutation',
+  description:
+    'Asks again whether the person who calls may be shown and, when they may not, removes them from every shared panel they look at. It never shows anybody. Answers how many of their views it removed. Runs only when presence tells that the caller hid.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ views: PanelCount }),
+  error: SharedPanelFailure,
+})
+
 interface Resolved {
   readonly panel: string
   /** Plain words for the person that say why the panel cannot be written. */
