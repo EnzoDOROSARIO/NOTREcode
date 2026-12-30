@@ -16,6 +16,7 @@ const hubPackage: WorkspacePackage = {
     ['.', './src/index.ts'],
     ['./cli/*', './src/cli/*.ts'],
   ]),
+  imports: new Map([['#edge', './src/edge-node.ts']]),
 }
 
 const testFile = (index: number, text: string): SourceFile => ({ path: `packages/app/test/t${index}.test.ts`, text })
@@ -48,6 +49,14 @@ describe('the static import graph', () => {
     assert.strictEqual(resolve('packages/app/src/b.ts', '@fixture/hub/cli/run'), 'packages/hub/src/cli/run.ts')
     assert.strictEqual(resolve('packages/app/src/b.ts', '@fixture/hub/missing'), undefined)
     assert.strictEqual(resolve('packages/app/src/b.ts', 'effect'), undefined)
+  })
+
+  it('resolves a `#name` through the `imports` of the package that writes it, and nowhere else', () => {
+    const modules = new Set(['packages/hub/src/edge-node.ts'])
+    const resolve = (from: string, specifier: string) => FanInGraph.resolve({ from, specifier, modules, packages: [hubPackage] })
+    assert.strictEqual(resolve('packages/hub/src/core.ts', '#edge'), 'packages/hub/src/edge-node.ts')
+    assert.strictEqual(resolve('packages/hub/src/core.ts', '#missing'), undefined)
+    assert.strictEqual(resolve('packages/app/src/b.ts', '#edge'), undefined)
   })
 
   it('counts value imports, re-exports and literal lazy imports, and erases `import type` and `export type`', () => {
@@ -102,8 +111,14 @@ describe('the closure of one entry', () => {
       const path = yield* Path.Path
       const root = yield* fs.makeTempDirectoryScoped()
       const files = {
-        'packages/hub/package.json': JSON.stringify({ name: '@fixture/hub', exports: { '.': './src/index.ts' } }),
-        'packages/hub/src/index.ts': "export { core } from './core.ts'",
+        'packages/hub/package.json': JSON.stringify({
+          name: '@fixture/hub',
+          exports: { '.': './src/index.ts' },
+          imports: { '#edge': { workerd: './src/edge-absent.ts', default: './src/edge-node.ts' } },
+        }),
+        'packages/hub/src/index.ts': "import '#edge'\nexport { core } from './core.ts'",
+        'packages/hub/src/edge-node.ts': 'export const edge = 1',
+        'packages/hub/src/edge-absent.ts': 'export const edge = 0',
         'packages/hub/src/core.ts': "export const core = () => import('./lazy.ts')",
         'packages/hub/src/lazy.ts': 'export const lazy = 1',
         'packages/hub/src/unrelated.ts': 'export const unrelated = 1',
@@ -117,6 +132,7 @@ describe('the closure of one entry', () => {
       const closure = yield* FanInGraph.closure({ root, entries: ['plugins/app/src/main.ts'] })
       assert.deepStrictEqual(closure.toSorted(), [
         'packages/hub/src/core.ts',
+        'packages/hub/src/edge-node.ts',
         'packages/hub/src/index.ts',
         'packages/hub/src/lazy.ts',
         'plugins/app/src/main.ts',
@@ -126,6 +142,7 @@ describe('the closure of one entry', () => {
       const several = yield* FanInGraph.closure({ root, entries: ['packages/hub/src/unrelated.ts', 'plugins/app/src/gone.ts', 'plugins/app/src/near.ts'] })
       assert.deepStrictEqual(several.toSorted(), [
         'packages/hub/src/core.ts',
+        'packages/hub/src/edge-node.ts',
         'packages/hub/src/index.ts',
         'packages/hub/src/lazy.ts',
         'packages/hub/src/unrelated.ts',

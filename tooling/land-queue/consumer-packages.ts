@@ -120,7 +120,8 @@ export const consumerPackages = Effect.fn('consumer packages')(function* (root: 
     const [top = '', directory = ''] = file.path.split('/')
     const importer = `${top}/${directory}`
     for (const specifier of ImportScan.edges(file, { lazy: true })) {
-      if (specifier.startsWith('.') || specifier.startsWith('node:')) continue
+      // A `#name` is a file of the package itself, which the import closure already holds.
+      if (specifier.startsWith('.') || specifier.startsWith('#') || specifier.startsWith('node:')) continue
       const name = packageName(specifier)
       uses.set(`${importer} ${name}`, { importer, name })
     }

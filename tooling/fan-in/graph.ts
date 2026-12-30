@@ -15,11 +15,15 @@ export interface SourceFile {
   readonly text: string
 }
 
-/** One workspace package: its directory, its name and its `exports` map, subpath (`.`, `./hash`, `./cli/*`) to a file. */
+/**
+ * One workspace package: its directory, its name, its `exports` map, subpath (`.`, `./hash`, `./cli/*`) to a file, and its
+ * `imports` map, the names only its own files may import (`#os`), to a file.
+ */
 export interface WorkspacePackage {
   readonly directory: string
   readonly name: string
   readonly exports: ReadonlyMap<string, string>
+  readonly imports: ReadonlyMap<string, string>
 }
 
 /** The directories the workspace keeps sources in. */
@@ -86,11 +90,11 @@ const existing = (options: { readonly path: string; readonly modules: ReadonlySe
 const packageFor = (options: { readonly specifier: string; readonly packages: ReadonlyArray<WorkspacePackage> }) =>
   options.packages.find(entry => options.specifier === entry.name || options.specifier.startsWith(`${entry.name}/`))
 
-/** One `exports` subpath, exact first, then the `*` patterns (`./cli/*` → `./src/cli/*.ts`). */
-const exportTarget = (options: { readonly entry: WorkspacePackage; readonly subpath: string }): string | undefined => {
-  const exact = options.entry.exports.get(options.subpath)
+/** One subpath of an `exports` or `imports` map, exact first, then the `*` patterns (`./cli/*` → `./src/cli/*.ts`). */
+const mappedTarget = (options: { readonly map: ReadonlyMap<string, string>; readonly subpath: string }): string | undefined => {
+  const exact = options.map.get(options.subpath)
   if (exact !== undefined) return exact
-  for (const [key, target] of options.entry.exports) {
+  for (const [key, target] of options.map) {
     const star = key.indexOf('*')
     if (star === -1) continue
     const prefix = key.slice(0, star)
@@ -109,10 +113,11 @@ const resolveSpecifier = (options: {
   readonly packages: ReadonlyArray<WorkspacePackage>
 }): string | undefined => {
   if (options.specifier.startsWith('.')) return existing({ path: joinPath(directoryOf(options.from), options.specifier), modules: options.modules })
-  const entry = packageFor(options)
+  const own = options.specifier.startsWith('#')
+  const entry = own ? options.packages.find(({ directory }) => options.from.startsWith(`${directory}/`)) : packageFor(options)
   if (entry === undefined) return undefined
   const subpath = options.specifier === entry.name ? '.' : `.${options.specifier.slice(entry.name.length)}`
-  const target = exportTarget({ entry, subpath })
+  const target = own ? mappedTarget({ map: entry.imports, subpath: options.specifier }) : mappedTarget({ map: entry.exports, subpath })
   return target === undefined ? undefined : existing({ path: joinPath(entry.directory, target), modules: options.modules })
 }
 
@@ -251,12 +256,22 @@ const Manifest = Schema.fromJsonString(
   Schema.Struct({
     name: Schema.optionalKey(Schema.String),
     exports: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, ExportTarget)])),
+    imports: Schema.optionalKey(Schema.Record(Schema.String, ExportTarget)),
   }),
 )
 
 const runtimeTarget = (target: typeof ExportTarget.Type): string | undefined => (Predicate.isString(target) ? target : (target.import ?? target.default))
 
-/** Every workspace package under the source roots, with the exports a bare specifier resolves through. */
+/** The file each subpath of an `exports` or `imports` map names at runtime. */
+const runtimeTargets = (entries: ReadonlyArray<readonly [string, typeof ExportTarget.Type]>): ReadonlyMap<string, string> =>
+  new Map(
+    entries.flatMap(([key, value]) => {
+      const target = runtimeTarget(value)
+      return target === undefined ? [] : [[key, target] as const]
+    }),
+  )
+
+/** Every workspace package under the source roots, with the maps a specifier resolves through. */
 const workspacePackages = Effect.fn('fan-in packages')(function* (root: string) {
   const manifests = yield* Effect.forEach(sourceRoots, directory => Tree.files({ root, directory, keep: path => path.endsWith('/package.json') }))
   const files = yield* Tree.read({ root, paths: manifests.flat() })
@@ -269,13 +284,8 @@ const workspacePackages = Effect.fn('fan-in packages')(function* (root: string) 
     const exports = manifest.value.exports
     const entries: ReadonlyArray<readonly [string, typeof ExportTarget.Type]> =
       exports === undefined ? [] : Predicate.isString(exports) ? [['.', exports]] : Object.entries(exports)
-    const map = new Map(
-      entries.flatMap(([key, value]) => {
-        const target = runtimeTarget(value)
-        return target === undefined ? [] : [[key, target] as const]
-      }),
-    )
-    return [{ directory: directoryOf(file.path), name: manifest.value.name, exports: map }]
+    const imports = runtimeTargets(Object.entries(manifest.value.imports ?? {}))
+    return [{ directory: directoryOf(file.path), name: manifest.value.name, exports: runtimeTargets(entries), imports }]
   })
 })
 
