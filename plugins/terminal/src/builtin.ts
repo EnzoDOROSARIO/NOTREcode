@@ -7,7 +7,8 @@ import { TerminalAppId } from './terminal-app.ts'
  */
 const TerminalSettings = Schema.Struct({
   app: Schema.optionalKey(TerminalAppId).annotate({
-    description: 'The terminal app Open in <app> starts, when this machine has it: ghostty, terminal or iterm. Default Ghostty when it is installed, else Terminal.',
+    description:
+      'The terminal app Open in <app> starts, when this machine has it: ghostty, terminal or iterm. Default Ghostty when it is installed, else Terminal.',
   }),
 })
 
