@@ -23,6 +23,7 @@ esac
 
 const pr = {
   state: 'OPEN',
+  isDraft: false,
   title: 'Add durable sagas',
   url: 'https://github.com/acme/app/pull/12',
   reviewDecision: 'CHANGES_REQUESTED',
