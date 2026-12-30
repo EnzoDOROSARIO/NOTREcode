@@ -3,7 +3,14 @@ import { rollupChecksState } from '@notrecode/pr-cockpit/domain/checks-rollup'
 import type { CheckOutcome } from '@notrecode/pr-cockpit/domain/checks-rollup'
 import type { ForgeHost } from '@notrecode/pr-cockpit/domain/forge-repository'
 import { PullRequestNumber } from '@notrecode/pr-cockpit/domain/pull-request'
-import type { Mergeability, PullRequestAuthor, PullRequestListEntry, PullRequestState, ReviewDecision, ViewerInvolvement } from '@notrecode/pr-cockpit/domain/pull-request'
+import type {
+  Mergeability,
+  PullRequestAuthor,
+  PullRequestListEntry,
+  PullRequestState,
+  ReviewDecision,
+  ViewerInvolvement,
+} from '@notrecode/pr-cockpit/domain/pull-request'
 
 export const GITHUB_PULL_REQUEST_SEARCH_QUERY = `query PrCockpitPullRequestSearch($searchQuery: String!, $first: Int!, $after: String) {
   search(type: ISSUE, query: $searchQuery, first: $first, after: $after) {

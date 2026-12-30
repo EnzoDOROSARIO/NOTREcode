@@ -75,18 +75,13 @@ const activityServer = (answers: Array<GraphqlReplay> = []) =>
         ? { _tag: 'Exited' as const, exitCode: 0, stdout: 'gh-token\n' }
         : { _tag: 'NotInstalled' as const },
     )
-    const services = Layer.mergeAll(
-      FileSystem.layerNoop({}),
-      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, scripted.spawner),
-      layerInMemorySqlClient,
-    )
+    const services = Layer.mergeAll(FileSystem.layerNoop({}), Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, scripted.spawner), layerInMemorySqlClient)
     const kernel = yield* makeKernel([prCockpitPlugin, prCockpitGitHubPlugin({ fetch: graphql.fetch })]).pipe(Effect.provide(services))
 
     return {
       answers,
       calls: graphql.calls,
-      activity: (input: Schema.Json) =>
-        kernel.invokeEncoded('prCockpit.pullRequests.activity', input).pipe(Effect.flatMap(decodeActivityAnswer)),
+      activity: (input: Schema.Json) => kernel.invokeEncoded('prCockpit.pullRequests.activity', input).pipe(Effect.flatMap(decodeActivityAnswer)),
     }
   })
 

@@ -453,7 +453,6 @@ describe('PullRequestDetails.commitFiles', () => {
       })
     }),
   )
-
 })
 
 describe('PullRequestDetails consistency signals', () => {

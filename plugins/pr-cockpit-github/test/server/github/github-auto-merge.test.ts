@@ -15,11 +15,7 @@ import {
   GITHUB_ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION,
 } from '../../../src/github-auto-merge.ts'
 import type { GitHubAutoMergeContext } from '../../../src/github-auto-merge.ts'
-import {
-  GITHUB_PULL_REQUEST_ACTION_TARGET_QUERY,
-  gitHubActionRefusalOf,
-  GitHubActionTargetData,
-} from '../../../src/github-pull-request-actions.ts'
+import { GITHUB_PULL_REQUEST_ACTION_TARGET_QUERY, gitHubActionRefusalOf, GitHubActionTargetData } from '../../../src/github-pull-request-actions.ts'
 import { GitHubRequestFailed } from '../../../src/github-port.ts'
 import { makeGitHubStrategy } from '../../../src/github-strategy.ts'
 

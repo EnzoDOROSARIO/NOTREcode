@@ -1,6 +1,11 @@
 import { Duration, Effect, Match } from 'effect'
 import { changedImagePlanOf, IMAGE_BYTE_LIMIT, imageSideOf, isGitLfsPointer } from '@notrecode/pr-cockpit/domain/pull-request-image'
-import type { ChangedImageSide, ChangedImageSidePlan, PullRequestChangedImage, PullRequestChangedImageRequest } from '@notrecode/pr-cockpit/domain/pull-request-image'
+import type {
+  ChangedImageSide,
+  ChangedImageSidePlan,
+  PullRequestChangedImage,
+  PullRequestChangedImageRequest,
+} from '@notrecode/pr-cockpit/domain/pull-request-image'
 import type { PullRequestTarget } from '@notrecode/pr-cockpit/domain/pull-request-target'
 import type { ForgeError } from '@notrecode/pr-cockpit/forge'
 import { gitHubRequestFailed } from './github-forge-error.ts'

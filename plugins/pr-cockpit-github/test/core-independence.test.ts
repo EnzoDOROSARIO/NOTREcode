@@ -23,8 +23,15 @@ const filesUnder = (directory: string) =>
         }
       })
     yield* visit(directory)
+
     return files
   })
+
+const GITHUB_ALLOWED: ReadonlyArray<{ readonly file: string; readonly reason: string }> = [
+  { file: 'plugins/pr-cockpit/src/ui-metadata.ts', reason: 'palette and panel search keywords name GitHub so a person searching for it finds the plugin' },
+  { file: 'plugins/pr-cockpit/src/domain/pull-request-image.ts', reason: 'the Git LFS pointer format address is git-lfs.github.com' },
+  { file: 'plugins/pr-cockpit/ui/scenes.ts', reason: 'the scene fixtures hold example pull requests on github.com and their example forge names' },
+]
 
 describe('the GitHub plugin is separate from PR Cockpit', () => {
   it.effect('no source, UI, test or manifest file of plugins/pr-cockpit names, imports or points at pr-cockpit-github', () =>
@@ -55,6 +62,34 @@ describe('the GitHub plugin is separate from PR Cockpit', () => {
       }
       expect(named).toEqual([])
       expect(mentions).toEqual([])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('only allow-listed data strings name github in core source and ui', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve()
+      const coreDirectory = path.join(root, 'plugins', 'pr-cockpit')
+      // The README, features.json and third-party notices may name GitHub to readers; source and UI are the code a host plugin replaces.
+      const sourceFiles = yield* filesUnder(path.join(coreDirectory, 'src'))
+      const uiFiles = yield* filesUnder(path.join(coreDirectory, 'ui'))
+      const files = [...sourceFiles, ...uiFiles]
+
+      expect(sourceFiles.length).toBeGreaterThan(0)
+      expect(uiFiles.length).toBeGreaterThan(0)
+
+      const hits: Array<string> = []
+      for (const file of files) {
+        const text = yield* fs.readFileString(file)
+        if (/github/iu.test(text)) {
+          hits.push(path.relative(root, file))
+        }
+      }
+      const allowed = new Map(GITHUB_ALLOWED.map(entry => [entry.file, entry.reason]))
+      expect(hits.filter(file => !allowed.has(file))).toEqual([])
+      expect([...allowed.keys()].filter(file => !hits.includes(file))).toEqual([])
+      expect(hits.toSorted()).toEqual([...allowed.keys()].toSorted())
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
