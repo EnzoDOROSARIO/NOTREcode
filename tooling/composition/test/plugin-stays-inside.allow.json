@@ -1,8 +1,6 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write plugin-stays-inside",
   "offenders": [
-    "plugins/agent-runtimes/test/chaos.system.test.ts → .",
-    "plugins/agent-runtimes/test/chaos.system.test.ts → plans",
     "plugins/codemode/test/declarations.system.test.ts → .",
     "plugins/compute-hetzner/test/hetzner-real.system.test.ts → .",
     "plugins/compute-microvm/test/docker-real.system.test.ts → .",
@@ -19,8 +17,6 @@
     "plugins/integration-queue/test/fleet-intake.system.test.ts → tooling/land-line",
     "plugins/integration-queue/test/fleet-launcher.test.ts → .",
     "plugins/integration-queue/test/harness.ts → plugins/mcp",
-    "plugins/leftovers/test/daemon-owner.test.ts → apps/cli",
-    "plugins/mcp/test/obvious.test.ts → .",
     "plugins/members/test/line-comments-people.system.test.ts → plugins/annotations",
     "plugins/members/test/project-rules.system.test.ts → plugins/invites",
     "plugins/paired-servers/test/servers-setting.test.ts → .",

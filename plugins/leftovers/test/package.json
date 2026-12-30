@@ -9,6 +9,7 @@
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-testing": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runtime": "workspace:*",

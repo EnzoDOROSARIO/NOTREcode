@@ -7869,6 +7869,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
+      '@notrecode/cli-testing':
+        specifier: workspace:*
+        version: link:../../../packages/cli-testing
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
