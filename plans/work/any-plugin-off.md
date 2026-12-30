@@ -107,5 +107,6 @@ Evidence and file lines: [the audit](../../verification/quality/composition-2026
 - [ ] **NOT STARTED** The server and project start sets are data on the built-in's own entry, not three lists of plugin names (`surfaces.ts`, `capabilities.ts`, `profile.ts`) ^w3h8vn5r
 - [ ] **NOT STARTED** `packages/runtime` stops importing 15 plugins: generated mounts move to the distribution, six plugins hand their part in ^c9t4pz6j
 - [ ] **NOT STARTED** A built-in moved out of the repository keeps its screens: lend plugin files `Button`, `Layer`, `inlineError`, `wall-clock` and `threads/contracts` first ^f5y1gs8b
+- [ ] **NOT STARTED** An Enable refused for a required plugin that is off (relay needs pairing) carries it as a `needs` row, so the panel offers Enable pairing instead of only the CLI hint (found by thread 3eda3ebe on portals.system.test.ts, 2026-12-30); starts again when someone picks up plugin-needs ^rq7pn2ve
 
 **Resume here:** S1–S5 landed; S6 has its live rows. Next: S6's `--server` client per row and an installed plugin per row, then the full matrix (with the `live:` rows) on a Linux host to refresh the results table.
