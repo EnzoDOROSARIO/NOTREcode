@@ -338,14 +338,16 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* focus(page, '#threads button[id^="select-"][tabindex="0"]')
             const first = yield* focused(page)
             const firstId = first.replace(/^button#/u, '')
-            yield* pressKey(page, 'ArrowDown')
+            // A phone draws the newest row lowest (`web.newestAtBottom`), and the keys walk the rows as they are seen.
+            const keys = phone(viewport) ? { arrow: 'ArrowUp', on: 'k', back: 'j' } : { arrow: 'ArrowDown', on: 'j', back: 'k' }
+            yield* pressKey(page, keys.arrow)
             const second = yield* focusedOnceIt(page, { id: firstId, on: false })
-            assert.notStrictEqual(second, first, `ArrowDown moves to the next row at ${viewport.name}`)
+            assert.notStrictEqual(second, first, `${keys.arrow} moves to the next row at ${viewport.name}`)
             assert.match(second, /^button#select-/, 'focus stays on a row')
             yield* paths.shoot(page, `web-keyboard/thread-list-roving-${viewport.name}.png`)
-            yield* pressKey(page, 'k')
-            assert.strictEqual(yield* focusedOnceIt(page, { id: firstId, on: true }), first, `K moves back at ${viewport.name}`)
-            yield* pressKey(page, 'j')
+            yield* pressKey(page, keys.back)
+            assert.strictEqual(yield* focusedOnceIt(page, { id: firstId, on: true }), first, `${keys.back.toUpperCase()} moves back at ${viewport.name}`)
+            yield* pressKey(page, keys.on)
             yield* focusedOnceIt(page, { id: firstId, on: false })
             yield* pressKey(page, 'Enter')
             const landed = yield* Effect.promise(() =>
