@@ -1437,3 +1437,15 @@ From [one-work-model](work/one-work-model.md).
 | One way to share work instead of two (tasks for agents here, the shared list for people elsewhere) | DEFERRED | They have different members and rules; both add rows first, then use shows whether one can go                        | 2026-12-27 |
 | Another plugin in place of the whole Backlog                                                       | DEFERRED | One operation can be replaced today; the rest (fixed ids and columns, tasks, imports) waits for someone who wants it | 2026-12-27 |
 | Keep the last terminal rows clear of New on phones                                                 | DEFERRED | The waiting sentence has its own layout. Check the terminal viewport separately under `^trm29end`.                   | 2026-12-29 |
+
+## Building blocks and duplicates (2026-12-30)
+
+Plans [34](34-duplicate-systems.md)–[41](41-duplicates-refactor.md); all `CANDIDATE` until the owner validates.
+
+| Item                                                               | Status   | Why                                                                                                    | Date       |
+| ------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------ | ---------- |
+| Merging synced data between peers with no server                   | DEFERRED | The engine is server-authoritative (plan 35 SE2); plan 04 req. 6 keeps offline merge possible, not built | 2026-12-30 |
+| Rich text and a ProseMirror binding for shared text                | DEFERRED | Plan 39 ships plain text first                                                                         | 2026-12-30 |
+| A query language over synced data                                  | DEFERRED | Reads stay operations; nothing asks for client-side queries yet                                        | 2026-12-30 |
+| Comment reactions and email digests                                | DEFERRED | Plan 37 moves the stores first                                                                         | 2026-12-30 |
+| Whether backlog and workstream stay two boards                     | OPEN     | A product question for the owner (plan 34 D16); only their tracker sync merges                          | 2026-12-30 |
