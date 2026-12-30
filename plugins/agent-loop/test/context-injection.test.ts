@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
@@ -9,6 +9,7 @@ import { memoryNote, memorySearch } from '@notrecode/memory/contracts'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
+import { Verdict } from '@notrecode/kernel/contribution'
 import { Conversation } from '../src/history.ts'
 import { agentContextInject, agentRun, type ContextInjection } from '../src/index.ts'
 import { agentPresetsResolve, type PresetOverlay } from '@notrecode/runtime-contracts/tool-policy'
@@ -293,5 +294,54 @@ live('typed plugin snapshots coalesce, persist across restart, and never count a
     assert.include(deltas[1], 'No longer supplied: host-resumed (sleep-60000).', 'a sleep reminder is one-off: once expired it is dropped')
     assert.deepStrictEqual(changed.messages.slice(0, unchanged.messages.length), unchanged.messages)
     assert.deepStrictEqual(unchanged.messages.slice(0, first.messages.length), first.messages)
+  }),
+)
+
+live('a reminder is posted for the person the agent works for, so a guard deciding by person lets it through', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const posters: Array<Participant> = []
+    /** Like members in an organization: a write counts as the person at the end of its chain, and a bare service is nobody here. */
+    const rootOf = (participant: Participant): Participant => (participant.onBehalfOf === undefined ? participant : rootOf(participant.onBehalfOf))
+    const plugin = definePlugin({
+      id: 'test-person-guard',
+      version: '1.0.0',
+      setup: Effect.succeed([
+        contribute(agentContextInject).finalize({
+          name: 'clock',
+          map: entries => Effect.succeed([...entries, { kind: 'time' as const, key: 'clock', text: '14:00 UTC', source: 'test/clock' }]),
+        }),
+        contribute(messagesSend).admit({
+          name: 'by-person',
+          guard: () =>
+            Effect.map(CurrentInvocation, ({ participant }) => {
+              if (participant.id === 'agent-loop/context-injection') posters.push(participant)
+              return rootOf(participant).kind === 'service' ? Verdict.deny(`${rootOf(participant).id} is not a member`) : Verdict.allow
+            }),
+        }),
+      ]),
+    })
+    yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        plugins: [plugin],
+        without: ['reviews'],
+        agentLoop: { defaultModel: 'scripted/default' },
+        turns: [() => ({ text: ['done'] })],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'reminder by person' })
+        const as = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'by-person' }))
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'What time is it?' }] }).pipe(as)
+        assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as)).state, 'completed')
+      }),
+    )
+    assert.isNotEmpty(posters, 'the reminder was posted')
+    for (const poster of posters) {
+      assert.strictEqual(poster.kind, 'service', 'the reminder keeps the loop as its author')
+      assert.strictEqual(rootOf(poster).id, 'local', 'and is decided as the person who ran the agent')
+    }
   }),
 )

@@ -67,7 +67,9 @@ const postContextInjection = Effect.fn('post context injection')(function* (inpu
   yield* postOnce({
     threadId: input.threadId,
     key: input.key,
-    as: { ...input.as, participant: { kind: 'service', id: authorId } },
+    // Written as the loop's own author, for whoever the agent works for: a guard that decides by person (members in an
+    // organization) sees the person behind the run, as for every other write of the agent, never a service nobody added.
+    as: { ...input.as, participant: { kind: 'service', id: authorId, onBehalfOf: input.as.participant } },
     parts: [
       { _tag: 'Text', text: `<system-reminder>\n${escapeHarnessTags(body)}\n</system-reminder>` },
       { _tag: 'Extension', kind: partKind, data: { agent: recipient, changed, removed } },
