@@ -669,7 +669,7 @@ The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the c
 | NOTREui cards in shared panels: one panel per card and one for the thread's `@` values; the send of a message answers, locks and closes; `notreui.card.open` copies an old card once; the old state and closed operations are gone | Written, unit tests green on m1 (run `9779be959ce641dc`) |
 | A page's own values ("your vote") | Its own line, `^pgmyvt3k` |
 | Somebody who may only read the thread sees a card's answers and that it is closed, and can change nothing | Fixed at the lead's request: red before (run `4f6863f830c9f605`), green after (`7c2ef723b619aa79`) |
-| Two windows of one thread: a card answered in one shows answered and locked in the other (`notreui-card-live.system.test.ts`) | Green on m1 (run `69ab28aa9b008b99`); its pictures went to the orchestrator |
+| Two windows of one thread: a card answered in one shows answered and locked in the other (`plugins/notreui/test/card-live.system.test.ts`) | Green on m1 (run `69ab28aa9b008b99`); its pictures went to the orchestrator |
 | The whole slice, `vpwmtmlq` and `qotstmqy` | Handed to the landing lead on 2026-12-30 with preflight `fe27dd3d29e87d2a` green on m1, then again after the reader fix: unit files and typecheck `d236e4859c9b861d`, preflight `de25ed4b4efa8f60`; the cards look as on main (scene captures `16d443de87701333`); lands after slice 2 |
 
 **Resume here (slice 3):** waits for slice 2 and then the landing queue; tick `^pgcards2` with its sha once it is on main.

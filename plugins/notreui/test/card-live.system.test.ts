@@ -1,14 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, Path, type Schema } from 'effect'
-import { fill, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
-import { openLiveSession } from './fixtures/live-app.ts'
+import { fill, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A NOTREui card is one shared panel for everybody in its thread: two windows show the same card, a press in one
  * answers and locks it, and the other shows the answer at once, without a reload. Pictures under
- * `plugins/notreui/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
+ * `plugins/notreui/artifacts/` with `NOTRECODE_SCREENSHOTS=1`. Two windows at once need a dev session: a live session
+ * holds one page at a time. It lives with its plugin, which proves itself here and not in the app's tests.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -25,8 +24,8 @@ describe('web: a NOTREui card in two windows', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { open, openAt, pageErrors, paths } = yield* openLiveSession(script, {
-            artifacts: path.resolve(import.meta.dirname, '../../../plugins/notreui/artifacts'),
+          const { open, openAt, pageErrors, paths } = yield* openSession(script, {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           const one = yield* open(desktop)
           const server = yield* Effect.promise(() => one.locator('meta[name="notrecode-server"]').getAttribute('content'))
@@ -59,7 +58,8 @@ describe('web: a NOTREui card in two windows', () => {
           yield* paths.shoot(two, 'live-card-other-after-desktop.png')
           assert.deepStrictEqual([...pageErrors], [])
         }),
-      liveTimeout,
+      // A dev server's boot and two windows on a loaded fleet host.
+      180_000,
     )
   })
 })
