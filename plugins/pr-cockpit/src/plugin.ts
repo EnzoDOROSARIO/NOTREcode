@@ -37,9 +37,11 @@ import {
   prCockpitThreadsUnlinkPullRequest,
 } from './contracts/thread-pull-requests-contracts.ts'
 import { ThreadId } from './domain/thread-pull-request-link.ts'
-import { prCockpitForgeHosts } from './forge/forge.ts'
-import { ForgeRegistry } from './server/forge/forge-registry.ts'
+import { type ForgeStrategy, forgeStrategyOf, prCockpitForgeHosts, registerForge } from './forge/forge.ts'
+import { ForgeRegistry, makeLazyForgeRegistry } from './server/forge/forge-registry.ts'
 import { listForgeSummaries } from './server/forge/forge-summaries.ts'
+import { gitHubForgeStrategy } from './server/github/github-forge.ts'
+import { describeWireError } from './server/kernel/describe-wire-error.ts'
 import { layerPrCockpitServer } from './server/pr-cockpit-server.ts'
 import { makeKernelProjectDirectory, ProjectDirectory } from './server/projects/project-directory.ts'
 import type { DiskFolders } from './server/projects/project-directory.ts'
@@ -97,12 +99,22 @@ export const prCockpitPlugin = definePlugin({
   setup: Effect.gen(function* () {
     const kernelHandle = yield* KernelHandle
     const disk = yield* FileSystem.FileSystem
+    const readForges = Effect.flatMap(kernelHandle.ready, kernel =>
+      kernel.invoke(prCockpitForgeHosts, {}).pipe(
+        Effect.map(descriptors => descriptors.map(descriptor => forgeStrategyOf(descriptor, kernel))),
+        Effect.tapError(error => Effect.logWarning(`PR Cockpit code hosts unreadable: ${describeWireError(error)}`)),
+        Effect.orElseSucceed((): ReadonlyArray<ForgeStrategy> => []),
+      ),
+    )
+    const registry = makeLazyForgeRegistry(readForges)
+    const gitHubStrategy = yield* gitHubForgeStrategy
     const pluginThreads = makeKernelThreadDirectory({
       invokeEncoded: (operationId, input) => Effect.flatMap(kernelHandle.ready, kernel => kernel.invokeEncoded(operationId, input)),
     })
-    const services = yield* Layer.build(layerPrCockpitServer.pipe(Layer.provide(Layer.succeed(ThreadDirectory, pluginThreads))))
+    const services = yield* Layer.build(
+      layerPrCockpitServer.pipe(Layer.provide(Layer.succeed(ThreadDirectory, pluginThreads)), Layer.provide(Layer.succeed(ForgeRegistry, registry))),
+    )
     const pullRequestList = Context.get(services, PullRequestList)
-    const registry = Context.get(services, ForgeRegistry)
     const refetchSignals = Context.get(services, RefetchSignals)
     const pullRequestDetails = Context.get(services, PullRequestDetails)
     const pullRequestFilterChoices = Context.get(services, PullRequestFilterChoices)
@@ -124,6 +136,7 @@ export const prCockpitPlugin = definePlugin({
 
     return [
       contribute(prCockpitForgeHosts).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
+      ...registerForge(gitHubStrategy),
       contribute(prCockpitPullRequestsList).impl({ name: 'pr-cockpit', run: input => withCallerProjects(disk, pullRequestList.list(input)) }),
       contribute(prCockpitPullRequestsFilterOptions).impl({
         name: 'pr-cockpit',
