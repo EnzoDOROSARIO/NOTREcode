@@ -24,8 +24,8 @@ import {
 } from '@notrecode/threads/contracts'
 import { layerStaticTokens, serve } from '@notrecode/transport'
 import { Effect, Exit, Fiber, Layer, Option, Random, Ref, Scope, Stream, SubscriptionRef } from 'effect'
-import { browserList, type Client, converged, messageView, reader, type View, viewOf } from '../../threads/test/followers.ts'
-import { localWire } from '../../threads/test/wires.ts'
+import { browserList, type Client, converged, messageView, reader, type View, viewOf } from '@notrecode/threads-test/followers'
+import { localWire } from '@notrecode/threads-test/wires'
 import { pairedServersPlugin } from '../src/plugin.ts'
 import { ServerThreadIds } from '../src/server-thread-ids.ts'
 

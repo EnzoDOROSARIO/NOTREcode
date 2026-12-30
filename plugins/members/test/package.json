@@ -25,6 +25,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/spaces": "workspace:*",
+    "@notrecode/threads-test": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "catalog:"

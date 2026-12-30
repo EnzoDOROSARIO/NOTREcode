@@ -10,7 +10,7 @@ import { Effect, Schema } from 'effect'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { ThreadRegions, threadCoreItems, threadRegionExtra } from '@notrecode/threads/web/thread-regions'
-import { appeared } from './fixtures/appeared.ts'
+import { appeared } from '@notrecode/web-testing/appeared'
 import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /**

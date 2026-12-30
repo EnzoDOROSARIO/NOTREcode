@@ -39,7 +39,6 @@
     "plugins/project-checks/test/test-select-fixture.ts → .",
     "plugins/project-checks/test/test-select-marks.test.ts → plugins",
     "plugins/project-checks/test/tree-guards.test.ts → .",
-    "plugins/relay/test/relay-phone-push.test.ts → plugins/inbox",
     "plugins/skills/src/plugin.ts → packs/notrecode-skills",
     "plugins/threads/test/steer-wait.system.test.ts → .",
     "plugins/threads/test/steer-wait.system.test.ts → apps",
@@ -63,11 +62,7 @@
     "plugins/project-checks/test/test-select-recording.test.ts → .",
     "plugins/agent-loop/test/only-reads-dock.system.test.ts → plugins/agent-runtimes",
     "plugins/agent-loop/test/questions-routing.test.ts → plugins/mcp",
-    "plugins/config/test/settings-form-reconnect.effect.test.ts → plugins/docklayout",
-    "plugins/members/test/sync-divergence.property.test.ts → plugins/threads",
-    "plugins/paired-servers/test/sync-divergence-paired.property.test.ts → plugins/threads",
     "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
-    "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes",
-    "plugins/agent-loop/test/thread-context-phone.test.ts → packages/web-plugin"
+    "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes"
   ]
 }

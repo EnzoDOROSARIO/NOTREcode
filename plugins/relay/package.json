@@ -49,6 +49,7 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
+    "@notrecode/inbox-test": "workspace:*",
     "@notrecode/invites": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/members": "workspace:*",

@@ -14,7 +14,8 @@ import { layoutPlugin } from '../src/plugin.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { PluginUi } from '../src/ui/sources.ts'
 import { exposureBase, services } from './harness.ts'
-import { appeared, mounted } from './ui-host.ts'
+import { appeared } from '@notrecode/web-testing/appeared'
+import { mounted } from './ui-host.ts'
 
 /**
  * A plugin's sandboxed panel that declares `shared` keeps its values in its thread's shared panel, through the same

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { Effect } from 'effect'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { appeared } from './fixtures/appeared.ts'
+import { appeared } from '@notrecode/web-testing/appeared'
 import { bootShell, commandMessages, until, untilDrawn } from './fixtures/shell-root.ts'
 
 /** The sheet, or null while the shell has not drawn it: a wait's predicate reads this, so it never throws. */

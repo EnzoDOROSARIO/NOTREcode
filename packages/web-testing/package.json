@@ -16,7 +16,8 @@
     "./targets": "./src/targets.ts",
     "./scenes/contracts": "./src/scenes-contracts.ts",
     "./scenes/kernel": "./src/scenes-kernel.ts",
-    "./scenes/discovery": "./src/scenes-discovery.ts"
+    "./scenes/discovery": "./src/scenes-discovery.ts",
+    "./appeared": "./src/appeared.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

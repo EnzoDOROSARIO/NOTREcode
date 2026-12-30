@@ -15,7 +15,7 @@ import { IslandParams } from '@notrecode/web-plugin'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
-import { appeared } from './fixtures/appeared.ts'
+import { appeared } from '@notrecode/web-testing/appeared'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 
 const effectUi = { load: loadPluginModuleEffectUi }

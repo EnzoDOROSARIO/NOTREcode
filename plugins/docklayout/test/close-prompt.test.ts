@@ -8,7 +8,8 @@ import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { makeLayoutPart } from '../src/ui/update.ts'
 import { makeLayoutView } from '../src/ui/view.ts'
-import { appeared, registerDemoKinds } from './ui-host.ts'
+import { appeared } from '@notrecode/web-testing/appeared'
+import { registerDemoKinds } from './ui-host.ts'
 
 /**
  * The lead's review of round 33: closing a terminal whose shell runs a process asks first, as VS Code's and iTerm's
