@@ -318,6 +318,12 @@ generated databases. Age and size alone cannot tell those cases apart.
    during removal, keep it. Keep changed or replaced folders, links, unsaved edits, local-only
    history and any output whose recovery is uncertain. Include ignored files and nested repositories in
    that decision. Report what stayed and why, without opening sign-in files.
+4. **DECIDED** (orchestrator, after a test host ran low on disk). A checkout made for one measurement or one
+   gate loses its installed packages (`node_modules`) as soon as the run it names has ended, without the
+   approval of step 3: they come back with an install and hold no work. The rest of the folder still
+   follows steps 1 to 3. The packages of such checkouts are most of the space they take.
+5. **DECIDED** (orchestrator). A host warns its watcher when it has less than 40 GB free, instead of 18 GB, so
+   there is time to clear folders before runs refuse to start at 10 GB.
 
 **Resume here** when implementation is cleared. Start with a preview on a scratch home in
 `tooling/test-remote/test/job-runner-stub.sh` and register its checks in `job-runner.test.ts`.
