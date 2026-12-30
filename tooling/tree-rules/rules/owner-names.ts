@@ -1,3 +1,4 @@
+import { ContentHash } from '@notrecode/kernel/hash'
 import { treeRule } from '../rule.ts'
 
 /**
@@ -17,12 +18,22 @@ const names: ReadonlyArray<{ readonly what: string; readonly pattern: RegExp }> 
   { what: 'the maintainer’s Linux CI host', pattern: /cachyos/iu },
   { what: 'the maintainer’s Mac', pattern: /m1-perso/iu },
   { what: 'the maintainer’s WSL box', pattern: /emi-wsl/iu },
-  { what: 'the maintainer’s second box', pattern: /\bEmi\b/u },
   { what: 'the maintainer’s home directory', pattern: /\/Users\/astahmer\b/u },
   { what: 'the maintainer’s own checkout path', pattern: /\/Users\/alex\b/u },
   { what: 'the maintainer’s Linux checkout path', pattern: /\/home\/emi\b/u },
   { what: 'the maintainer’s ssh login', pattern: /\bastahmer@\w/u },
 ]
+
+/**
+ * Words that name a person or a machine of the maintainer's on their own (a surname, a first name, an account holder, a
+ * box): kept as `ContentHash.short` of the lowercase word, so this file does not publish what it keeps out. A word is a run
+ * of letters and digits; the check is case-insensitive.
+ */
+const personalWords: ReadonlySet<string> = new Set(['bb73435d', '4f60511b', 'e5a4f945', '3635fc0e', '878ad1ba'])
+
+const words = /[\p{L}\p{N}]+/gu
+
+const namesAPerson = (text: string) => (text.match(words) ?? []).some(word => personalWords.has(ContentHash.short(word.toLowerCase())))
 
 const scannedExtensions = /\.(?:ts|tsx|js|jsx|json|sh|md)$/u
 
@@ -37,9 +48,12 @@ export const ownerNames = treeRule({
   id: 'owner-names',
   reads: path => shipped.test(path) && scannedExtensions.test(path) && !evidence.test(path),
   scan: file => {
-    if (!names.some(({ pattern }) => pattern.test(file.text))) return undefined
-    return file.text
-      .split('\n')
-      .flatMap((line, index) => names.filter(({ pattern }) => pattern.test(line)).map(({ what }) => `${file.path}:${index + 1} names ${what}: ${line.trim()}`))
+    const patterned = names.some(({ pattern }) => pattern.test(file.text))
+    if (!patterned && !namesAPerson(file.text)) return undefined
+    return file.text.split('\n').flatMap((line, index) => {
+      const found = names.filter(({ pattern }) => pattern.test(line)).map(({ what }) => what)
+      if (namesAPerson(line)) found.push('a person or machine of the maintainer’s')
+      return found.map(what => `${file.path}:${index + 1} names ${what}: ${line.trim()}`)
+    })
   },
 })

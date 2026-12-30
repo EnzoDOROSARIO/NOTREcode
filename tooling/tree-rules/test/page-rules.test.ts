@@ -156,6 +156,15 @@ describe('owner names', () => {
     assert.isFalse(ownerNames.reads('plugins/x/test/a.test.ts'))
     assert.isFalse(ownerNames.reads('plugins/x/src/fixtures/a.ts'))
   })
+
+  it('finds a personal word by its hash, in any case, and only as a whole word', () => {
+    const box = ['E', 'mi'].join('')
+    assert.deepStrictEqual(ownerNames.scan({ path: 'plugins/x/src/a.ts', text: `// measured on ${box.toLowerCase()}\nconst host = '${box}'` }), [
+      `plugins/x/src/a.ts:1 names a person or machine of the maintainer’s: // measured on ${box.toLowerCase()}`,
+      `plugins/x/src/a.ts:2 names a person or machine of the maintainer’s: const host = '${box}'`,
+    ])
+    assert.isUndefined(ownerNames.scan({ path: 'plugins/x/src/a.ts', text: `const ${box.toLowerCase()}tter = 'Ada'` }))
+  })
 })
 
 describe('serve owner', () => {
