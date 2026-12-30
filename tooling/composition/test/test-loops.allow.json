@@ -8,8 +8,6 @@
     "plugins/agent-loop → plugins/config",
     "plugins/agent-runtimes → packages/runtime",
     "plugins/chat-bridge → packages/runtime",
-    "plugins/comments → packages/runtime",
-    "plugins/comments → plugins/config",
     "plugins/compute → plugins/compute-local",
     "plugins/federation → packages/runtime",
     "plugins/federation → plugins/config",

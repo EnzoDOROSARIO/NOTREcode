@@ -1886,9 +1886,6 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../plugins/chat-bridge
-      '@notrecode/comments':
-        specifier: workspace:*
-        version: link:../../plugins/comments
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout

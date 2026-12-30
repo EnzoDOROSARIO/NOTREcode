@@ -3,7 +3,7 @@ import type { EventBus } from '@notrecode/events-bus'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
+import type { MentionObserver, NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer, Contributions } from '@notrecode/runtime-contracts/contributions'
 import { Effect, type FileSystem, type Layer, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -122,6 +122,11 @@ export interface BuiltinPlugin {
    * or not the entry is enabled, so the package declares them and the runtime names no plugin package.
    */
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
+  /**
+   * The observer that hands the inbox the texts the entry's plugin writes, whose `@name` mentions reach a person. Read
+   * only while the entry is enabled, so a boot that leaves it off never evaluates its module.
+   */
+  readonly mentionWriter?: () => Promise<MentionObserver>
   /**
    * What the entry's package hands another package's contribution point (`Contributions`): read whether or not the entry
    * is enabled, before any setup, so the owner of the point imports no package that offers to it.

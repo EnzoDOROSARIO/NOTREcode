@@ -37,7 +37,6 @@
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
-    "@notrecode/comments": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/host": "workspace:*",
