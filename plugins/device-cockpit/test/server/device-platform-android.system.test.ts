@@ -4,6 +4,7 @@ import { basename, join } from '../support/node-sync.ts'
 import { describe, expect, it } from '@effect/vitest'
 import { Context, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { Host } from '@notrecode/host'
 import type { LiveFrame } from '../../src/domain/device-live.ts'
 import { TestClock } from 'effect/testing'
 import { DeviceHub } from '../../src/server/device-hub.ts'
@@ -1496,10 +1497,13 @@ describe('DevicePlatformAndroid', () => {
   )
 
   it.effect('closes input sockets and ends viewers when the platform scope ends', () =>
-    scenario({}, ({ hub }) =>
+    scenario({}, ({ hub, sdkDir, binDir, tempDir }) =>
       Effect.gen(function* () {
         const hubService = createAndroidLoopbackHub(hub.baseUrl)
         const tools = yield* makeFakeDeviceTools()
+        // The layer reads the host's environment: it gets this scenario's SDK, so a host without one runs the test too.
+        const host = yield* Host
+        const scenarioHost = { ...host, env: Effect.succeed({ PATH: binDir, HOME: join(tempDir, 'home'), ANDROID_HOME: sdkDir }) }
         const program = Effect.scoped(
           Effect.gen(function* () {
             const services = yield* Layer.build(
@@ -1510,7 +1514,7 @@ describe('DevicePlatformAndroid', () => {
             yield* Effect.promise(() => hub.waitForVideoSocketCount(1))
             return yield* Effect.never
           }),
-        )
+        ).pipe(Effect.provideService(Host, scenarioHost))
         const fiber = yield* Effect.forkChild(program)
         yield* Effect.promise(() => hub.waitForVideoSocketCount(1))
         yield* waitUntil(() => hub.inputWsCount() >= 1)
