@@ -4,6 +4,10 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./device": "./device.ts",
+    "./readers-plugin": "./readers-plugin.ts"
+  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",

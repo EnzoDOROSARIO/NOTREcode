@@ -4,6 +4,11 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./fixtures/health": "./fixtures/health.ts",
+    "./fixtures/journal": "./fixtures/journal.ts",
+    "./harness": "./harness.ts"
+  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",

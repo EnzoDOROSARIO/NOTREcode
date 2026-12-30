@@ -59,7 +59,6 @@
     "plugins/workspace/test/stack-repair.system.test.ts → plugins",
     "plugins/workstream/test/work-menus.system.test.ts → .",
     "plugins/workstream/test/work-panel.system.test.ts → .",
-    "plugins/agent-runtimes/test/fixtures/mcp-server.ts → plugins/mcp",
     "plugins/integration-queue/test/lander-rebase-resolve.test.ts → tooling",
     "plugins/project-checks/test/selection-scenarios.test.ts → plans/ledger.md",
     "plugins/ai-accounts/test/account-status.system.test.ts → apps/web",
@@ -76,9 +75,6 @@
     "plugins/web-app/test/plugin-wasm.system.test.ts → apps/cli",
     "plugins/web-app/test/plugin-wasm.system.test.ts → docs/guide",
     "plugins/agent-loop/test/thread-context-phone.test.ts → packages/web-plugin",
-    "plugins/artifacts/test/page-port.test.ts → plugins/shared-panels",
-    "plugins/artifacts/test/render-card-reads.effect.test.ts → plugins/shared-panels",
-    "plugins/codex-resets/test/hold.test.ts → plugins/ai-accounts",
     "plugins/shared-panels/test/counter.system.test.ts → apps/cli"
   ]
 }

@@ -3003,6 +3003,9 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../mcp
+      '@notrecode/mcp-test':
+        specifier: workspace:*
+        version: link:../../mcp/test
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:../../notification-routing
@@ -3546,6 +3549,9 @@ importers:
       '@notrecode/shared-panels':
         specifier: workspace:*
         version: link:../../shared-panels
+      '@notrecode/shared-panels-test':
+        specifier: workspace:*
+        version: link:../../shared-panels/test
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
@@ -5169,6 +5175,9 @@ importers:
       '@notrecode/agent-runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/agent-runtime-contracts
+      '@notrecode/ai-accounts-test':
+        specifier: workspace:*
+        version: link:../ai-accounts/test
 
   plugins/comments:
     dependencies:
