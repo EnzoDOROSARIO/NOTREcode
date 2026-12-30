@@ -25,7 +25,9 @@ describe('the bundled CLI tests a change to the bundler owes', () => {
       const fs = yield* FileSystem.FileSystem
       const read = (file: string) => fs.readFileString(new URL(file, root).pathname)
       const build = yield* read('apps/cli/build.ts')
-      const imported = [...build.matchAll(/ from '(\.{1,2}\/[^']+)'/gu)].map(match => new URL(match[1] ?? '', new URL('apps/cli/', root)).pathname.slice(root.pathname.length))
+      const imported = [...build.matchAll(/ from '(\.{1,2}\/[^']+)'/gu)].map(match =>
+        new URL(match[1] ?? '', new URL('apps/cli/', root)).pathname.slice(root.pathname.length),
+      )
       assert.isAbove(imported.length, 5)
       assert.deepStrictEqual(['apps/cli/build.ts', ...imported.filter(file => !file.endsWith('.gen.ts'))].sort(), [...bundlerFiles].sort())
 
