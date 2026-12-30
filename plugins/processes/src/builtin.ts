@@ -44,6 +44,13 @@ export const processesBuiltin = {
   enabledByDefault: true,
   config: ProcessesConfig,
   manifest: { area: 'advanced' as const, tags: ['observability'] as const },
+  // A served installation replaces an idle supervisor left by an older build once it serves.
+  serves: [
+    {
+      operation: 'processes.replaceIdle',
+      hint: 'the idle supervisor was not replaced; the next terminal still starts one, or run `notre processes shutdown --yes` to replace it now',
+    },
+  ],
   load: async (config: ProcessesConfig) => {
     const { processesEntryPlugin } = await import('./builtin-plugins.ts')
     return [processesEntryPlugin(config)]

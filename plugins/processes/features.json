@@ -237,6 +237,40 @@
           "test": "refuses a second matching shell command with a clear notice and lets the next one run once the slot is freed"
         }
       ]
+    },
+    {
+      "id": "ready-supervisor",
+      "title": "The background process that holds terminals is ready before the press",
+      "summary": "The page asks `processes.prepare` when the pointer reaches a shell block’s Run in terminal button, so the next terminal opens at once: it starts the supervisor when none runs, replaces an idle one from another build, and leaves one that runs something alone. A server starts by calling `processes.replaceIdle` once, which replaces only an idle supervisor from another build and starts none. Nothing looks different; pressing Run in terminal still starts the supervisor when the page could not prepare it.",
+      "surfaces": ["server"],
+      "operations": ["processes.prepare", "processes.replaceIdle"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/supervisor-handover.system.test.ts",
+          "test": "concurrent prepares from two kernels leave one live supervisor and a later prepare keeps its pid"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/supervisor-handover.system.test.ts",
+          "test": "replaceIdle replaces an idle supervisor of another build with one of this build"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/supervisor-handover.system.test.ts",
+          "test": "replaceIdle leaves a supervisor that runs a process alone, and the process keeps running"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/supervisor-handover.system.test.ts",
+          "test": "replaceIdle starts no supervisor when none runs"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/supervisor-handover.system.test.ts",
+          "test": "reads through one kernel during a replaceIdle wait for the new supervisor instead of failing"
+        }
+      ]
     }
   ]
 }

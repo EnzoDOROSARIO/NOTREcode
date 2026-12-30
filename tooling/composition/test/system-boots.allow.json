@@ -155,6 +155,7 @@
     "apps/web/test/menu-boxes.system.test.ts": 1,
     "apps/web/test/answer-boxes.system.test.ts": 1,
     "apps/web/test/panel-boxes.system.test.ts": 1,
+    "apps/web/test/code-block-bar-picture.system.test.ts": 2,
     "apps/web/test/conversation-steady.system.test.ts": 1,
     "apps/web/test/long-press-release.system.test.ts": 1
   }

@@ -43,6 +43,17 @@ export interface SupervisorClient {
   /** Stops every process and the supervisor, and answers only once the supervisor itself is gone. */
   readonly shutdown: (timeoutMs?: number) => Effect.Effect<{ readonly stopped: ReadonlyArray<string> }, ProcessesFailure>
   /**
+   * Makes the supervisor ready for a request that will come: starts one when none runs, replaces an idle one of another
+   * build, and leaves one that runs something. Starts no shell or other process in it.
+   */
+  readonly prepare: Effect.Effect<void, ProcessesFailure>
+  /**
+   * Replaces a supervisor of another build that runs nothing with one of this build, and answers whether it replaced
+   * one. Never starts a supervisor where none runs, and leaves alone one that runs something, does not answer, or is
+   * too old to check, with no error.
+   */
+  readonly replaceIdle: Effect.Effect<boolean, ProcessesFailure>
+  /**
    * One request, starting a supervisor first when none runs. `spawns` marks a request that starts a process (`start`,
    * `restart`): only such a request replaces an idle supervisor of another build.
    */
@@ -305,6 +316,30 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
 
   const call: SupervisorClient['call'] = request => Effect.andThen(ensure(request.spawns === true), exchange(request))
 
+  const prepare: SupervisorClient['prepare'] = ensure(true)
+
+  const replaceIdle: SupervisorClient['replaceIdle'] = Effect.gen(function* () {
+    return yield* gate.withPermit(
+      Effect.gen(function* () {
+        const registration = yield* control.registration
+        if (registration === undefined) return false
+        if (!(yield* host.isAlive(registration.pid))) return false
+        if (yield* current(registration)) return false
+        const counted = yield* control.ping(750)
+        if (counted === undefined || counted.running !== 0) return false
+        if (registration.protocol === supervisorProtocol && registration.idleShutdown !== true) return false
+        // While the old supervisor stops, no request of this client may take the `kept` fast path to it: requests wait
+        // on `gate` and reach the one this starts instead.
+        kept.pid = 0
+        const keptRunning = yield* replaceOtherBuild(registration, true).pipe(Effect.catch(() => Effect.succeed(true)))
+        if (keptRunning) return false
+        yield* start
+
+        return true
+      }),
+    )
+  })
+
   /** `true` once the supervisor that owned `supervisorPid` released its registration and lock and its process is gone. */
   const supervisorGone = (supervisorPid: number): Effect.Effect<boolean> =>
     Effect.gen(function* () {
@@ -365,6 +400,8 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
       return (yield* control.ping(750))?.running ?? 0
     }).pipe(Effect.orElseSucceed(() => 0)),
     shutdown,
+    prepare,
+    replaceIdle,
     call,
   } satisfies SupervisorClient
 })

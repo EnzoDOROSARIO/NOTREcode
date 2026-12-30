@@ -188,6 +188,10 @@ const designRows = {
     raw: 'protocol',
     why: 'Keystrokes written to a process’s pseudo-terminal: the answer only acknowledges the write; the terminal draws the output.',
   },
+  'processes.prepare': {
+    raw: 'protocol',
+    why: 'Readies the background process that holds terminals: an empty acknowledgement, so the only thing to say is that the terminal process is ready.',
+  },
   'processes.resize': {
     raw: 'protocol',
     why: 'A pseudo-terminal’s new size, sent as the window changes: an acknowledgement a terminal client reads, never a report.',

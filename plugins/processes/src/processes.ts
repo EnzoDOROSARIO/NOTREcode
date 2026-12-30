@@ -9,6 +9,7 @@ import {
   processesFollow,
   processesInput,
   processesList,
+  processesPrepare,
   processesGuardAcquire,
   processesGuardRelease,
   processesLimits,
@@ -16,6 +17,7 @@ import {
   processesResize,
   processesRestart,
   processesRunning,
+  processesReplaceIdle,
   processesStart,
   processesStop,
   processesWatch,
@@ -318,6 +320,18 @@ export const processContributions = Effect.fn('process contributions')(function*
             terminal: input.terminal,
           })
         }),
+    }),
+
+    contribute(processesPrepare).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: () => Effect.as(client.prepare, {}),
+    }),
+
+    contribute(processesReplaceIdle).impl({
+      name: 'supervisor',
+      strength: 'default',
+      run: () => Stream.fromEffect(Effect.map(client.replaceIdle, replaced => ({ replaced }))),
     }),
 
     // Keys are small and frequent: a short bound, so a stuck supervisor fails the keystroke instead of queueing typing.

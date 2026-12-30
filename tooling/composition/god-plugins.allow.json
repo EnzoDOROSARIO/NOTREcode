@@ -627,8 +627,8 @@
     {
       "plugin": "plugins/terminal",
       "verdict": "keep",
-      "concerns": ["terminal sessions", "terminal panel and its emulator"],
-      "reason": "One shell session per key, kept by processes: the operations that open, follow and type into it, and the panel whose emulator draws it. Past the line threshold by the panel and the emulator's own care for a page that stays usable, with one emulator and one session store."
+      "concerns": ["a supervised shell", "running code in a live shell", "opening a folder in the desktop app"],
+      "reason": "Every operation stands on one shell the processes supervisor owns, and on the reader that knows whether it is at a prompt: list, input, resize, follow and close are that process record, and Run in terminal picks among those shells, types into one and opens another when none is free. Open in <app> adds the person's own window on the thread's folder, which needs no shell of ours, but shares the same folder resolution and the same launcher package as host-open, not a second reader or supervisor. The app table is data. The part with a lifecycle of its own is the run engine, which is ^rwsd8kmp's split, not this one's."
     },
     {
       "plugin": "plugins/draft-names",

@@ -124,6 +124,7 @@
     "./model-short-name": "./src/model-short-name.ts",
     "./path-openers": "./src/path-openers.ts",
     "./code-block-actions": "./src/code-block-actions.ts",
+    "./command-presses": "./src/command-presses.ts",
     "./approval-views": "./src/approval-views.ts",
     "./panel-channel": "./src/panel-channel.ts",
     "./draft-annotations": "./src/draft-annotations.ts",

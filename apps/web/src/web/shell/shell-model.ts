@@ -294,6 +294,11 @@ export const ShellModel = Schema.Struct({
    * command. A person who went elsewhere before the chunk came drops that command as a whole (`ranPage`).
    */
   pageRunPlace: Schema.NullOr(PageRunPlace),
+  /**
+   * Presses whose panel opening is under way: each press's identity, the panel kind and the params of the panel the press
+   * showed at once. Never saved or put in the URL; a press that comes again shows its panel instead of sending twice.
+   */
+  opening: Schema.Array(Schema.Struct({ press: Schema.String, kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) })),
   installationRoute: Schema.NullOr(ThreadModelRoute),
   /** The `thread.composer.popover` item open above the focused composer card (`page.composer.popover`); `''`: none. */
   composerPopover: Schema.String,
@@ -650,8 +655,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedCommand: { command: PaletteCommand },
   PaletteAnswered: { state: Schema.String },
   PaletteFailed: { message: Schema.String },
-  /** The operation a page command opens a panel from answered: the panel of `kind` on `params` is shown. */
-  AnsweredPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
+  /** A press's operation refused: its opening ends and the palette reopens with the reason, its panel staying open. */
+  RefusedPanel: { press: Schema.String, message: Schema.String },
+  /** The operation a page command opens a panel from answered: the panel of `kind` on `params` is shown and the press ends. */
+  AnsweredPanel: { press: Schema.String, kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
   LoadedShellActions: {},
   FinishedPageRun: { error: Schema.String },
   MovedFocus: {},

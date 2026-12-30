@@ -1,6 +1,6 @@
 import { loopback } from './connections.ts'
 
-interface Upgrade {
+export interface Upgrade {
   readonly peer: string | undefined
   readonly headers: Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
 }

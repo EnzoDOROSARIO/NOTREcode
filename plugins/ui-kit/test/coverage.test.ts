@@ -46,6 +46,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/quote-marks': 'quote parsing',
     '@notrecode/web-plugin/shell-channel': 'a page channel',
     '@notrecode/web-plugin/since-facts': 'a page channel',
+    '@notrecode/web-plugin/command-presses': 'a page channel',
     '@notrecode/web-plugin/toast': 'a sink; the thread list draws the toast',
     '@notrecode/web-plugin/viewer': 'remote viewing',
     '@notrecode/web-plugin/host-call': 'host calls',

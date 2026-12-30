@@ -13,6 +13,8 @@ export interface CodeBlockButton {
   readonly id: string
   readonly title: string
   readonly icon: string | undefined
+  /** The operation a reach prepares before the press (`CodeBlockAction.prepares`), when the action declares one. */
+  readonly prepares?: string | undefined
   readonly command: string
   readonly input: Readonly<Record<string, Schema.Json>>
 }
@@ -38,16 +40,53 @@ export const codeBlockButtons = (options: {
       const input = filledInput(action.input, facts)
       return input === undefined
         ? []
-        : [{ id: `${action.plugin}/${action.id}`, title: action.title, icon: action.icon, command: action.command.replace(/^page\./u, ''), input }]
+        : [
+            {
+              id: `${action.plugin}/${action.id}`,
+              title: action.title,
+              icon: action.icon,
+              ...(action.prepares === undefined ? {} : { prepares: action.prepares }),
+              command: action.command.replace(/^page\./u, ''),
+              input,
+            },
+          ]
     })
 }
 
 let source = (): ReadonlyArray<CodeBlockAction> => []
 
-/** The page's code block actions: the shell names the source once at boot; before that, and outside a page, there are none. */
+/** The `asks` whose answer said yes, as the plugin that named it read it (`answer`); empty before that, and outside a page. */
+const answered = new Map<string, boolean>()
+
+/** How often an answer changed, and who draws by it: an answer arrives after the first frame, and the bars redraw with it. */
+let changes = 0
+const readers = new Set<() => void>()
+
+/**
+ * The page's code block actions: the shell names the source once at boot; before that, and outside a page, there are none.
+ * A `local` action is left out until the read it names answers yes (`localAsks`), so a button that opens a window on the
+ * server's machine is never drawn where the call would be refused.
+ */
 export const pageCodeBlockActions = {
-  buttons: (facts: CodeBlockFacts) => codeBlockButtons({ actions: source(), facts }),
+  buttons: (facts: CodeBlockFacts) =>
+    codeBlockButtons({ actions: source().filter(action => action.local === undefined || answered.get(action.local.asks) === true), facts }),
   provide: (actions: () => ReadonlyArray<CodeBlockAction>): void => {
     source = actions
+  },
+  /** What a plugin's own page code read for its `local` ask (`terminal.apps` → its `here`): anything but true hides it. */
+  answer: (asks: string, yes: boolean): void => {
+    if (answered.get(asks) === yes) return
+    answered.set(asks, yes)
+    changes += 1
+    for (const reader of readers) reader()
+  },
+  /** Rises by one with each answer that changed: what a view keeps to know its bars are out of date. */
+  version: (): number => changes,
+  /** Runs `reader` after each answer that changed, until the returned function is called. */
+  subscribe: (reader: () => void): (() => void) => {
+    readers.add(reader)
+    return () => {
+      readers.delete(reader)
+    }
   },
 }

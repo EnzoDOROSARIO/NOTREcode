@@ -68,9 +68,11 @@ describe('Mermaid fences and code block actions in the web app', () => {
             yield* Effect.promise(() => fallback.waitFor({ timeout: 15_000 }))
             yield* complete()
 
-            // A shell block gets the terminal plugin's Run in terminal before its Copy (additions A6).
+            // A shell block gets the terminal plugin's Run in terminal, behind the chevron beside its Copy.
             yield* send('Show the shell commands')
+            const commands = page.locator('#messages [data-turn="agent"] [data-code-menu]').last()
             const run = page.locator('#messages [data-turn="agent"] [data-code-action="terminal/run"]').last()
+            yield* Effect.promise(() => commands.click())
             yield* Effect.promise(() => run.waitFor({ timeout: 15_000 }))
             assert.strictEqual(yield* Effect.promise(() => run.textContent()), 'Run in terminal')
             yield* complete()

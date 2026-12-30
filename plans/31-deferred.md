@@ -1369,6 +1369,14 @@ not make:
 | Holding a landing back while a machine's tools are updated           | DEFERRED | The landing queue does not read the fleet's list of machines; an update waits for a landing, not the other way round. It takes a question from the queue to the fleet before each gate | 2026-12-27 |
 | Updating the tools of the machine NOTREcode runs on                  | DEFERRED | An update there could replace the Node or jj the server itself is running on; its opened row shows what is behind with the command to run                                              | 2026-12-27 |
 
+## The terminal process before the press: what is left (2026-12-28)
+
+| Item                                                    | Status   | Why                                                                                                         | Date       |
+| ------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- | ---------- |
+| Fewer questions from the page to the server per press   | DEFERRED | Each round trip is about 50 ms of waiting on the terminal list, measured on m1. Work item `^pressqry`.      | 2026-12-28 |
+| Why a new terminal process once needed 2.6 s to come up | DEFERRED | Seen once, not reproduced on m1; the supervisor timings show it again if it happens. Work item `^start26s`. | 2026-12-28 |
+| Measure Run in terminal on m1 after the change          | DEFERRED | Wait for m1 to reopen for measurements. Keep the Linux test host results separate. Work item `^pressm1a`.   | 2026-12-29 |
+
 ## Workstream sync engine
 
 **S11 · DEFERRED (2026-12-07, design revision 5).** The first sync writer runs on Node. The threads Worker has
@@ -1416,3 +1424,4 @@ From [one-work-model](work/one-work-model.md).
 | A person links two records as the same work                                                        | DEFERRED | The records already name each other where it matters; it starts when the same work is often seen twice in the list   | 2026-12-27 |
 | One way to share work instead of two (tasks for agents here, the shared list for people elsewhere) | DEFERRED | They have different members and rules; both add rows first, then use shows whether one can go                        | 2026-12-27 |
 | Another plugin in place of the whole Backlog                                                       | DEFERRED | One operation can be replaced today; the rest (fixed ids and columns, tasks, imports) waits for someone who wants it | 2026-12-27 |
+| Keep the last terminal rows clear of New on phones                                                 | DEFERRED | The waiting sentence has its own layout. Check the terminal viewport separately under `^trm29end`.                   | 2026-12-29 |

@@ -33,8 +33,26 @@ export const codeFrame = css.class({
   overflow: 'hidden',
 })
 
-/** The bar's end: the plugins' buttons (`CodeBlockAction`), then Copy. */
+/** The bar's end: Copy and its chevron, as one split (`codeSplit`). */
 export const codeActions = css.class({ display: 'flex', alignItems: 'center', gap: 1 })
+
+/**
+ * The bar's one control, in two halves (owner ask ^ekhmzxqr, 2026-12-27): Copy leads, and the chevron beside it opens the
+ * actions a block's language takes — Run in terminal, Open in <app> — in a menu. A block with nothing but Copy draws the
+ * leading half alone. The halves share one 1 px line, so the pair reads as one press with a menu beside it.
+ */
+export const codeSplit = css.class({ display: 'inline-flex', alignItems: 'center' })
+
+/** Copy, the leading half: its right edge is the pair's divider. */
+export const codeSplitLead = css.class({ borderTopRightRadius: 0, borderBottomRightRadius: 0 })
+
+/** The chevron, the trailing half: it sits on the lead's right border and keeps a narrow box of its own. */
+export const codeSplitTrail = css.class({
+  borderTopLeftRadius: 0,
+  borderBottomLeftRadius: 0,
+  marginInlineStart: '-1px',
+  paddingInline: 0.75,
+})
 
 /** What a copy says to a screen reader: it stays after the copy, and a passage selected later must not hold it. */
 export const codeStatus = css.class({ userSelect: 'none', $raw: { WebkitUserSelect: 'none' } })

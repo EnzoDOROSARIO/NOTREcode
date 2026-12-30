@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -10,6 +11,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Effect, FileSystem, Option, Queue, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import {
   type Terminal,
   type TerminalError,
@@ -20,15 +22,28 @@ import {
   terminalInput,
   terminalList,
   terminalOpen,
+  terminalAppsQuery,
+  terminalOpenApp,
   terminalOperations,
   terminalResize,
   terminalRun,
 } from './contracts.ts'
+import { foundApps, openApp, type TerminalAppDefinition } from './apps.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { FollowPace, FollowWakes } from './follow-pace.ts'
 import { makeRunInTerminal, terminalName } from './run-in-terminal.ts'
 import { makeShellReader } from './shell-reader.ts'
-import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
+import { type TerminalAppId, TerminalAppRefused, terminalAppSetting } from './terminal-app.ts'
+import {
+  localButtons,
+  openCodeBlockInApp,
+  openInAppCommand,
+  runCodeBlock,
+  runCodeBlockAgain,
+  runInNewTerminalCommand,
+  runInTerminalCommand,
+  terminalPanel,
+} from './ui-metadata.ts'
 
 export interface TerminalOptions {
   /** How often a follow reads the terminal's log for new output. Default 16 ms: a key's echo should feel immediate. */
@@ -44,6 +59,18 @@ export interface TerminalOptions {
   readonly shell?: string | undefined
   /** How long a shell may take to show its prompt before Run in terminal stops waiting for it. Default 5 s. */
   readonly startupMs?: number | undefined
+  /** How long Run in terminal waits for the first prompt of a terminal it opened; the tab says so meanwhile. Default 30 s. */
+  readonly newShellMs?: number | undefined
+  /** How long a new terminal named by `terminal.run`'s `key` waits for its panel to resize it before typing. Default 2 s. */
+  readonly sizedWaitMs?: number | undefined
+  /** The terminal app Open in <app> starts, when this machine has it. Default Ghostty when it is installed, else Terminal (`apps.ts`). */
+  readonly app?: TerminalAppId | undefined
+  /** The apps looked for; a host, or a test, replaces the table. */
+  readonly apps?: ReadonlyArray<TerminalAppDefinition> | undefined
+  /** The platform's name, as `host-open` reads it: `darwin`, `linux`, `win32`. Default this machine's. */
+  readonly platform?: string | undefined
+  /** How long Open in <app> waits for the app's program to exit before calling it started. Default 3 s. */
+  readonly launchTimeoutMillis?: number | undefined
 }
 
 const ended = (status: Process['status']) => status !== 'running' && status !== 'orphaned' && status !== 'unknown'
@@ -92,6 +119,14 @@ const requireOwner = (operation: string) =>
   )
 
 /**
+ * The caller reached us from a page on this machine: the live session says so (`local`, filled by the transport from the
+ * upgrade's peer and proxy headers, and on `POST /invoke` from the request's own peer and headers). A relay or an
+ * in-memory pipe says nothing, and nothing is taken for this machine: Open in <app> opens a window where the server sits,
+ * so silence is a refusal.
+ */
+const pageIsHere = Effect.map(CallerSession, session => session?.local === true)
+
+/**
  * A terminal panel's server half: a login shell on a pseudo-terminal the processes supervisor owns, so it outlives the
  * page, the kernel and a server restart, and lists and stops like any process. Owner only: a shell is the machine.
  */
@@ -107,25 +142,50 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
       const replayLines = options.replayLines ?? 2_000
       const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
       const shells = yield* makeShellReader
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const host = yield* Host
+      const platform = options.platform ?? host.platform
+      const launchTimeoutMillis = options.launchTimeoutMillis ?? 3_000
+      /**
+       * The app Open in <app> would start, read once at load: the one the setting names when this machine has it, else the
+       * first found, and nothing on a machine that is not macOS. A folder that cannot be read is no app, never a reason for
+       * the whole plugin to fail: the terminal and Run in terminal keep working.
+       */
+      const appFound = yield* foundApps({ fs, home, apps: options.apps }).pipe(Effect.orElseSucceed(() => []))
+      const appHere =
+        platform !== 'darwin' ? undefined : ((options.app === undefined ? undefined : appFound.find(app => app.id === options.app)) ?? appFound[0])
+      // A forwarded localhost port looks local too. Name the destination or omit the shortcut.
+      const machine = appHere === undefined ? undefined : (yield* host.hostname)?.trim()
 
       /** The caller's invocation in the thread's own scope, so what it calls resolves that thread's workspace. */
       const inThread = (thread: string | undefined) =>
         Effect.map(CurrentInvocation, invocation => (thread === undefined ? invocation : { ...invocation, scope: { ...invocation.scope, thread } }))
 
-      /**
-       * The thread's workspace, else the person's home (a new terminal window's directory) when no project resolves:
-       * `workspace.root` says so by dying, not by failing.
-       */
-      const workspaceOf = (thread: string | undefined) =>
+      /** The thread's workspace folder; none when no project resolves: `workspace.root` says so by dying, not by failing. */
+      const folderOf = (thread: string | undefined) =>
         Effect.flatMap(inThread(thread), asThread =>
           invoke(workspaceRoot, {}).pipe(
             withInvocation(asThread),
-            Effect.map(resolved => resolved.root),
-            Effect.catchCause(() => Effect.succeed(home)),
+            Effect.map(resolved => Option.some(resolved.root)),
+            Effect.catchCause(() => Effect.succeedNone),
           ),
         )
 
-      const runInTerminal = yield* makeRunInTerminal({ shells, workspaceOf, startupMs: options.startupMs ?? 5_000 })
+      /** The folder a shell starts in: the thread's, else the person's home, as a new terminal window's. */
+      const workspaceOf = (thread: string | undefined) =>
+        Effect.map(
+          folderOf(thread),
+          Option.getOrElse(() => home),
+        )
+
+      const runner = yield* makeRunInTerminal({
+        shells,
+        workspaceOf,
+        startupMs: options.startupMs ?? 5_000,
+        newShellMs: options.newShellMs ?? 30_000,
+        sizedWaitMs: options.sizedWaitMs ?? 2_000,
+        wake: name => wakes.wake(name),
+      })
 
       const terminals = (thread: string | undefined) =>
         Effect.map(invoke(processesList, thread === undefined ? {} : { thread }), records =>
@@ -142,16 +202,31 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             const queue = yield* Queue.bounded<TerminalEvent, TerminalError | InvokeError | Cause.Done>(256)
             const first = yield* invoke(processesLogs, { name: input.name, tail: replayLines })
             const wake = yield* wakes.register(input.name)
-            const state = { cursor: input.from ?? first.cursor, checkedAt: 0, runningAt: 0, running: '', activeAt: yield* Clock.currentTimeMillis }
+            const state = {
+              cursor: input.from ?? first.cursor,
+              checkedAt: 0,
+              runningAt: 0,
+              running: '',
+              waiting: runner.waiting(input.name),
+              activeAt: yield* Clock.currentTimeMillis,
+            }
             if (input.from === undefined && first.text !== '') yield* Queue.offer(queue, { _tag: 'Output', text: first.text, cursor: first.cursor })
+            // A remounted panel can still show the wait that ended while it was away.
+            yield* Queue.offer(queue, { _tag: 'Waiting', until: state.waiting })
             // The log is read every tick; the record (one supervisor round trip) only about once a second, less when quiet.
             const loop: Effect.Effect<void, TerminalError | InvokeError, Kernel> = Effect.gen(function* () {
+              const waiting = runner.waiting(input.name)
+              if (waiting !== state.waiting) {
+                state.waiting = waiting
+                yield* Queue.offer(queue, { _tag: 'Waiting', until: waiting })
+              }
               // On the same slower beat, output or not: what the shell runs in the foreground, sent when it changes. An
               // unreadable process table reads as nothing (closing never asks then).
               const at = yield* Clock.currentTimeMillis
               if (at - state.runningAt > pace.checkMs(at - state.activeAt)) {
                 state.runningAt = at
                 const commands = (yield* shells.foreground(first.process.pid))?.commands ?? []
+                if (commands.length === 0) yield* runner.settled(input.name)
                 if (commands.join('\n') !== state.running) {
                   state.running = commands.join('\n')
                   yield* Queue.offer(queue, { _tag: 'Running', commands })
@@ -213,19 +288,25 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
           name: 'processes',
           strength: 'default',
           run: input =>
-            Effect.andThen(requireOwner(terminalInput.id), invoke(processesInput, { name: input.name, data: input.data })).pipe(
-              Effect.tap(() => wakes.wake(input.name)),
-            ),
+            Effect.andThen(
+              requireOwner(terminalInput.id),
+              runner
+                .inputLock(input.name)
+                .withPermit(Effect.andThen(runner.beforeInput(input.name, input.data), invoke(processesInput, { name: input.name, data: input.data }))),
+            ).pipe(Effect.tap(() => wakes.wake(input.name))),
         }),
         contribute(terminalRun).impl({
           name: 'processes',
           strength: 'default',
-          run: input => Effect.andThen(requireOwner(terminalRun.id), runInTerminal(input)),
+          run: input => Effect.andThen(requireOwner(terminalRun.id), runner.run(input)),
         }),
         contribute(terminalResize).impl({
           name: 'processes',
           strength: 'default',
-          run: input => Effect.andThen(requireOwner(terminalResize.id), invoke(processesResize, { name: input.name, size: input.size })),
+          run: input =>
+            Effect.andThen(requireOwner(terminalResize.id), invoke(processesResize, { name: input.name, size: input.size })).pipe(
+              Effect.tap(() => runner.resized(input.name)),
+            ),
         }),
         contribute(terminalFollow).impl({ name: 'processes', strength: 'default', run: input => follow(input) }),
         contribute(terminalClose).impl({
@@ -237,7 +318,60 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               Effect.tap(() => wakes.wake(input.name)),
             ),
         }),
-        contributeUi({ plugin: 'terminal', entries: [terminalPanel, runInTerminalCommand, runCodeBlock] }),
+        contribute(terminalAppsQuery).impl({
+          name: 'processes',
+          strength: 'default',
+          run: () =>
+            Effect.map(Effect.andThen(requireOwner(terminalAppsQuery.id), pageIsHere), here => ({
+              here,
+              app: appHere === undefined ? null : { id: appHere.id, title: appHere.title },
+              setting: terminalAppSetting,
+            })),
+        }),
+        contribute(terminalOpenApp).impl({
+          name: 'processes',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // A window opens on the server's screen, so a page from another machine is refused here, not only hidden.
+              if (!(yield* pageIsHere))
+                return yield* new TerminalAppRefused({
+                  message: 'Open in <app> opens a window on the machine this server runs on, and this call did not come from a page on that machine.',
+                  hint: 'Open the page from that machine, or open the folder yourself where it lives.',
+                })
+              yield* requireOwner(terminalOpenApp.id)
+              // The button promises the thread's folder: with none there is nothing to open, and the home folder is not it.
+              const folder = yield* folderOf(input.thread)
+              if (Option.isNone(folder))
+                return yield* new TerminalAppRefused({
+                  message: 'This thread has no folder to open.',
+                  hint: 'Pick a project under Where the thread works, then try again.',
+                })
+              return yield* openApp({
+                fs,
+                spawner,
+                platform,
+                home,
+                folder: folder.value,
+                app: options.app,
+                apps: options.apps,
+                timeoutMillis: launchTimeoutMillis,
+              })
+            }),
+        }),
+        contributeUi({
+          plugin: 'terminal',
+          entries: [
+            terminalPanel,
+            runInTerminalCommand,
+            runInNewTerminalCommand,
+            runCodeBlock,
+            runCodeBlockAgain,
+            openInAppCommand,
+            // Only load the locality check when the menu can offer a desktop app.
+            ...(appHere === undefined || !machine ? [] : [localButtons, openCodeBlockInApp(appHere.title, machine)]),
+          ],
+        }),
       ]
     }),
   })

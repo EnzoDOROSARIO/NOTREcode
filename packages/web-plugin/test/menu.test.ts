@@ -28,6 +28,7 @@ const MenuHost = Html.component({ name: 'MenuHost', model: TestMessage, message:
   view: (h, model): View.Content<TestEvent> =>
     h.div.children(
       h.button.attr('id', 'menu-trigger').attr('type', 'button').children('Open'),
+      h.input.attr('id', 'note-field').attr('type', 'text'),
       h.button.attr('id', 'row').attr('type', 'button').on('click', { _tag: 'PressedRow' }).children(String(model.rowPresses)),
       model.open
         ? Menu(h, {
@@ -51,7 +52,8 @@ const MenuHost = Html.component({ name: 'MenuHost', model: TestMessage, message:
               RequestedQuery: () => undefined,
               Settled: () => undefined,
               RequestedOpen: () => undefined,
-              RequestedClose: (): TestEvent => ({ _tag: 'Closed' }),
+              // A focus change to another field is the menu's to watch, not its to close: keep it open for that case.
+              RequestedClose: ({ reason }: { readonly reason: string }): TestEvent | undefined => (reason === 'focus-out' ? undefined : { _tag: 'Closed' }),
             },
             view: menu =>
               menu
@@ -82,6 +84,18 @@ const waitFor = (holds: () => boolean): Effect.Effect<void> =>
     frame = requestAnimationFrame(tick)
     return Effect.sync(() => cancelAnimationFrame(frame))
   })
+
+/** Runs `count` animation frames, as the menu's focus watch does while a menu opens. */
+const runFrames = (count: number) =>
+  Effect.forEach(
+    Array.from({ length: count }),
+    () =>
+      Effect.callback<void>(resume => {
+        const frame = requestAnimationFrame(() => resume(Effect.void))
+        return Effect.sync(() => cancelAnimationFrame(frame))
+      }),
+    { discard: true },
+  )
 
 /** Draws the host with its menu open and holding the focus. */
 const openMenu = Effect.gen(function* () {
@@ -134,6 +148,36 @@ describe('the shared menu wrapper', () => {
       assert.strictEqual(rowPresses(), '0', 'the press that closed the menu did not press the row')
       pressRow('touch')
       yield* waitFor(() => rowPresses() === '1')
+    }).pipe(Effect.scoped),
+  )
+
+  // A row whose pick focuses its panel at once must keep it: the menu's focus watch only guards a fresh open.
+  it.effect('leaves another field focused while the menu is open and after it closes', () =>
+    Effect.gen(function* () {
+      yield* openMenu
+      const field = document.querySelector<HTMLInputElement>('#note-field')
+      assert.isNotNull(field, 'the field outside the menu drew')
+      field.focus()
+      assert.strictEqual(document.activeElement, field, 'the field chose the focus')
+      yield* runFrames(5)
+      assert.strictEqual(document.activeElement, field, 'the open menu did not take the focus back')
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true }))
+      yield* waitFor(menuClosed)
+      yield* runFrames(5)
+      assert.strictEqual(document.activeElement, field, 'closing the menu left the chosen field alone')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('takes the focus back from its trigger while freshly open', () =>
+    Effect.gen(function* () {
+      yield* openMenu
+      const trigger = document.querySelector<HTMLElement>('#menu-trigger')
+      assert.isNotNull(trigger, 'the trigger drew')
+      const popup = document.querySelector('[data-menu-popup]')
+      assert.isNotNull(popup, 'the popup drew')
+      trigger.focus()
+      yield* waitFor(() => popup !== null && document.activeElement !== null && popup.contains(document.activeElement))
+      assert.isTrue(popup !== null && popup.contains(document.activeElement), 'focus on the trigger goes back into the popup')
     }).pipe(Effect.scoped),
   )
 

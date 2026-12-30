@@ -13,6 +13,7 @@ import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type Ses
 import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
 import { HealthProof } from './health.ts'
+import { onThisMachine, type Upgrade } from './same-machine.ts'
 import { ensureExposed, type Exposure, reachableBy } from './exposure.ts'
 import { ContractFingerprint, ContractManifestSchema } from './contracts.ts'
 import {
@@ -43,6 +44,12 @@ import { sha256Hex } from './sha256.ts'
 import { makeOutbox } from './outbox.ts'
 import { conditionalFields, withField } from './conditional-reads.ts'
 
+/** This machine's addresses and the name its system reports, as the entry point that can read them answers them. */
+export interface TransportMachine {
+  readonly addresses: ReadonlyArray<string>
+  readonly hostname: string | undefined
+}
+
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
   readonly expose: Exposure
@@ -60,6 +67,11 @@ export interface TransportOptions {
    * it (`./health.ts`), so the caller can check who listens before it sends any credential.
    */
   readonly healthSecret?: string | undefined
+  /**
+   * This machine's addresses and name, read per call, so `local` says whether a page is the server's own (`onThisMachine`).
+   * Left out by an entry that cannot know them (a browser, a test): then no call is taken for this machine.
+   */
+  readonly machine?: (() => Effect.Effect<TransportMachine>) | undefined
   /** Protocol versions this server speaks. Default: every version this package implements (`supportedProtocol`). */
   readonly protocol?: ProtocolRange | undefined
   /**
@@ -365,9 +377,12 @@ const liveSession = (options: {
    * given while it runs. Absent, the session is the connection's, which is current only while the connection is.
    */
   readonly running?: (() => boolean) | undefined
+  /** Whether the call came from a page on this machine (`onThisMachine`), when the entry point can tell. */
+  readonly local?: boolean | undefined
 }): CallerSessionShape => ({
   source: options.source ?? options.authenticate,
   connection: options.connection,
+  local: options.local,
   check: operation =>
     Effect.gen(function* () {
       const denied = () => sessionEnded(operation)
@@ -684,6 +699,8 @@ const serveConnection = (options: {
   readonly finishing: Finishing
   readonly connections?: ConnectionRegistry | undefined
   readonly remoteAddress?: string | undefined
+  /** Whether the upgrade came from this machine (`fromHere`): what a page on the server's own screen says. */
+  readonly local?: boolean | undefined
   readonly transport?: SessionTransport | undefined
   /** The upgrade request's `Host`: every check on this connection presents the token there. */
   readonly host?: string | undefined
@@ -742,7 +759,10 @@ const serveConnection = (options: {
     const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, claimed: opening.claimed, client: opening.info }
     const dispatch: Dispatch =
       opening.claimed === undefined
-        ? { ...starting, session: liveSession({ dispatch: starting, authenticate, source: options.authenticate, token: opening.token, connection }) }
+        ? {
+            ...starting,
+            session: liveSession({ dispatch: starting, authenticate, source: options.authenticate, token: opening.token, connection, local: options.local }),
+          }
         : starting
     const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
@@ -1007,6 +1027,7 @@ const serveConnection = (options: {
         source: options.authenticate,
         token: opening.token,
         connection,
+        local: options.local,
         running: () => writing.has(callId),
       })
     const start = (frame: Extract<ClientFrame, { readonly operation: string }>, ifNoneMatch: string | undefined) => {
@@ -1106,6 +1127,8 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
   readonly connections?: ConnectionRegistry | undefined
   /** The relay channel's peer, when the socket came from a relay or a proxy rather than a direct WebSocket upgrade. */
   readonly remoteAddress?: string | undefined
+  /** Whether the socket came from this machine (`onThisMachine`); a relay or a pipe says nothing. */
+  readonly local?: boolean | undefined
   readonly transport?: SessionTransport | undefined
 }) {
   const kernel = yield* Kernel
@@ -1131,6 +1154,7 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     finishing,
     connections: options.connections,
     remoteAddress: options.remoteAddress,
+    local: options.local,
     transport: options.transport,
   })
 })
@@ -1197,6 +1221,18 @@ const statusOf = (error: WireError): number =>
     OperationFailed: () => 422,
   })
 
+/**
+ * Whether a call reached us from a page on this machine, by the one rule (`onThisMachine`): an upgrade and a `POST
+ * /invoke` both ask it, and the bar's Open in <app> reads the same answer (`terminal.apps`), so a button is drawn exactly
+ * where the call would be accepted. The machine's addresses and name come from the entry point that knows them
+ * (`TransportOptions.machine`), so this entry stays free of anything Node-only; without it nothing is known, and an
+ * operation that needs to know refuses.
+ */
+const sameMachine =
+  (read: (() => Effect.Effect<TransportMachine>) | undefined): ((upgrade: Upgrade) => Effect.Effect<boolean | undefined>) =>
+  upgrade =>
+    read === undefined ? Effect.succeed(undefined) : Effect.map(read(), known => onThisMachine(upgrade, known))
+
 const bearer = (header: string | undefined): string | undefined => (header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined)
 
 const toJsonResponse = (status: number, body: unknown) => HttpServerResponse.jsonUnsafe(body, { status })
@@ -1213,6 +1249,8 @@ const serveHttp = (options: {
   readonly exposure: Exposure
   readonly maxBodyBytes: number
   readonly connections?: ConnectionRegistry | undefined
+  /** Whether the call came from this machine (`onThisMachine`), as the app built it from `machine`. */
+  readonly here: (upgrade: Upgrade) => Effect.Effect<boolean | undefined>
 }) =>
   Effect.gen(function* () {
     const request = options.request
@@ -1255,7 +1293,17 @@ const serveHttp = (options: {
     const claimed = Option.getOrUndefined(claim.success)
     const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, claimed, client }
     const dispatch: Dispatch =
-      claimed === undefined ? { ...starting, session: liveSession({ dispatch: starting, authenticate: options.authenticate, token }) } : starting
+      claimed === undefined
+        ? {
+            ...starting,
+            session: liveSession({
+              dispatch: starting,
+              authenticate: options.authenticate,
+              token,
+              local: yield* options.here({ peer: remoteAddress, headers: request.headers }),
+            }),
+          }
+        : starting
     // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
     const run = invoke(dispatch, { operation, input, correlationId, pin: undefined })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
@@ -1284,6 +1332,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   // server's `maxInFlight` of them, however many connections it opens.
   const finishing: Finishing = { outliving: yield* Ref.make(0), limit: limitsOf(options).maxInFlight }
   const joinWindow = yield* JoinWindow
+  const hereOf: (upgrade: Upgrade) => Effect.Effect<boolean | undefined> = sameMachine(options.machine)
 
   let nextConnection = 0
   return Effect.gen(function* () {
@@ -1302,6 +1351,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
         exposure: options.expose,
         maxBodyBytes: limitsOf(options).maxFrameBytes,
         connections: options.connections,
+        here: hereOf,
       })
     const socket = yield* request.upgrade
     yield* serveConnection({
@@ -1320,6 +1370,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       finishing,
       connections: options.connections,
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
+      local: yield* hereOf({ peer: Option.getOrUndefined(request.remoteAddress), headers: request.headers }),
       transport: 'websocket',
       host: request.headers.host,
       url: request.url,

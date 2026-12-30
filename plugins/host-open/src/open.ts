@@ -1,6 +1,7 @@
 import { browserCommand } from '@notrecode/host/browser-command'
-import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import { Duration, Effect, Option } from 'effect'
+import { launch as launchDetached } from '@notrecode/host/launch'
+import type { ChildProcessSpawner } from 'effect/process'
+import { Effect } from 'effect'
 import type { EditorDefinition } from './editors.ts'
 import type { FoundEditor } from './detect.ts'
 import { OpenRefused } from './contracts.ts'
@@ -33,7 +34,8 @@ const refused = (message: string, hint: string) => new OpenRefused({ reason: 'la
 /**
  * Spawns a program detached with its output ignored, then waits at most `timeoutMillis` for it to exit: a zero exit is
  * done, a non-zero one is a refusal naming the program, and a command still running (a JetBrains launcher holding the
- * window) is a success. The child is unrefed so it outlives this scope and the server that started it.
+ * window) is a success. The child is unrefed so it outlives this scope and the server that started it. The start itself
+ * is `@notrecode/host/launch`, shared with the terminal's Open in <app>; this words its failure for an editor.
  */
 const launch = (options: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -42,28 +44,14 @@ const launch = (options: {
   readonly timeoutMillis: number
   /** What to do when the program does not start, and when it exits with a failure. */
   readonly hints: { readonly start: string; readonly exit: string }
-}): Effect.Effect<void, OpenRefused> => {
-  const { program } = options
-  const failed = (detail: string) => refused(`${program} could not start: ${detail}`, options.hints.start)
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const command = ChildProcess.make(program, options.args, {
-        detached: true,
-        stdin: 'ignore',
-        stdout: 'ignore',
-        stderr: 'ignore',
-      })
-      const handle = yield* options.spawner.spawn(command).pipe(Effect.mapError(error => failed(error.message)))
-      yield* handle.unref.pipe(Effect.mapError(error => failed(error.message)))
-      const exit = yield* handle.exitCode.pipe(
-        Effect.timeoutOption(Duration.millis(options.timeoutMillis)),
-        Effect.mapError(error => failed(error.message)),
-      )
-      if (Option.isNone(exit)) return
-      if (exit.value !== 0) return yield* refused(`${program} exited with ${exit.value}`, options.hints.exit)
-    }),
+}): Effect.Effect<void, OpenRefused> =>
+  launchDetached({ spawner: options.spawner, program: options.program, args: options.args, timeoutMillis: options.timeoutMillis }).pipe(
+    Effect.mapError(failure =>
+      failure.reason === 'start'
+        ? refused(`${failure.program} could not start: ${failure.detail}`, options.hints.start)
+        : refused(`${failure.program} exited with ${failure.detail}`, options.hints.exit),
+    ),
   )
-}
 
 export const launchEditor = (options: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']

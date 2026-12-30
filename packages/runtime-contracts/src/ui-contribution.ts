@@ -162,8 +162,10 @@ const runFactsRefused = (command: {
  * An operation an `OpenPanel` run calls first, whose answer says which panel to show (Run in terminal: the server picks
  * the terminal): each of `params` is a field of the answer (a dotted path) handed over as that panel param. The open panel
  * of the kind that already holds the run's params is shown as it is, else a new one opens on them. In `input`,
- * `{open.<param>}` is that param of every open panel of the kind, the one shown last first. A refusal opens nothing and
- * shows as any command's does.
+ * `{open.<param>}` is that param of every open panel of the kind, the one shown last first; `{new.<param>}` is an id the
+ * page makes for the panel it may open before the answer (one per param and press, `/^[\w-]{1,64}$/`, `run-` plus a
+ * random part), passed to the operation and set as that panel param. A refusal opens nothing and shows as any
+ * command's does.
  */
 const PanelAnswer = Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, params: Schema.Record(Schema.String, FieldPath) })
 
@@ -578,7 +580,12 @@ const codeBlockFacts: ReadonlyArray<string> = ['text', 'language', 'threadId']
  * function): "Run in terminal" for `sh`. It shows on the blocks whose language (lowercase, as the fence names it) is one
  * of `languages`, once the closing fence arrives, so it never acts on half a block; `{text}`, `{language}` and
  * `{threadId}` in `input` are filled from the block, and an action naming a thread is left out where the text is in none.
- * Buttons sort by `rank` (default 0), then plugin and id.
+ * A `title` may name the same facts too, so a button says what it will do (`Open in {app}` is filled by its plugin at
+ * load). Buttons sort by `rank` (default 0), then plugin and id. `local` names the read-only operation that decides
+ * whether the button belongs on this page at all (`asks`, and the boolean it answers at `path`): one that opens a window
+ * on the server's screen is drawn only where that window is the reader's own, and the page asks it before drawing.
+ * `prepares` is the operation the page calls, with `{}`, when a pointer, focus or a touch reaches the block's button, so
+ * the press finds it ready.
  */
 const CodeBlockAction = Schema.TaggedStruct('CodeBlockAction', {
   plugin: Schema.NonEmptyString,
@@ -589,6 +596,18 @@ const CodeBlockAction = Schema.TaggedStruct('CodeBlockAction', {
   command: CommandSource.fields.command,
   input: JsonObject,
   rank: Schema.optionalKey(Schema.Number),
+  /**
+   * Only where the answer says so: `asks` is a read-only operation and `path` the boolean it answers (`terminal.apps` →
+   * `here`), so a button that opens a window on the server's machine is drawn exactly where the call would be accepted.
+   */
+  local: Schema.optionalKey(
+    Schema.Struct({
+      asks: Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/u)),
+      path: Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*$/u)),
+    }),
+  ),
+  /** The operation the page calls, with `{}`, when a pointer, focus or a touch reaches the block's button, so the press finds it ready. */
+  prepares: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/u))),
 }).check(
   Schema.makeFilter(action => {
     const unknown = templateNames(action.input).filter(name => !codeBlockFacts.includes(name))

@@ -7,10 +7,18 @@ import { spawnPty } from '../../src/supervisor/pty.ts'
  * are sent only once the first size arrived, so they prove input and a resize after spawn reach the child. Prints one
  * JSON line `{ runtime, output, exitCode }`.
  */
-const script = 'stty size; read line; echo "got:$line"; stty size; [ -t 0 ] && [ -t 1 ] && echo both-tty; exit 7'
+const script =
+  'stty size; printf "env:%s|%s|%s|%s\\n" "$TERM" "${TERM_PROGRAM-unset}" "${TERM_PROGRAM_VERSION-unset}" "${TERM_SESSION_ID-unset}"; read line; echo "got:$line"; stty size; [ -t 0 ] && [ -t 1 ] && echo both-tty; exit 7'
+
+const passed = Object.fromEntries(
+  ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID'].flatMap(name => {
+    const value = process.env[name]
+    return value === undefined ? [] : [[name, value] as const]
+  }),
+)
 
 const session = Effect.gen(function* () {
-  const pty = yield* spawnPty({ command: script, cwd: '/', env: { PATH: '/usr/bin:/bin' }, cols: 91, rows: 33 })
+  const pty = yield* spawnPty({ command: script, cwd: '/', env: { PATH: '/usr/bin:/bin', ...passed }, cols: 91, rows: 33 })
   let output = ''
   let answered = false
   const exitCode = yield* Effect.callback<number | null>(resume => {

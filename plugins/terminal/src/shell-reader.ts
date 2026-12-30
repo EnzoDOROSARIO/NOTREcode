@@ -1,7 +1,7 @@
 import { ParsedCommand } from '@notrecode/host'
 import { Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { type Foreground, foregroundOf, readsKeys } from './foreground.ts'
+import { type Foreground, foregroundOf, promptProbeOf, readsKeys, shellForegroundOf } from './foreground.ts'
 
 const lineEditorShells: ReadonlySet<string> = new Set('sh bash ash rbash zsh fish ksh mksh tcsh csh yash pwsh'.split(' '))
 
@@ -14,7 +14,22 @@ const freshOnlyShells: ReadonlySet<string> = new Set(['nu', 'elvish'])
 /** Whether a terminal just opened for the code may take it once this shell reads keys. */
 export const isFreshPromptShell = (command: string): boolean => isLineEditorShell(command) || freshOnlyShells.has(command)
 
-/** Reads what a terminal's shell does now, from the process table and its terminal's modes. */
+/**
+ * One POSIX `sh` program that reads the shell's `ps` row and then the `stty -a` modes of that terminal, so checking for
+ * a prompt starts one program instead of `ps` and then `sh`. Row first, then the modes; a missing row or terminal exits
+ * before the modes print.
+ */
+const promptProbeScript = `row=$(ps -o pid=,pgid=,tpgid=,tty=,comm= -p "$1") || exit 1
+[ -n "$row" ] || exit 1
+printf '%s\\n' "$row"
+set -f
+set -- $row
+[ $# -ge 4 ] || exit 1
+tty=$4
+case "$tty" in '?'|'??'|'') exit 1 ;; esac
+stty -a < "/dev/$tty"`
+
+/** Reads what a terminal's shell does now, from its own `ps` row and its terminal's modes. */
 export interface ShellReader {
   /** What `shell` runs in the foreground; `undefined` when the process table does not say. */
   readonly foreground: (shell: number | null) => Effect.Effect<Foreground | undefined>
@@ -27,24 +42,32 @@ export interface ShellReader {
 
 export const makeShellReader: Effect.Effect<ShellReader, never, ChildProcessSpawner.ChildProcessSpawner> = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const foreground: ShellReader['foreground'] = shell =>
-    shell === null
-      ? Effect.succeed(undefined)
-      : spawner.string(ParsedCommand.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,tty=,comm='])).pipe(
-          Effect.map(table => foregroundOf({ table, shell })),
-          Effect.orElseSucceed(() => undefined),
-        )
-  const atPrompt: ShellReader['atPrompt'] = (shell, options) =>
-    Effect.gen(function* () {
-      const now = yield* foreground(shell)
-      const known = options?.fresh === true ? isFreshPromptShell : isLineEditorShell
-      if (now === undefined || now.commands.length > 0 || !known(now.shell)) return false
-      const modes = spawner.string(ParsedCommand.make('sh', ['-c', 'stty -a < "$1"', 'sh', `/dev/${now.tty}`]))
+  const wholeTable = () => spawner.string(ParsedCommand.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,tty=,comm=']))
+  const foreground: ShellReader['foreground'] = shell => {
+    if (shell === null) return Effect.succeed(undefined)
+    return Effect.gen(function* () {
+      const row = yield* spawner.string(ParsedCommand.make('ps', ['-o', 'pid=,pgid=,tpgid=,tty=,comm=', '-p', String(shell)]))
+      const verdict = shellForegroundOf({ row, shell })
+      if (verdict.kind === 'own') return verdict.foreground
+      if (verdict.kind === 'unknown') return undefined
+      return yield* wholeTable().pipe(Effect.map(table => foregroundOf({ table, shell })))
+    }).pipe(Effect.orElseSucceed(() => undefined))
+  }
+  const atPrompt: ShellReader['atPrompt'] = (shell, options) => {
+    if (shell === null) return Effect.succeed(false)
+    const known = options?.fresh === true ? isFreshPromptShell : isLineEditorShell
 
-      return yield* modes.pipe(
-        Effect.map(readsKeys),
-        Effect.orElseSucceed(() => false),
-      )
-    })
+    return spawner.string(ParsedCommand.make('sh', ['-c', promptProbeScript, 'sh', String(shell)])).pipe(
+      Effect.map(output => {
+        const probe = promptProbeOf(output)
+        if (probe === undefined) return false
+        const verdict = shellForegroundOf({ row: probe.row, shell })
+
+        return verdict.kind === 'own' && known(verdict.foreground.shell) && readsKeys(probe.modes, verdict.foreground.shell)
+      }),
+      Effect.orElseSucceed(() => false),
+    )
+  }
+
   return { foreground, atPrompt }
 })

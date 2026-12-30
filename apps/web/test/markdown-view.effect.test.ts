@@ -668,8 +668,8 @@ describe('a file path an answer links to', () => {
 })
 
 /**
- * A fenced block as plugins extend it (additions A6): the buttons the refs' `codeActions` answer before Copy, and the
- * items of `markdown.code:<language>` in place of the code, both only once the closing fence arrives.
+ * A fenced block as plugins extend it (additions A6): the actions the refs' `codeMenu` answer, behind the chevron beside
+ * Copy, and the items of `markdown.code:<language>` in place of the code, both only once the closing fence arrives.
  */
 describe('a fenced code block plugins extend', () => {
   const CodeProse = Html.component({
@@ -685,12 +685,12 @@ describe('a fenced code block plugins extend', () => {
         ...markdownNodes(h, source, {
           ...refs,
           threadId: 't1',
-          codeActions: block => (block.language === 'sh' ? [h.button.attr('data-run', block.text).children('Run')] : []),
+          codeMenu: block => (block.language === 'sh' ? [h.button.attr('data-run', block.text).children('Run')] : undefined),
         }),
       ),
   })
 
-  it.effect('draws the actions the refs answer before Copy, once the fence closes', () =>
+  it.effect('draws the actions the refs answer behind the chevron beside Copy, once the fence closes', () =>
     Effect.gen(function* () {
       const closed = yield* HtmlScene.make(CodeProse, { source: '```SH\nls -la\n```\n\n```ts\nconst a = 1\n```' })
       closed.expectMount(CodeHighlight({ code: 'ls -la', language: 'SH' }))
@@ -698,9 +698,16 @@ describe('a fenced code block plugins extend', () => {
       closed.expect(Locator.attr('data-run', 'ls -la')).toHaveText('Run')
       closed.expect(Locator.attr('data-run')).toHaveCount(1)
       closed.expect(Locator.attr('data-copy-code')).toHaveCount(2)
+      // One split per block: Copy leads, the chevron that opens its actions trails, and a block with no action has neither
+      // the chevron nor the second half of the pair.
+      closed.expect(Locator.attr('data-code-split')).toHaveCount(1)
+      // Copy is the leading half, its own press; the chevron half holds what the block's language offers.
+      closed.expect(Locator.inside(Locator.attr('data-code-split'), Locator.attr('data-copy-code'))).toExist()
+      closed.expect(Locator.inside(Locator.attr('data-code-split'), Locator.attr('data-run'))).toExist()
       const streaming = yield* HtmlScene.make(CodeProse, { source: '```sh\nls -la' })
       streaming.expect(Locator.attr('data-run')).toBeAbsent()
       streaming.expect(Locator.attr('data-copy-code')).toExist()
+      streaming.expect(Locator.attr('data-code-split')).toHaveCount(0)
     }),
   )
 

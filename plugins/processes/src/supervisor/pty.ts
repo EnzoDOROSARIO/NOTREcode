@@ -1,5 +1,5 @@
 import { LaunchPriority } from '@notrecode/host'
-import { Duration, Effect, Schema } from 'effect'
+import { Duration, Effect, Record, Schema } from 'effect'
 
 /**
  * The supervisor's one door to a pseudo-terminal. `effect/process` spawns pipes, never a terminal, so a shell that needs
@@ -37,7 +37,14 @@ interface PtyOptions {
   readonly rows: number
 }
 
-const terminalEnv = (env: Readonly<Record<string, string>>) => ({ ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' })
+/** Terminal.app's session variables would make macOS zsh restore and save that app's session in our shell. */
+const inheritedAppVars = new Set(['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'TERM_SESSION_ID'])
+
+const terminalEnv = (env: Readonly<Record<string, string>>) => ({
+  ...Record.filter(env, (_value, key) => !inheritedAppVars.has(key)),
+  TERM: 'xterm-256color',
+  COLORTERM: 'truecolor',
+})
 
 /** The part of Bun's API this adapter calls (Bun ≥ 1.3.5); typed here because the workspace carries no Bun types. */
 interface BunTerminal {

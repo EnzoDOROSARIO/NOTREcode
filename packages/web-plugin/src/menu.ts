@@ -60,8 +60,10 @@ const endTouchOutside = (view: Window, triggerOf: () => HTMLElement | null, sign
 }
 
 /**
- * Focuses the menu popup once its popover is shown, listens on the window for the menu's shortcut keys (before the
- * kit's typeahead sees them), and on close hands the focus back to the trigger when nothing else took it.
+ * Focuses the menu popup once its popover is shown, and while that first focus lands brings it back when focus is lost
+ * (nothing, the body, or the menu's own trigger). Once the popup has held the focus, another focused element is
+ * somebody's choice and the watch stops. Listens on the window for the menu's shortcut keys (before the kit's typeahead
+ * sees them), and on close hands the focus back to the trigger only when nothing else took it.
  */
 const MenuKeyboard = Mount.makeStream(
   'MenuKeyboard',
@@ -80,6 +82,9 @@ const MenuKeyboard = Mount.makeStream(
         const view = document.defaultView
         const popupOf = () => node.querySelector<HTMLElement>('[data-menu-popup]') ?? node
         let cancelScheduled: (() => void) | undefined
+        // Once the popup held the focus, only a lost focus (nothing, the body, the trigger) is brought back; a field
+        // someone focused instead is their choice, and stopping lets a picked row focus its panel at once.
+        let held = false
         const cancelFrame = () => {
           cancelScheduled?.()
           cancelScheduled = undefined
@@ -109,15 +114,20 @@ const MenuKeyboard = Mount.makeStream(
           }
           const active = document.activeElement
           if (active !== null && popup.contains(active)) {
+            held = true
             // Keep watching a moment: a late close-restore or a redraw must not leave the focus on the trigger.
             if (remaining > 0) schedule(() => focusPopup(remaining - 1))
             return
           }
+          const trigger = current.triggerId === null ? null : document.getElementById(current.triggerId)
+          const lost = active === null || active === document.body || active === trigger
+          if (held && !lost) return
           if (!popoverOpen(popup.closest<HTMLElement>('[popover]') ?? popup)) {
             if (remaining > 0) schedule(() => focusPopup(remaining - 1))
             return
           }
           popup.focus({ preventScroll: true })
+          held = true
           KeyboardList.reveal(popup)
           if (remaining > 0) schedule(() => focusPopup(remaining - 1))
         }
@@ -129,7 +139,7 @@ const MenuKeyboard = Mount.makeStream(
           // A stale restore from the closed menu must not take the focus from a menu already reopened.
           if (popup.isConnected && !popup.hasAttribute('data-closed')) return
           const active = document.activeElement
-          const lost = active === null || active === document.body || active === popup || popup.contains(active) || !popup.isConnected
+          const lost = active === null || active === document.body || active === popup || popup.contains(active) || !active.isConnected
           if (!lost || trigger === null || !trigger.isConnected) return
           trigger.focus({ preventScroll: true })
         }

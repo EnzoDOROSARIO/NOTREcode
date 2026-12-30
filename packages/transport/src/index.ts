@@ -1,7 +1,7 @@
 export { Authenticate, layerStaticTokens, type Authenticated, type Presentation } from './authenticate.ts'
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 export type { Exposure } from './exposure.ts'
-export { browserWebSocketOptions, handoverGrace, makeNodeHttpServer, makeNodeListener, serve, type RunningServer } from './node-server.ts'
+export { browserWebSocketOptions, handoverGrace, makeNodeHttpServer, makeNodeListener, serve, thisMachine, type RunningServer } from './node-server.ts'
 export { ClientFrame, ClientInfo, GenerationInfo, negotiate, Participant, ProtocolRange, ServerFrame, supportedProtocol } from './protocol.ts'
 export { makeConnectionRegistry, type ConnectionRegistry, type SessionRecord } from './connections.ts'
 export { JoinWindow, makeTransportApp, serveSocket, type TransportOptions } from './server.ts'

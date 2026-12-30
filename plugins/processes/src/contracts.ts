@@ -234,6 +234,17 @@ export const processesStart = defineOperation({
   error: ProcessesError,
 })
 
+export const processesPrepare = defineOperation({
+  id: 'processes.prepare',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Makes the background process that holds terminals ready, so the next one opens at once. Starts no command, never touches what runs, and is safe to call again.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  error: ProcessesError,
+})
+
 export const processesInput = defineOperation({
   id: 'processes.input',
   kind: 'mutation',
@@ -327,6 +338,18 @@ export const processesRunning = defineOperation({
     'Internal to the thread list: how many jobs run now for each thread that has one (terminals left out), without the processes themselves. Never waits for another machine: its last known jobs count. Not exposed. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ threads: Schema.Array(ThreadRunning) }),
+  error: ProcessesError,
+})
+
+export const processesReplaceIdle = defineOperation({
+  id: 'processes.replaceIdle',
+  kind: 'subscription',
+  // It runs once at server start and ends, so a plugin change lets it finish and never interrupts a replacement.
+  onGenerationChange: 'keep',
+  description:
+    'Internal housekeeping at server start: replaces a supervisor of another build that runs nothing with one of this build, emits one item and ends. Never replaces one that runs something, does not answer, or is too old to check. Not exposed.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ replaced: Schema.Boolean }),
   error: ProcessesError,
 })
 
@@ -631,12 +654,14 @@ export const processesStatusRows = defineOperation({
 
 export const processOperations = [
   processesStart,
+  processesPrepare,
   processesInput,
   processesResize,
   processesList,
   processesProbe,
   processesCount,
   processesRunning,
+  processesReplaceIdle,
   processesWatch,
   processesLogs,
   processesFollow,

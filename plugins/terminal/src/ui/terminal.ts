@@ -47,6 +47,8 @@ export const TerminalMessage = UiSchema.TaggedEnum({
   SendFailed: { message: Schema.String },
   /** What the shell runs in the foreground now (`terminal.follow`'s `Running`): empty at its prompt. */
   Running: { commands: Schema.Array(Schema.String) },
+  /** What Run in terminal waits for in this shell now (`terminal.follow`'s `Waiting`). */
+  Waiting: { until: Schema.NullOr(Schema.Literals(['prompt', 'interrupt'])) },
   /** `exitCode`: the shell's own (`null` when it was stopped or its code is unknown). */
   Ended: { status: Schema.String, exitCode: Schema.NullOr(Schema.Int) },
   ClickedReopen: {},
@@ -61,6 +63,8 @@ const TerminalModel = Schema.Struct({
   selection: Schema.String,
   label: Schema.String,
   notice: Schema.String,
+  /** What Run in terminal waits for here, from `Waiting`: `prompt`, `interrupt`, or empty for nothing. */
+  waiting: Schema.String,
   /** Restart supervisor: offered for an older build's supervisor, `restarting` once pressed. */
   restart: Schema.Literals(['none', 'offered', 'restarting']),
   /** The terminal runs one command (`terminal.open`'s `command`), so its end is the command's. */
@@ -228,6 +232,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
           Match.valueTags(event, {
             Output: output => Effect.sync(() => attached.write(output.text)),
             Running: running => Queue.offer(messages, TerminalMessage.Running({ commands: running.commands })),
+            Waiting: waiting => Queue.offer(messages, TerminalMessage.Waiting({ until: waiting.until })),
             Ended: ended => Queue.offer(messages, TerminalMessage.Ended({ status: ended.status, exitCode: ended.exitCode })),
           }),
         ),
@@ -268,6 +273,8 @@ const styles = {
     alignItems: 'center',
     gap: 2,
   }),
+  // New is 56 px wide and sits 16 px from the phone's edge. Leave another 8 px beside it.
+  waiting: css.class({ phone: { '&[data-terminal-waiting]': { paddingInlineEnd: '80px' } } }),
   status: css.class({
     paddingInline: 3,
     paddingBlock: 2,
@@ -291,14 +298,26 @@ const refusalOf = (error: string) => {
   return { message: `${what.charAt(0).toUpperCase()}${what.slice(1)}`, recovery: recovery === '' ? undefined : recovery }
 }
 
+/** The line under the screen saying what the panel waits for: the shell starting, or Run in terminal's prompter. */
+const waitingLine = (model: TerminalModel): { readonly state: string; readonly text: string } | undefined => {
+  if (model.ended !== '') return undefined
+  if (model.name === '') {
+    if (model.error !== '') return undefined
+    return { state: 'starting', text: 'Starting the shell…' }
+  }
+  if (model.waiting === 'prompt') return { state: 'prompt', text: 'Waiting for the shell prompt. The command runs as soon as it shows.' }
+  if (model.waiting === 'interrupt') return { state: 'interrupt', text: 'Waiting for the prompt to come back. The command runs as soon as it does.' }
+  return undefined
+}
+
 export const TerminalNoDeps = TerminalDef.make({
   init: $ =>
-    $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', command: false, run: 0 }).run(
+    $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', waiting: '', restart: 'none', command: false, run: 0 }).run(
       OpenTerminal.make({ fresh: false }),
     ),
   update: {
     Opened: ($, { name, thread, pin, command }) => {
-      const opened = $.evolve({ name, thread, command: command === true, error: '', ended: '', restart: 'none' })
+      const opened = $.evolve({ name, thread, command: command === true, error: '', ended: '', waiting: '', restart: 'none' })
       return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
     },
     Failed: ($, { message, outdated }) => $.evolve({ error: message, restart: outdated ? 'offered' : 'none' }),
@@ -314,6 +333,7 @@ export const TerminalNoDeps = TerminalDef.make({
     SendFailed: ($, { message }) => $.evolve({ notice: message }),
     // Closing the panel ends its shell: while the shell runs something, the layout asks first (VS Code, iTerm).
     Running: ($, { commands }) => $.emit(IslandEvents.ClosePrompt({ question: commands.length === 0 ? null : runningQuestion(commands) })),
+    Waiting: ($, { until }) => $.evolve({ waiting: until ?? '' }),
     // A failing exit marks the panel while it is out of sight (the hidden bottom panel's status item flashes a dot).
     Ended: ($, { status, exitCode }) =>
       exitCode === null || exitCode === 0
@@ -321,8 +341,9 @@ export const TerminalNoDeps = TerminalDef.make({
         : $.evolve({ ended: status }).emit(IslandEvents.Alerted({ message: `The shell in this terminal exited with code ${exitCode}.` })),
     ClickedReopen: $ => $.evolve({ ended: '', run: $.model.run + 1 }).run(OpenTerminal.make({ fresh: true })),
   },
-  view: (h, model) =>
-    h.section
+  view: (h, model) => {
+    const waiting = waitingLine(model)
+    return h.section
       .attr('data-terminal', model.name)
       .attr('aria-label', 'Terminal')
       .class(styles.root)
@@ -366,6 +387,8 @@ export const TerminalNoDeps = TerminalDef.make({
               .class(styles.screen)
               .attr('data-terminal-screen', model.name)
               .onMount(AttachTerminal({ name: model.name, run: model.run }).pipe(Mount.map(message => message))),
+        waiting !== undefined &&
+          h.p.attr('role', 'status').attr('data-terminal-waiting', waiting.state).class(`${styles.status} ${styles.waiting}`).children(waiting.text),
         model.selection !== '' &&
           h.div
             .class(styles.bar)
@@ -395,7 +418,8 @@ export const TerminalNoDeps = TerminalDef.make({
                   .on('click', TerminalMessage.ClickedReopen())
                   .children('Open a new shell'),
               ),
-      ),
+      )
+  },
 })
 
 export const TerminalPanel = TerminalNoDeps.pipe(

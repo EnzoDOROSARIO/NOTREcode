@@ -107,6 +107,38 @@ describe('browser sign-in on a loopback server', () => {
       timeout,
     )
 
+    // The server `notre serve` starts, not the transport's own `serve`: a page on this machine is told so, which is what
+    // draws Open in <app> on a code block (`terminal.apps`).
+    it.effect(
+      'the page on this machine is told it is here, over the socket and over HTTP, and a proxied one is not',
+      () =>
+        withOwnerHome(
+          // Shipped off: a home that has terminals switches them on.
+          ownerConfig({ plugins: { builtin: { terminal: { enabled: true } } } }),
+          Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: running.url } })
+            const session = Schema.decodeUnknownSync(Schema.fromJsonString(LocalSession))(local.body)
+            const client = yield* connect(running.wsUrl, { token: session.token })
+            const Here = Schema.Struct({ here: Schema.Boolean })
+            const place = Schema.decodeUnknownSync(Here)(yield* client.invokeById('terminal.apps', {}, { readOnly: true }))
+            assert.deepStrictEqual(place, { here: true })
+            const asked = (headers: Readonly<Record<string, string>>) =>
+              Effect.map(
+                request({
+                  method: 'POST',
+                  url: `${running.url}/invoke/terminal.apps`,
+                  headers: { authorization: `Bearer ${session.token}`, ...headers },
+                }),
+                answer => Schema.decodeUnknownSync(Schema.fromJsonString(Here))(answer.body).here,
+              )
+            assert.isTrue(yield* asked({}))
+            assert.isFalse(yield* asked({ 'x-forwarded-for': '100.101.102.103' }), 'a browser behind a proxy is on another machine')
+          }),
+        ),
+      timeout,
+    )
+
     it.effect(
       'the loopback page speaks for the owner credential’s participant, also when the installation names another',
       () =>

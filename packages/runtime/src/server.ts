@@ -12,6 +12,7 @@ import {
   makeTransportApp,
   type Presentation,
   type RunningServer,
+  thisMachine,
   Unauthenticated,
 } from '@notrecode/transport'
 import type { MountedApp, MountedRoute } from '@notrecode/transport/http-mount'
@@ -305,6 +306,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     },
   })
   // Per caller: the owner's own credential is served every operation; every other one stays on `server.expose`.
+  const machine = yield* thisMachine
   const transportApp = yield* makeTransportApp({
     expose: (operation, participant) => isOwner(participant) || live.granted.has(operation.id),
     health: true,
@@ -312,6 +314,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     maxFrameBytes: options.config.server.maxFrameBytes,
     maxInFlight: options.config.server.maxInFlight,
     connections: options.connections,
+    machine: () => machine,
   }).pipe(
     Effect.provideService(JoinWindow, Duration.millis(options.config.server.joinWindowMs)),
     Effect.provideService(Kernel, options.kernel),

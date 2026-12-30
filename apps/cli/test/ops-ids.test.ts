@@ -420,7 +420,9 @@ processes.input
 processes.limits
 processes.list
 processes.logs
+processes.prepare
 processes.probe
+processes.replaceIdle
 processes.resize
 processes.restart
 processes.running
@@ -536,11 +538,13 @@ spaces.scopeOf
 spaces.search
 spaces.unpin
 spaces.watch
+terminal.apps
 terminal.close
 terminal.follow
 terminal.input
 terminal.list
 terminal.open
+terminal.openApp
 terminal.resize
 terminal.run
 tests.plan

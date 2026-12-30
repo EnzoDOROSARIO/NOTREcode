@@ -1,5 +1,6 @@
 import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/runtime-contracts/layout'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
+import { commandPresses } from '@notrecode/web-plugin/command-presses'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { Intent } from '@notrecode/web-plugin/client'
@@ -959,21 +960,48 @@ const inputSchemaOf = (document: JsonObject) =>
     SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(document), { patterns: 'ignore' }).ast,
   )
 
-const inputField = /^\{(input|open)\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
+const inputField = /^\{(input|open|new)\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
 const runFact = /^\{run\.([A-Za-z]+)\}$/u
 
-/** What a template's placeholders stand for; `open`: the params of the open panels `{open.<param>}` reads. */
+/** Whether a JSON value is an array: `Array.isArray` alone narrows a `Schema.Json` to `unknown[]`. */
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value)
+
+/** What a template's placeholders stand for; `open`: the params of the open panels `{open.<param>}` reads; `fresh`: the ids made for `{new.<param>}`. */
 interface TemplateValues {
   readonly threadId: string
   readonly input: JsonObject
   readonly run: Record.ReadonlyRecord<string, string>
   readonly open?: ReadonlyArray<JsonObject>
+  readonly fresh?: Record.ReadonlyRecord<string, string>
 }
+
+/** The `{new.<param>}` ids a template names, one per param and press, in the order first read. */
+const newTemplateParams = (value: Schema.Json): ReadonlyArray<string> => {
+  if (typeof value === 'string') {
+    const [, source, field] = inputField.exec(value) ?? []
+    return source === 'new' && field !== undefined ? [field] : []
+  }
+  if (isJsonArray(value)) return value.flatMap(newTemplateParams)
+  if (isJsonObject(value)) return Object.values(value).flatMap(newTemplateParams)
+  return []
+}
+
+/** Whether a template reads `{open.<param>}`. */
+const readsOpen = (value: Schema.Json): boolean => {
+  if (typeof value === 'string') return inputField.exec(value)?.[1] === 'open'
+  if (isJsonArray(value)) return value.some(readsOpen)
+  if (isJsonObject(value)) return Object.values(value).some(readsOpen)
+  return false
+}
+
+/** A made panel key for `{new.<param>}`: `run-` and 32 random hex digits, matching the operation's key pattern. */
+const madeKey = () => `run-${Intent.fresh()}`
 
 /**
  * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), `{run.<fact>}` (absent
  * when the run has no such fact, as an approval with no request digest), `{open.<param>}` (that param of every open panel
- * that has it), an object whose values are filled the same way (`target: { thread: '{threadId}' }`), or itself.
+ * that has it), `{new.<param>}` (the id the page made for that param this press), an object whose values are filled the
+ * same way (`target: { thread: '{threadId}' }`), or itself.
  */
 const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<Schema.Json> => {
   if (value === '{threadId}') return Option.some(values.threadId)
@@ -983,6 +1011,7 @@ const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<
   const [, source, field] = (typeof value === 'string' ? inputField.exec(value) : null) ?? []
   if (field === undefined) return Option.some(value)
   if (source === 'open') return Option.some((values.open ?? []).flatMap(params => params[field] ?? []))
+  if (source === 'new') return Option.fromUndefinedOr(values.fresh?.[field])
   const given = values.input[field]
   return Object.hasOwn(values.input, field) && given !== undefined ? Option.some(given) : Option.none()
 }
@@ -1050,15 +1079,22 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
     ...panels.filter(panel => active.has(panel.id) && !recent.includes(panel.id)),
     ...panels.filter(panel => !active.has(panel.id) && !recent.includes(panel.id)),
   ]
+  const fresh: Record.ReadonlyRecord<string, string> = Object.fromEntries(
+    [...new Set(newTemplateParams(run.from.input))].map((param): [string, string] => [param, madeKey()]),
+  )
+  const reused = readsOpen(run.from.input) ? shownFirst.find(panel => Object.entries(params).every(([name, value]) => panel.params[name] === value)) : undefined
   return [
     call.m.PaletteRan({
       action: {
         _tag: 'OpenAnswered',
         operation: run.from.operation,
-        input: filled(run.from.input, { ...values, open: shownFirst.map(panel => panel.params) }),
+        input: filled(run.from.input, { ...values, fresh, open: shownFirst.map(panel => panel.params) }),
         kind: kind.id,
         params,
         answered: run.from.params,
+        press: commandPresses.of(command.id, input),
+        fresh,
+        ...(reused === undefined ? {} : { open: reused.id }),
         ...correlation(call),
       },
     }),

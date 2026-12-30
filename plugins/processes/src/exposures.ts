@@ -46,6 +46,11 @@ export const entries: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Internal',
+    operation: 'processes.replaceIdle',
+    reason: 'server start housekeeping: replaces an idle supervisor from another build, never a tool or a command',
+  },
+  {
+    _tag: 'Internal',
     operation: 'processes.guardAcquire',
     reason: 'spawn guard seam: shell, code-intel and supervised starts claim a slot through it; no tool',
   },
@@ -56,6 +61,12 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'processes.probe',
     cli: { capabilities: ['tools', 'processes'], positional: ['url'] },
     render: { _tag: 'Text', lines: ['{verdict}  {url}', { status: '{detail}' }] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'processes.prepare',
+    cli: { capabilities: ['tools', 'processes'] },
   },
 
   {

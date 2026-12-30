@@ -64,6 +64,12 @@ export const PaletteAction = Schema.Union([
     kind: Schema.String,
     params: Schema.Record(Schema.String, Schema.Json),
     answered: Schema.Record(Schema.String, Schema.String),
+    /** The press's identity (`command-presses.ts`): the same press again while unanswered shows its panel instead. */
+    press: Schema.String,
+    /** The ids made for the panel's params (`{new.<param>}` in `from.input`); empty when the command names none. */
+    fresh: Schema.Record(Schema.String, Schema.String),
+    /** The open panel of `kind` the press shows at once (shown last whose params hold `params`), when `{open.…}` is read. */
+    open: Schema.optionalKey(Schema.String),
     correlationId: Schema.optionalKey(Schema.String),
   }),
   /** A plugin's page-local command (`PageCommand.run` `PageEvent`): the page tells its islands, the server never hears. */

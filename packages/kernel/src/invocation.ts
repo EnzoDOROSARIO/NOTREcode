@@ -86,6 +86,13 @@ export const CallerOwner = Context.Reference<boolean>('notrecode/CallerOwner', {
 export interface CallerSessionShape {
   readonly source: object
   readonly connection: object | undefined
+  /**
+   * Whether the page that made this call runs on the machine this server runs on: the transport answers it on a WebSocket
+   * upgrade and on `POST /invoke` alike, by one rule (`onThisMachine`: a peer the machine answers to, with no proxy in
+   * front of it), and leaves it undefined where there is no peer to judge (a relay channel, an in-memory pipe). What an
+   * operation that opens a window on the server's own screen reads, and refuses without.
+   */
+  readonly local?: boolean | undefined
   readonly check: (operation: string) => Effect.Effect<
     {
       readonly participant: Participant

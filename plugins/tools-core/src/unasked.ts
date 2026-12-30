@@ -463,6 +463,7 @@ export const unasked = {
     'peers.discover',
     'pools.create',
     'pools.lease',
+    'processes.prepare',
     'watchtower.scan',
   ],
 } as const satisfies Readonly<Record<string, ReadonlyArray<string>>>

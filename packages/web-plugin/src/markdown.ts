@@ -15,6 +15,8 @@ import {
   codeFrame,
   codePath,
   codeSpan,
+  codeSplit,
+  codeSplitLead,
   codeStatus,
   diffBlock,
   diffRow,
@@ -102,8 +104,12 @@ export interface MarkdownRefs<Msg> {
   readonly codePaths?: boolean
   /** A workspace file the text links to, around its label: what opens it (`PathOpener`), `null` to keep it code. */
   readonly path?: (target: { readonly path: string; readonly line: number | undefined }, label: View.Children<Msg>) => View.Children<Msg> | null
-  /** A closed fenced block's buttons, before its Copy (`CodeBlockAction`); without it a block has Copy only. */
-  readonly codeActions?: (block: CodeOf) => View.Children<Msg>
+  /**
+   * A closed fenced block's actions (`CodeBlockAction`) as the split's trailing half: the chevron beside Copy that opens
+   * them in a menu. Without it, or with nothing for this language, the bar draws Copy alone and no chevron. `key` is
+   * the block's own in this text: a menu is a child of the view, and two children never share a key.
+   */
+  readonly codeMenu?: (block: CodeOf, key: string) => View.Children<Msg> | undefined
   /** The thread the text is in, handed to the `markdown.code:<language>` and `markdown.comment:<name>` items that draw a block. */
   readonly threadId?: string
   /**
@@ -269,6 +275,10 @@ export const CodeHighlight = Mount.make('CodeHighlight', { args: { code: Schema.
   ),
 )
 
+/** The bar's Copy: its own press, and the leading half of the split when the block has commands behind its chevron. */
+const copyOf = <Msg>(h: Html.H<Msg>, className: string) =>
+  h.button.class(className).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy')
+
 /**
  * A fenced block: its language, the plugins' buttons and its copy button in a bar, the code below, one frame around
  * both. Once the fence closes, the items a plugin put in `markdown.code:<language>` draw in the code's place; the code
@@ -284,21 +294,26 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
       ? slotItems(h, { slot: `markdown.code:${language}`, params: { threadId: refs?.threadId ?? '', language, text: item.text }, key })
       : []
   const diff = drawn.length === 0 && DiffFence.is(language)
+  // Copy leads; the chevron beside it opens what the block's language offers, and only then is there a second half.
+  const menu = closed ? refs?.codeMenu?.({ language, text: item.text }, key) : undefined
+  const actions = menu === undefined || menu.length === 0 ? undefined : menu
   const frame = h.div
     .class(codeFrame)
     .attr('data-markdown-code', 'copy')
     .children(
-      h.div
-        .class(codeBar)
-        .children(
-          h.span.attr('data-code-language', '').children(item.language),
-          h.span
-            .class(codeActions)
-            .children(
-              ...(closed ? (refs?.codeActions?.({ language, text: item.text }) ?? []) : []),
-              h.button.class(buttonClasses.secondarySm).attr('type', 'button').attr('data-copy-code', '').attr('aria-label', 'Copy the code').children('Copy'),
-            ),
+      h.div.class(codeBar).children(
+        h.span.attr('data-code-language', '').children(item.language),
+        h.span.class(codeActions).children(
+          ...(actions === undefined
+            ? [copyOf(h, buttonClasses.secondarySm)]
+            : [
+                h.span
+                  .class(codeSplit)
+                  .attr('data-code-split', '')
+                  .children(copyOf(h, classes(buttonClasses.secondarySm, codeSplitLead)), ...actions),
+              ]),
         ),
+      ),
       ...(drawn.length === 0 ? [] : [h.div.attr('data-code-drawn', language).children(...drawn)]),
       h.pre
         .class(diff ? diffBlock : codeBlock)
@@ -388,11 +403,18 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, ref
         ),
     )
 
+/**
+ * `refs` for the blocks of one list item, which are counted from the item's own start: its place joins the text's key, so
+ * the blocks of two steps never share one. A text with no key keeps none: its blocks go by their code.
+ */
+const within = <Msg>(refs: MarkdownRefs<Msg> | undefined, place: string): MarkdownRefs<Msg> | undefined =>
+  refs?.key === undefined ? refs : { ...refs, key: `${refs.key}:item-${place}` }
+
 const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg>[number] =>
   (item.ordered ? h.ol : h.ul).attr('start', item.start === undefined ? undefined : String(item.start)).children(
-    ...item.items.map(entry => {
-      const nested = entry.nested.map(each => list(h, each, refs))
-      if (entry.blocks !== undefined) return h.li.children(...blocksOf(h, entry.blocks, refs), ...nested)
+    ...item.items.map((entry, place) => {
+      const nested = entry.nested.map((each, index) => list(h, each, within(refs, `${place}.${index}`)))
+      if (entry.blocks !== undefined) return h.li.children(...blocksOf(h, entry.blocks, within(refs, String(place))), ...nested)
       const task = /^\[([ xX])\]\s+(?=\S)/u.exec(entry.text)
       if (task === null) return h.li.children(...inline(h, entry.text, refs), ...nested)
       // Read-only, as GitHub draws another person's list: the file or the message it comes from is what changes it.
@@ -428,7 +450,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Exclude<Block, { _tag: 'Comment' }>, r
         .class(item.level <= 2 ? topHeadingStyle : headingStyle)
         .attr('data-markdown-heading', String(item.level))
         .children(...inline(h, item.text, refs)),
-    List: item => list(h, item, refs),
+    List: item => list(h, item, within(refs, `at-${at}`)),
     Code: item => codeFrameOf(h, item, refs, at),
     Quote: item => h.blockquote.children(...inline(h, item.text, refs)),
     Table: item => table(h, item, refs),

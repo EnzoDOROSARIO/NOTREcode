@@ -511,39 +511,191 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         actions()
           .find(action => action.name === 'test.run')
           ?.run({ m: ShellMessage, model: { ...shell, panels: { ...shell.panels, ...model } }, input, correlationId: '' })
-      const sent = (input: Record<string, string | ReadonlyArray<string>>) => [
+      const sent = (commandInput: Record<string, string>, input: Record<string, string | ReadonlyArray<string>>, open?: string) => [
         ShellMessage.PaletteRan({
-          action: { _tag: 'OpenAnswered', operation: 'test.shell.run', input, kind: 'test.shell', params: { thread: 't1' }, answered: { key: 'key' } },
+          action: {
+            _tag: 'OpenAnswered',
+            operation: 'test.shell.run',
+            input,
+            kind: 'test.shell',
+            params: { thread: 't1' },
+            answered: { key: 'key' },
+            press: JSON.stringify(['test.run', commandInput]),
+            fresh: {},
+            ...(open === undefined ? {} : { open }),
+          },
         }),
       ]
 
       assert.deepStrictEqual(
         run({ layout, recent: [idOf(layout, 'b'), idOf(layout, 'a')] }, { thread: 't1', text: 'ls' }),
-        sent({ thread: 't1', text: 'ls', open: ['b', 'a'] }),
+        sent({ thread: 't1', text: 'ls' }, { thread: 't1', text: 'ls', open: ['b', 'a'] }, idOf(layout, 'b')),
       )
       assert.deepStrictEqual(
         run({ layout: emptyLayout, recent: [] }, { thread: 't1', text: 'ls', folder: 'app' }),
-        sent({ thread: 't1', text: 'ls', folder: 'app', open: [] }),
+        sent({ thread: 't1', text: 'ls', folder: 'app' }, { thread: 't1', text: 'ls', folder: 'app', open: [] }),
       )
       // A code block sends `folder: ''`, the workspace root: an empty string is a value the operation receives, not a
       // missing field the template drops.
       assert.deepStrictEqual(
         run({ layout: emptyLayout, recent: [] }, { thread: 't1', text: 'ls', folder: '' }),
-        sent({ thread: 't1', text: 'ls', folder: '', open: [] }),
+        sent({ thread: 't1', text: 'ls', folder: '' }, { thread: 't1', text: 'ls', folder: '', open: [] }),
       )
 
       // After a reload `recent` is empty: the shown tab (c) leads the hidden ones (a, b) still in tab order.
       const three = opened(opened(opened(emptyLayout, { key: 'a', thread: 't1' }), { key: 'b', thread: 't1' }), { key: 'c', thread: 't1' })
       assert.deepStrictEqual(
         run({ layout: three, recent: [] }, { thread: 't1', text: 'ls' }),
-        sent({ thread: 't1', text: 'ls', open: ['c', 'a', 'b'] }),
+        sent({ thread: 't1', text: 'ls' }, { thread: 't1', text: 'ls', open: ['c', 'a', 'b'] }, idOf(three, 'c')),
         'recent first, then the active tab of its group, then the rest',
       )
       assert.deepStrictEqual(
         run({ layout: three, recent: [idOf(three, 'a')] }, { thread: 't1', text: 'ls' }),
-        sent({ thread: 't1', text: 'ls', open: ['a', 'c', 'b'] }),
+        sent({ thread: 't1', text: 'ls' }, { thread: 't1', text: 'ls', open: ['a', 'c', 'b'] }, idOf(three, 'a')),
         'a recent panel leads, then the shown tab, then the rest',
       )
+    } finally {
+      removeCommand()
+      removeKind()
+    }
+  })
+
+  it('a command reading {new.<param>} gets a made id per param and press, and names the press by its command and own input', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const removeKind = registry.registerKind({ id: 'test.shell', title: 'Shell', plugin: 'test', multiple: true })
+    const removeCommand = registry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'test',
+      id: 'page.test.runnew',
+      title: 'Run in a new shell',
+      description: 'Run text in a new shell.',
+      input: { type: 'object', properties: { thread: { type: 'string' }, text: { type: 'string' } }, required: ['thread', 'text'] },
+      authority: 'human',
+      run: {
+        _tag: 'OpenPanel',
+        kind: 'test.shell',
+        params: { thread: '{input.thread}' },
+        from: {
+          operation: 'test.shell.run',
+          input: { thread: '{input.thread}', text: '{input.text}', key: '{new.key}' },
+          params: { key: 'key' },
+        },
+      },
+    })
+    try {
+      const shell = withThread('')
+      const input = { thread: 't1', text: 'ls' }
+      const actionOf = (messages: ReadonlyArray<ShellMessage> | string | undefined) => {
+        if (messages === undefined || typeof messages === 'string') return undefined
+        const message = messages[0]
+        if (message?._tag !== 'PaletteRan') return undefined
+        return message.action._tag === 'OpenAnswered' ? message.action : undefined
+      }
+      const first = actionOf(
+        actions()
+          .find(action => action.name === 'test.runnew')
+          ?.run({ m: ShellMessage, model: shell, input, correlationId: '' }),
+      )
+      assert.isDefined(first)
+      if (first === undefined) return
+      const firstKey = first.input['key']
+      assert.isString(firstKey)
+      if (typeof firstKey !== 'string') return
+      assert.match(firstKey, /^[\w-]{1,64}$/u)
+      assert.isTrue(firstKey.startsWith('run-'))
+      assert.deepStrictEqual(first.fresh, { key: firstKey })
+      assert.strictEqual(first.press, JSON.stringify(['test.runnew', input]))
+
+      const second = actionOf(
+        actions()
+          .find(action => action.name === 'test.runnew')
+          ?.run({ m: ShellMessage, model: shell, input, correlationId: '' }),
+      )
+      assert.isDefined(second)
+      if (second === undefined) return
+      const secondKey = second.input['key']
+      assert.isString(secondKey)
+      if (typeof secondKey !== 'string') return
+      assert.notStrictEqual(secondKey, firstKey, 'a new id for every press')
+      assert.deepStrictEqual(second.fresh, { key: secondKey })
+      assert.strictEqual(second.press, first.press, 'the same command and input are the same press')
+    } finally {
+      removeCommand()
+      removeKind()
+    }
+  })
+
+  // A page on plain HTTP over the LAN or a tailnet is not a secure context: crypto.randomUUID does not exist there.
+  it('a command reading {new.<param>} still makes a key where crypto.randomUUID is missing (plain HTTP)', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const removeKind = registry.registerKind({ id: 'test.shell', title: 'Shell', plugin: 'test', multiple: true })
+    const removeCommand = registry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'test',
+      id: 'page.test.runnew',
+      title: 'Run in a new shell',
+      description: 'Run text in a new shell.',
+      input: { type: 'object', properties: { thread: { type: 'string' }, text: { type: 'string' } }, required: ['thread', 'text'] },
+      authority: 'human',
+      run: {
+        _tag: 'OpenPanel',
+        kind: 'test.shell',
+        params: { thread: '{input.thread}' },
+        from: {
+          operation: 'test.shell.run',
+          input: { thread: '{input.thread}', text: '{input.text}', key: '{new.key}' },
+          params: { key: 'key' },
+        },
+      },
+    })
+    try {
+      const shell = withThread('')
+      const input = { thread: 't1', text: 'ls' }
+      const actionOf = (messages: ReadonlyArray<ShellMessage> | string | undefined) => {
+        if (messages === undefined || typeof messages === 'string') return undefined
+        const message = messages[0]
+        if (message?._tag !== 'PaletteRan') return undefined
+        return message.action._tag === 'OpenAnswered' ? message.action : undefined
+      }
+      const readKey = () => {
+        const action = actionOf(
+          actions()
+            .find(action => action.name === 'test.runnew')
+            ?.run({ m: ShellMessage, model: shell, input, correlationId: '' }),
+        )
+        const key = action?.input['key']
+        return typeof key === 'string' ? key : undefined
+      }
+      let firstKey: string | undefined
+      let secondKey: string | undefined
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const original = globalThis.crypto.randomUUID
+              Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, writable: true, value: undefined })
+              return original
+            }),
+            original =>
+              Effect.sync(() => {
+                Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, writable: true, value: original })
+              }),
+          ).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                firstKey = readKey()
+                secondKey = readKey()
+              }),
+            ),
+          ),
+        ),
+      )
+      assert.isString(firstKey)
+      assert.isString(secondKey)
+      if (firstKey === undefined || secondKey === undefined) return
+      assert.match(firstKey, /^[\w-]{1,64}$/u)
+      assert.isTrue(firstKey.startsWith('run-'))
+      assert.notStrictEqual(secondKey, firstKey, 'a new id for every press')
     } finally {
       removeCommand()
       removeKind()

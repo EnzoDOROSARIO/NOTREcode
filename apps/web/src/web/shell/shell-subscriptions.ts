@@ -28,6 +28,7 @@ import { serveHot } from '@notrecode/runtime-contracts/serve-restart'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '@notrecode/web-plugin/composer-requests'
+import { commandPresses } from '@notrecode/web-plugin/command-presses'
 import { isToastUndoKey, toasts } from '@notrecode/web-plugin/toast'
 import { runAsks } from '@notrecode/web-plugin/shell-channel'
 import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
@@ -552,6 +553,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           )
         : []
     const badgeSources = connected ? [...PanelBadgeCounts.sourcesOf(options.registry.kinds()), ...phoneBadgeSourcesHere] : []
+    // Presses under way: the panels a press showed before its operation answered, and a command waiting for its code.
+    const pressed = [...model.opening.map(entry => entry.press), ...(model.pageRun === null ? [] : [commandPresses.of(model.pageRun.id, model.pageRun.input)])]
     return [
       Subscription.make(
         'status',
@@ -857,6 +860,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
+      ),
+      // The presses under way, for views that show a button as starting while its command has not answered.
+      Subscription.make('command-presses', JSON.stringify(pressed), () =>
+        Stream.fromEffect(Effect.sync(() => commandPresses.publish(new Set(pressed)))).pipe(Stream.drain),
       ),
       // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
       // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.

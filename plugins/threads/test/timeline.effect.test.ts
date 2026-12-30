@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { BrowserHost } from '@effect/ui/html'
+import { Locator, Scene } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
-import { Effect } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
+import { commandPresses } from '@notrecode/web-plugin/command-presses'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
@@ -24,6 +27,7 @@ import {
 } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import type { Uploading } from '@notrecode/threads/web/uploading'
+import { CodeBlockMenu, CodeBlockMenuEvents } from '../src/ui/code-block-menu.ts'
 import { registerCodeBlockAction, registerMenuItem, registerPathOpener, registerToolView } from './timeline-registry.ts'
 
 /**
@@ -1553,27 +1557,233 @@ describe('a fenced code block in an answer', () => {
     }),
   )
 
-  it.effect("draws a plugin's action before Copy, which runs its page command with the code and the thread", () =>
+  const runInTerminal = {
+    _tag: 'CodeBlockAction',
+    plugin: 'terminal',
+    id: 'run',
+    title: 'Run in terminal',
+    icon: 'terminal',
+    languages: ['sh', 'bash'],
+    command: 'page.terminal.run',
+    input: { thread: '{threadId}', text: '{text}' },
+  } as const
+
+  it.effect("puts a plugin's action in the menu beside Copy, whose pick runs its page command with the code and the thread", () =>
     Effect.gen(function* () {
-      const dispose = registerCodeBlockAction({
-        _tag: 'CodeBlockAction',
-        plugin: 'terminal',
-        id: 'run',
-        title: 'Run in terminal',
-        icon: 'terminal',
-        languages: ['sh', 'bash'],
-        command: 'page.terminal.run',
-        input: { thread: '{threadId}', text: '{text}' },
-      })
+      const dispose = registerCodeBlockAction(runInTerminal)
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
       const s = yield* opened('t-code-one', { items: [prose] })
       s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
-      s.expect(Locator.attr('data-code-action', 'terminal/run')).toHaveText('Run in terminal')
-      s.click(Locator.attr('data-code-action', 'terminal/run'))
+      s.expect(Locator.attr('data-copy-code')).toExist()
+      s.childEmit(CodeBlockMenu, 'm4:0:code-1', CodeBlockMenuEvents.Ran({ value: 'terminal/run' }))
       s.expectHas(RunPageCommand.make({ command: 'terminal.run', input: { thread: 't1', text: 'pnpm test' } })).resolve(
         RunPageCommand,
         TimelineMessage.SentCommand(),
       )
+    }).pipe(Effect.scoped),
+  )
+
+  // Two children of one view never share a key: with the message's alone, an answer with two shell blocks did not draw.
+  it.effect('gives each shell block of one answer a menu of its own, which runs that block', () =>
+    Effect.gen(function* () {
+      const dispose = registerCodeBlockAction(runInTerminal)
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-code-two', { items: [{ ...prose, text: '```bash\npnpm install\n```\n\n```bash\npnpm test\n```' }] })
+      s.expectMount(CodeHighlight({ code: 'pnpm install', language: 'bash' }))
+      s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
+      s.expect(Locator.attr('data-copy-code')).toHaveCount(2)
+      s.childEmit(CodeBlockMenu, 'm4:0:code-1', CodeBlockMenuEvents.Ran({ value: 'terminal/run' }))
+      s.expectHas(RunPageCommand.make({ command: 'terminal.run', input: { thread: 't1', text: 'pnpm test' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  const MenuProps = Schema.Struct({
+    actions: Schema.Array(Schema.Struct({ value: Schema.String, title: Schema.String, icon: Schema.optional(Schema.String) })),
+    busy: Schema.Boolean,
+  })
+  const menuBusyOf = (view: Parameters<typeof Scene.children>[0], key: string) => {
+    const found = Scene.children(view, CodeBlockMenu).find(child => child.key === key)
+    return found === undefined ? undefined : Schema.decodeUnknownSync(MenuProps)(found.props).busy
+  }
+
+  it.effect('says Starting… on the block whose press is under way, and leaves another block alone', () =>
+    Effect.gen(function* () {
+      const dispose = registerCodeBlockAction(runInTerminal)
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      yield* Effect.addFinalizer(() => Effect.sync(() => commandPresses.publish(new Set())))
+      commandPresses.publish(new Set([commandPresses.of('page.terminal.run', { thread: 't1', text: 'pnpm test' })]))
+      const s = yield* opened('t-code-press', { items: [{ ...prose, text: '```bash\npnpm install\n```\n\n```bash\npnpm test\n```' }] })
+      s.expectMount(CodeHighlight({ code: 'pnpm install', language: 'bash' }))
+      s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
+      assert.isFalse(menuBusyOf(s.view, 'm4:0:code-0'), 'the block with other code does not say it')
+      assert.isTrue(menuBusyOf(s.view, 'm4:0:code-1'), 'the block whose code runs says it')
+
+      commandPresses.publish(new Set())
+      s.subscription('command-presses', TimelineMessage.ReceivedPresses({ presses: [] }))
+      assert.isFalse(menuBusyOf(s.view, 'm4:0:code-0'))
+      assert.isFalse(menuBusyOf(s.view, 'm4:0:code-1'))
+
+      const mounted = (busy: boolean) =>
+        Effect.gen(function* () {
+          const element = yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              const created = document.createElement('div')
+              document.body.append(created)
+              return created
+            }),
+            created => Effect.sync(() => created.remove()),
+          )
+          yield* BrowserHost.mountEffect(CodeBlockMenu, { actions: [{ value: 'terminal/run', title: 'Run in terminal' }], busy }, element, { head: false })
+
+          return element
+        })
+      const busy = yield* mounted(true)
+      const trigger = busy.querySelector<HTMLButtonElement>('[data-code-menu]')
+      assert.isNotNull(trigger)
+      assert.strictEqual(trigger?.textContent, 'Starting…')
+      assert.strictEqual(trigger?.getAttribute('aria-busy'), 'true')
+      assert.strictEqual(trigger?.getAttribute('aria-label'), 'Starting: more actions for this block')
+      assert.isFalse(trigger?.disabled ?? true)
+      const ready = yield* mounted(false)
+      const chevron = ready.querySelector<HTMLElement>('[data-code-menu]')
+      assert.isNotNull(chevron)
+      assert.strictEqual(chevron?.textContent, '')
+      assert.isNull(chevron?.getAttribute('aria-busy'))
+      assert.strictEqual(chevron?.getAttribute('aria-label'), 'More actions for this block')
+    }).pipe(Effect.scoped),
+  )
+
+  const settled = Effect.repeat(Effect.yieldNow, { times: 50 })
+
+  const waitFor = (element: Element, holds: () => boolean) =>
+    Effect.callback<void>(resume => {
+      if (holds()) {
+        resume(Effect.void)
+        return
+      }
+      const observer = new MutationObserver(() => {
+        if (!holds()) return
+        observer.disconnect()
+        resume(Effect.void)
+      })
+      observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+      return Effect.sync(() => observer.disconnect())
+    })
+
+  const prepareAction = (id: string, prepares: string) => ({ ...runInTerminal, id, prepares }) as const
+
+  /** A live timeline holding one shell block whose menu prepares `action.prepares`, with the calls its client got. */
+  const mountedTimeline = (panel: string, action: Parameters<typeof registerCodeBlockAction>[0]) =>
+    Effect.gen(function* () {
+      const dispose = registerCodeBlockAction(action)
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      timelineChannels.of(panel).publish(facts({ items: [prose] }))
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const calls = yield* Queue.unbounded<string>()
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: operation => Effect.die(`no ${operation.id} in this test`),
+        invokeById: (operation, input) =>
+          Effect.sync(() => {
+            Queue.offerUnsafe(calls, `${operation} ${JSON.stringify(input)}`)
+            return {}
+          }),
+        stream: operation => Stream.die(`no ${operation.id} in this test`),
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      yield* BrowserHost.mountEffect(Timeline, { panel }, element, { head: false }).pipe(Effect.provideService(KernelClient, client))
+      yield* waitFor(element, () => element.querySelector('[data-code-menu]') !== null)
+
+      return { element, calls }
+    })
+
+  const reach = (element: Element, how: 'pointer' | 'focus' | 'touch') =>
+    Effect.sync(() => {
+      const chevron = element.querySelector<HTMLElement>('[data-code-menu]')
+      assert.isNotNull(chevron, 'the block drew its menu chevron')
+      if (how === 'pointer') chevron.dispatchEvent(new MouseEvent('mouseenter'))
+      else if (how === 'focus') chevron.dispatchEvent(new FocusEvent('focus'))
+      else chevron.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, isPrimary: true, button: 0, pointerType: 'touch' }))
+    })
+
+  const nextCall = (calls: Queue.Queue<string>) => Queue.take(calls).pipe(Effect.timeoutOption('2 seconds'), Effect.map(Option.getOrUndefined))
+
+  it.live('calls each distinct prepares operation once when the pointer enters the chevron, and not again within the minute', () =>
+    Effect.gen(function* () {
+      const prepared = prepareAction('run-prepared', 'demo.prepare.pointer')
+      const duplicate = registerCodeBlockAction(prepareAction('run-prepared-again', 'demo.prepare.pointer'))
+      yield* Effect.addFinalizer(() => Effect.sync(duplicate))
+      const { element, calls } = yield* mountedTimeline('t-prepare-pointer', prepared)
+      yield* reach(element, 'pointer')
+      assert.strictEqual(yield* nextCall(calls), 'demo.prepare.pointer {}')
+      yield* reach(element, 'pointer')
+      yield* settled
+      assert.strictEqual(yield* Queue.size(calls), 0, 'a second reach within the minute called again')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('calls the prepares operation when the chevron gets focus', () =>
+    Effect.gen(function* () {
+      const prepared = prepareAction('run-focus', 'demo.prepare.focus')
+      const { element, calls } = yield* mountedTimeline('t-prepare-focus', prepared)
+      yield* reach(element, 'focus')
+      assert.strictEqual(yield* nextCall(calls), 'demo.prepare.focus {}')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('calls the prepares operation when a touch starts on the chevron', () =>
+    Effect.gen(function* () {
+      const prepared = prepareAction('run-touch', 'demo.prepare.touch')
+      const { element, calls } = yield* mountedTimeline('t-prepare-touch', prepared)
+      yield* reach(element, 'touch')
+      assert.strictEqual(yield* nextCall(calls), 'demo.prepare.touch {}')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('calls no prepares operation for merely drawing the block', () =>
+    Effect.gen(function* () {
+      const prepared = prepareAction('run-draw', 'demo.prepare.draw')
+      const { calls } = yield* mountedTimeline('t-prepare-draw', prepared)
+      yield* settled
+      assert.strictEqual(yield* Queue.size(calls), 0)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('still runs the block’s page command when a row of its menu is picked', () =>
+    Effect.gen(function* () {
+      const dispose = registerCodeBlockAction(prepareAction('run-press', 'processes.prepare'))
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-code-press-prepared', { items: [prose] })
+      s.expectMount(CodeHighlight({ code: 'pnpm test', language: 'bash' }))
+      s.childEmit(CodeBlockMenu, 'm4:0:code-1', CodeBlockMenuEvents.Ran({ value: 'terminal/run-press' }))
+      s.expectHas(RunPageCommand.make({ command: 'terminal.run', input: { thread: 't1', text: 'pnpm test' } })).resolve(
+        RunPageCommand,
+        TimelineMessage.SentCommand(),
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  // A step's blocks are counted from its own start, so the steps of a list need more than the place to tell them apart.
+  it.effect('gives the block of each step of a list a menu of its own', () =>
+    Effect.gen(function* () {
+      const dispose = registerCodeBlockAction(runInTerminal)
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const text = '1. Install:\n\n   ```bash\n   pnpm install\n   ```\n\n2. Test:\n\n   ```bash\n   pnpm test\n   ```'
+      const s = yield* opened('t-code-steps', { items: [{ ...prose, text }] })
+      s.expectMount(CodeHighlight({ code: '   pnpm install', language: 'bash' }))
+      s.expectMount(CodeHighlight({ code: '   pnpm test', language: 'bash' }))
+      s.expect(Locator.attr('data-copy-code')).toHaveCount(2)
     }).pipe(Effect.scoped),
   )
 })

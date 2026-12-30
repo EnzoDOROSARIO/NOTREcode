@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
-import { Effect, Path, Schedule, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { fill, openMenu, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
@@ -22,6 +22,18 @@ const viewports: ReadonlyArray<Viewport> = [
 const Created = Schema.Struct({ id: Schema.String })
 const Terminals = Schema.Array(Schema.Struct({ name: Schema.String, status: Schema.String }))
 const Drafts = Schema.Struct({ annotations: Schema.Array(Schema.Struct({ text: Schema.String })) })
+const StoredLayout = Schema.fromJsonString(
+  Schema.Struct({
+    document: Schema.NullOr(
+      Schema.Struct({
+        layout: Schema.Struct({
+          groups: Schema.Record(Schema.String, Schema.Struct({ panels: Schema.Array(Schema.String), active: Schema.String })),
+          panels: Schema.Record(Schema.String, Schema.Struct({ kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) })),
+        }),
+      }),
+    ),
+  }),
+)
 
 const door = (page: Page) =>
   Effect.gen(function* () {
@@ -46,7 +58,7 @@ describe('Terminal panel', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['ok'] }]), {
             devArgs: ['--token', 'web-test-owner'],
             // The terminal is the owner's: the page holds the owner's credential, as `notre serve` at this machine gives it.
-            env: { NOTRECODE_WEB_OWNER: '1' },
+            env: { NOTRECODE_WEB_OWNER: '1', SHELL: '/bin/bash', PROMPT_COMMAND: "PS1='my-machine $ '", BASH_SILENCE_DEPRECATION_WARNING: '1' },
             artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
           })
 
@@ -155,12 +167,13 @@ describe('Terminal panel', () => {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', 'Show the shell command')
             yield* pressKey(page, 'Enter')
+            const commands = page.locator('#messages [data-turn="agent"] [data-code-menu]').last()
             const run = page.locator('#messages [data-turn="agent"] [data-code-action="terminal/run"]').last()
             const shown = page.locator('[data-terminal]:visible')
             const shows = (text: RegExp) =>
               Effect.promise(() => shown.locator('.xterm-rows', { hasText: text }).waitFor({ state: 'attached', timeout: 60_000 }))
 
-            return { page, shown, shows, pressRun: Effect.promise(() => run.click()) }
+            return { page, shown, shows, pressRun: Effect.promise(() => commands.click().then(() => run.click())) }
           })
           const { page, shown, shows, pressRun } = yield* answered({ name: 'desktop', width: 1280, height: 800 })
           const shownName = Effect.promise(() => shown.getAttribute('data-terminal'))
@@ -176,7 +189,7 @@ describe('Terminal panel', () => {
           assert.strictEqual(yield* shownName, first, 'the open terminal took the block')
           assert.strictEqual(yield* Effect.promise(() => shown.locator('.xterm[data-same-screen]').count()), 1, 'its screen stayed as it was')
           // The line under the first answer names this machine, and the screenshot is committed.
-          yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="answer-receipt"]{visibility:hidden}' }))
+          yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="answer-receipt"],[data-meter]{visibility:hidden!important}' }))
           yield* paths.shoot(page, 'desktop-run-in-terminal-01-open-terminal.png')
 
           // The reused terminal has the keyboard: what the person types reaches it without a click.
@@ -192,12 +205,289 @@ describe('Terminal panel', () => {
           const phone = yield* answered({ name: 'phone', width: 390, height: 844, touch: true })
           yield* phone.pressRun
           yield* phone.shows(/ran 42 from the answer/u)
+          yield* Effect.promise(() => phone.page.addStyleTag({ content: '[data-meter]{visibility:hidden!important}' }))
           yield* paths.shoot(phone.page, 'phone-run-in-terminal-01-open-terminal.png')
 
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium: the first terminal open waits for Vite to transform xterm.
       120_000,
+    )
+
+    // The press on Run in terminal has to show its terminal at once and say what it waits for while the shell is slow.
+    it.effect(
+      'Run in terminal shows its tab at once, says what it waits for and never runs twice while the shell is slow',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const gateDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'run-in-terminal-gate-' }))
+          const gate = path.join(gateDir, 'gate')
+          const shell = path.join(gateDir, 'slow-shell.sh')
+          yield* fs.writeFileString(shell, `#!/bin/sh\nwhile [ ! -f '${gate}' ]; do sleep 0.05; done\nexec /bin/bash "$@"\n`, { mode: 0o755 })
+          const longLine = `echo "deploying the example site to the preview environment with all its assets, step $((40 + 2)) of 42"`
+          const secondLine = 'echo "second $((1 + 1))"'
+          const answer = {
+            text: [`Two commands:\n\n\`\`\`bash\n${longLine}\n\`\`\`\n\nAnd a second one:\n\n\`\`\`bash\n${secondLine}\n\`\`\``],
+          }
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([answer, answer]), {
+            devArgs: ['--default-model', 'scripted/default', '--token', 'web-test-owner'],
+            env: { NOTRECODE_WEB_OWNER: '1', SHELL: shell, PROMPT_COMMAND: "PS1='$ '", BASH_SILENCE_DEPRECATION_WARNING: '1' },
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const call = yield* door(page)
+            const thread = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
+              yield* call('threads.create', { title: `Run in terminal (${viewport.name})` }),
+            )
+            const base = new URL(page.url()).origin
+            yield* Effect.promise(() => page.goto(`${base}/?view=thread&thread=${thread.id}`))
+            yield* waitStep({ page, step: 'the page connects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })
+            yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="answer-receipt"],[data-meter]{visibility:hidden!important}' }))
+            const device = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.device')))
+            assert.isNotNull(device, 'the page minted its device id')
+            yield* fill(page, '#message-draft', 'Show the shell commands')
+            yield* pressKey(page, 'Enter')
+            const frames = page.locator('#messages [data-turn="agent"] [data-markdown-code]')
+            yield* waitStep({
+              page,
+              step: 'the answer draws both blocks',
+              locator: frames.nth(1).locator('[data-code-menu]'),
+              state: 'visible',
+              timeout: 60_000,
+            })
+            const openMenuOf = (index: number) => Effect.promise(() => frames.nth(index).locator('[data-code-menu]').click())
+            const pickAction = (index: number, action: string) => Effect.promise(() => frames.nth(index).locator(`[data-code-action="${action}"]`).click())
+            const pressBlock = (index: number) => openMenuOf(index).pipe(Effect.andThen(pickAction(index, 'terminal/run')))
+            const runningOf = Effect.map(call('terminal.list', { thread: thread.id }), text =>
+              Schema.decodeUnknownSync(Schema.fromJsonString(Terminals))(text).filter(each => each.status === 'running'),
+            )
+            const runningReach = (count: number) =>
+              runningOf.pipe(Effect.repeat({ until: shells => shells.length === count, schedule: Schedule.spaced('250 millis'), times: 120 }))
+            const layoutOf = () => call('docklayout.get', { device }).pipe(Effect.map(text => Schema.decodeUnknownSync(StoredLayout)(text)))
+            const panelsOf = (doc: typeof StoredLayout.Type) => {
+              const layout = doc.document?.layout
+              if (layout === undefined) return []
+              return Object.entries(layout.panels).map(([id, panel]) => ({ id, kind: panel.kind, params: panel.params }))
+            }
+            const terminalPanelsOf = (doc: typeof StoredLayout.Type) => panelsOf(doc).filter(panel => panel.kind === 'terminal')
+            const waitLayout = (pick: (doc: typeof StoredLayout.Type) => boolean) =>
+              layoutOf().pipe(Effect.repeat({ until: pick, schedule: Schedule.spaced('250 millis'), times: 80 }))
+            /** Shows one panel: its tab in the dock on a desktop, its row in the More sheet on a phone. */
+            const activatePanel = (panelId: string) =>
+              viewport.touch === true
+                ? Effect.gen(function* () {
+                    yield* Effect.promise(() =>
+                      page.evaluate(() => {
+                        const active = document.activeElement
+                        if (active instanceof HTMLElement) active.blur()
+                      }),
+                    )
+                    yield* Effect.promise(() => page.locator('#open-sidebar').dispatchEvent('click'))
+                    const row = page.locator(`[data-wb-tab-list-item="${panelId}"]`)
+                    yield* waitStep({ page, step: 'the panel row in the More sheet', locator: row, state: 'visible' })
+                    yield* Effect.promise(() => row.click())
+                    const closeSheet = page.locator('#sidebar [aria-label="Close"]:visible')
+                    if ((yield* Effect.promise(() => closeSheet.count())) > 0) yield* Effect.promise(() => closeSheet.first().click())
+                  })
+                : Effect.promise(() => page.locator(`[data-wb-tab="${panelId}"]`).click())
+            const terminalHasFocus = () =>
+              Effect.promise(() =>
+                page
+                  .waitForFunction(
+                    () => {
+                      const terminals = [...document.querySelectorAll('[data-terminal]')].filter(element => element.getBoundingClientRect().height > 0)
+                      const active = document.activeElement
+                      return active !== null && terminals.some(element => element === active || element.contains(active))
+                    },
+                    undefined,
+                    { timeout: 10_000 },
+                  )
+                  .then(
+                    () => true,
+                    () => false,
+                  ),
+              )
+            const shows = (needle: string) =>
+              Effect.promise(() =>
+                page.waitForFunction(
+                  text => {
+                    const rows = [...document.querySelectorAll('[data-terminal] .xterm-rows')].filter(element => element.getBoundingClientRect().height > 0)
+                    return rows.some(element =>
+                      [...element.querySelectorAll(':scope > div')]
+                        .map(row => row.textContent ?? '')
+                        .join('')
+                        .includes(text),
+                    )
+                  },
+                  needle,
+                  { timeout: 60_000 },
+                ),
+              )
+            // c: the block's menu offers Run in a new terminal.
+            yield* openMenuOf(0)
+            const runNew = frames.nth(0).locator('[data-code-action="terminal/run-new"]')
+            yield* waitStep({ page, step: 'the block menu offers Run in a new terminal', locator: runNew, state: 'visible' })
+            assert.strictEqual(yield* Effect.promise(() => runNew.textContent()), 'Run in a new terminal')
+            // a0: directly after the press, no wait at all.
+            yield* pickAction(0, 'terminal/run')
+            yield* paths.shoot(page, `${viewport.name}-run-in-terminal-01-pressed.png`)
+            // a: the terminal is there and says it waits for its prompt.
+            yield* seeVisible(page, '[data-terminal]:visible', 60_000)
+            const promptLine = page.locator('[data-terminal-waiting="prompt"]:visible')
+            yield* waitStep({
+              page,
+              step: 'the terminal says it waits for its prompt',
+              locator: promptLine,
+              state: 'visible',
+              timeout: 60_000,
+            })
+            assert.strictEqual(yield* Effect.promise(() => promptLine.textContent()), 'Waiting for the shell prompt. The command runs as soon as it shows.')
+            if (viewport.touch !== true) {
+              assert.isTrue(yield* terminalHasFocus(), 'the keyboard belongs to the terminal after the first press')
+            }
+            const firstLayout = yield* waitLayout(
+              doc => terminalPanelsOf(doc).length === 1 && panelsOf(doc).some(panel => panel.kind === 'thread' && panel.params['threadId'] === thread.id),
+            )
+            const firstPanel = terminalPanelsOf(firstLayout)[0]
+            assert.isDefined(firstPanel, 'the layout holds the terminal tab')
+            const threadPanel = panelsOf(firstLayout).find(panel => panel.kind === 'thread' && panel.params['threadId'] === thread.id)
+            assert.isDefined(threadPanel, 'the layout holds this thread’s tab')
+            /** A phone shows one panel at a time: its More sheet brings the thread tab back with the page's state kept. */
+            const showThreadAgain = () =>
+              Effect.gen(function* () {
+                yield* activatePanel(threadPanel.id)
+                yield* waitStep({
+                  page,
+                  step: 'the thread shows again',
+                  locator: frames.nth(0).locator('[data-code-menu]'),
+                  state: 'visible',
+                  timeout: 60_000,
+                })
+              })
+            // b: the same row again, gate still closed: one terminal tab and one running shell.
+            if (viewport.touch === true) yield* showThreadAgain()
+            yield* pressBlock(0)
+            if (viewport.touch === true) yield* showThreadAgain()
+            yield* waitStep({
+              page,
+              step: 'the second press settles',
+              locator: frames.nth(0).locator('[data-code-menu]:not([aria-busy="true"])'),
+              state: 'visible',
+            })
+            if (viewport.touch !== true) {
+              assert.isTrue(yield* terminalHasFocus(), 'the keyboard belongs to the terminal after the second press')
+            }
+            const oneRunning = yield* runningReach(1)
+            assert.lengthOf(oneRunning, 1, 'the second press opened no shell')
+            yield* waitStep({
+              page,
+              step: 'the layout is saved',
+              locator: page.locator('[data-wb-root][data-wb-saved="true"]'),
+              state: 'attached',
+            })
+            assert.lengthOf(terminalPanelsOf(yield* layoutOf()), 1, 'still one terminal tab in the layout')
+            // d: waiting picture, on the terminal panel.
+            if (viewport.touch === true) {
+              yield* activatePanel(firstPanel.id)
+              yield* waitStep({
+                page,
+                step: 'the terminal tab shows again',
+                locator: page.locator(`[data-terminal="${oneRunning[0]?.name ?? ''}"]:visible`),
+                state: 'visible',
+                timeout: 60_000,
+              })
+            }
+            yield* waitStep({ page, step: 'the waiting line shows for the picture', locator: promptLine, state: 'visible' })
+            if (viewport.touch === true) {
+              const compose = page.locator('#phone-nav-new:visible')
+              yield* waitStep({ page, step: 'the floating New button shows', locator: compose, state: 'visible' })
+              const button = yield* Effect.promise(() => compose.boundingBox())
+              assert.isNotNull(button)
+              const bounds = yield* Effect.promise(() =>
+                promptLine.evaluate(line => {
+                  const text = document.createRange()
+                  text.selectNodeContents(line)
+                  const rect = text.getBoundingClientRect()
+                  return { inset: rect.left - line.getBoundingClientRect().left, right: rect.right }
+                }),
+              )
+              assert.isAbove(bounds.inset, 0, 'the waiting sentence keeps the status padding')
+              assert.isAtMost(bounds.right, button.x, 'the whole waiting sentence fits beside New')
+            }
+            yield* paths.shoot(page, `${viewport.name}-run-in-terminal-02-waiting.png`)
+            // d2: the second block waits for the taken terminal: its own button says Starting… inside its frame.
+            if (viewport.touch === true) {
+              yield* showThreadAgain()
+              yield* waitStep({
+                page,
+                step: 'the thread shows the second block again',
+                locator: frames.nth(1).locator('[data-code-menu]'),
+                state: 'visible',
+                timeout: 60_000,
+              })
+            }
+            yield* pressBlock(1)
+            if (viewport.touch === true) yield* showThreadAgain()
+            const starting = frames.nth(1).locator('[data-code-menu][aria-busy="true"]', { hasText: 'Starting…' })
+            yield* waitStep({ page, step: 'the second block says it is starting', locator: starting, state: 'visible' })
+            assert.isNull(yield* Effect.promise(() => frames.nth(0).locator('[data-code-menu]').getAttribute('aria-busy')), 'only the second block is starting')
+            assert.isTrue(
+              yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const blocks = [...document.querySelectorAll('#messages [data-turn="agent"] [data-markdown-code]')]
+                  const bar = blocks[1]?.firstElementChild
+                  return bar instanceof HTMLElement && bar.scrollWidth <= bar.clientWidth
+                }),
+              ),
+              'the starting bar stays inside its frame',
+            )
+            yield* Effect.promise(() => frames.nth(1).scrollIntoViewIfNeeded())
+            yield* paths.shoot(page, `${viewport.name}-run-in-terminal-04-starting.png`)
+            const twoRunning = yield* runningReach(2)
+            assert.lengthOf(twoRunning, 2, 'the second block got a terminal of its own')
+            // The supervisor can list the shell before the page receives its answer and activates the new tab.
+            const second = twoRunning.find(shell => shell.name !== oneRunning[0]?.name)
+            assert.isDefined(second)
+            yield* waitStep({
+              page,
+              step: 'the second terminal tab opens before switching back',
+              locator: page.locator(`[data-terminal="${second.name}"]`),
+              state: viewport.touch === true ? 'attached' : 'visible',
+              timeout: 60_000,
+            })
+            // Back to the first terminal's tab.
+            yield* activatePanel(firstPanel.id)
+            yield* waitStep({
+              page,
+              step: 'the first terminal tab shows',
+              locator: page.locator(`[data-terminal="${oneRunning[0]?.name ?? ''}"]:visible`),
+              state: 'visible',
+              timeout: 60_000,
+            })
+            // e: the gate opens: the long code ran once and the waiting line is gone.
+            yield* fs.writeFileString(gate, '')
+            yield* shows('step 42 of 42')
+            const rowTexts = yield* Effect.promise(() => page.locator('[data-terminal]:visible .xterm-rows > div').allTextContents())
+            assert.strictEqual(rowTexts.join('').split('step 42 of 42').length - 1, 1, 'the long code ran once')
+            yield* waitStep({ page, step: 'the waiting line is gone', locator: page.locator('[data-terminal-waiting]'), state: 'detached' })
+            if (viewport.touch !== true) {
+              assert.isTrue(yield* terminalHasFocus(), 'the keyboard belongs to the terminal after the command ran')
+            }
+            // f: on desktop the terminal is wider than 80 columns, so the long command reads uncut on its own line.
+            if (viewport.touch !== true) {
+              assert.isTrue(rowTexts.join('\n').includes(longLine), 'the terminal is wider than the long command line')
+            }
+            // g: ran picture.
+            yield* paths.shoot(page, `${viewport.name}-run-in-terminal-03-ran.png`)
+            yield* Effect.promise(() => page.close())
+            yield* fs.remove(gate, { force: true })
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, two viewports, and the slow shell's prompt waits for its gate.
+      240_000,
     )
   })
 })

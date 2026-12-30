@@ -43,7 +43,7 @@
     {
       "id": "run-in-terminal",
       "title": "Run in terminal uses the terminal already open",
-      "summary": "Run in terminal on a shell block of an answer types the block into the thread's open terminal and runs it. When none is open, or each one still runs something such as npm start, it opens a new terminal instead, so a command never lands in a busy shell.",
+      "summary": "Run in terminal on a shell block of an answer types the block into the thread's open terminal and runs it. When none is open, or each one still runs something such as npm start, it opens a new terminal instead, so a command never lands in a busy shell. The tab shows at once and says what it waits for while a shell starts, and pressing again brings the same run forward instead of starting it twice; Run in a new terminal in the block's menu starts it again on purpose.",
       "surfaces": ["web"],
       "operations": ["terminal.run"],
       "proof": [
@@ -54,8 +54,18 @@
         },
         {
           "kind": "system",
+          "file": "plugins/terminal/test/terminal-panel.system.test.ts",
+          "test": "Run in terminal shows its tab at once, says what it waits for and never runs twice while the shell is slow"
+        },
+        {
+          "kind": "system",
           "file": "plugins/terminal/test/terminal.system.test.ts",
           "test": "runs code in the first open terminal at its prompt, and in a new one when each runs something"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/terminal/artifacts/desktop-run-in-terminal-02-waiting.webp",
+          "phone": "plugins/terminal/artifacts/phone-run-in-terminal-02-waiting.webp"
         },
         {
           "kind": "screenshot",

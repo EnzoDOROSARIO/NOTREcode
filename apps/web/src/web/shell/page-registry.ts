@@ -121,7 +121,8 @@ pageMenuItems.provide(pageRegistry.menuItems)
 // What opens a workspace file an answer links to: the plugins' openers, highest priority first.
 pagePathOpeners.provide(pageRegistry.pathOpeners)
 
-// The buttons plugins put in a fenced code block's bar, by the block's language.
+// The buttons plugins put in a fenced code block's bar, by the block's language. A `local` one is drawn only once its own
+// plugin's page code answered (`pageCodeBlockActions.answer`): the shell names no plugin and asks nothing by name.
 pageCodeBlockActions.provide(pageRegistry.codeBlockActions)
 
 // The answers a run waiting on a tool offers in place of Approve and Reject, by the tool it waits on.

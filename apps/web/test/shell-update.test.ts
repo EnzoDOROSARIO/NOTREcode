@@ -14,6 +14,7 @@ import { newThreadRouteKey, readNewThreadRoute } from '@notrecode/threads/web/ne
 import { ThreadPanelMessage } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
+import { PanelPlacesStore } from '../src/web/shell/panel-places.ts'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage } from '@notrecode/web-plugin/settings-sections-part'
 import '@notrecode/config/web/settings-sections-part'
@@ -509,6 +510,21 @@ describe('a panel kind takes the name the person gives it (owner round 28 #4)', 
       assert.deepStrictEqual(cleared.panelNames, {}, 'an empty name gives back the plugin’s')
       const same = yield* page.step(named, ShellMessage.RenamedPanel({ kind: 'usage', title: 'Usage' }))
       assert.deepStrictEqual(same.panelNames, {}, 'the plugin’s own name stores nothing')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a page command that opens a panel leaves the focus to the layout, not back on the message box', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      yield* shellActions.load
+      const wide = yield* page.step(yield* page.withThreadA, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
+      const loaded = yield* page.step(wide, ShellMessage.LoadedShellActions())
+      const ran = shell.update(loaded, ShellMessage.PaletteCommandRan({ command: { id: 'page.panel.open', input: { kind: 'test.shell' } } }))
+      const focusCommands = ran.commands
+        .map(command => command.name)
+        .filter(name => name === 'MoveFocus' || name === 'FocusSelector' || name === 'FocusOnceDrawn')
+      assert.deepStrictEqual(focusCommands, ['FocusSelector'], `the opened panel keeps the focus (${ran.commands.map(command => command.name).join(', ')})`)
     }).pipe(Effect.scoped),
   )
 
@@ -1024,11 +1040,149 @@ describe('a tab whose thread is older than the newest page of titles', () => {
 
 // Run in terminal: the operation answers which terminal took the code, and the page shows that one.
 describe('a command that opens the panel an operation names', () => {
-  const ran = (text: string) =>
+  const pressOf = (text: string) => JSON.stringify(['test.shell.run', { text }])
+  const ran = (text: string, extra: { readonly fresh?: Readonly<Record<string, string>>; readonly open?: string; readonly press?: string } = {}) =>
     ShellMessage.PaletteRan({
-      action: { _tag: 'OpenAnswered', operation: 'test.shell.run', input: { text }, kind: 'test.shell', params: { thread: 't1' }, answered: { key: 'key' } },
+      action: {
+        _tag: 'OpenAnswered',
+        operation: 'test.shell.run',
+        input: { text },
+        kind: 'test.shell',
+        params: { thread: 't1' },
+        answered: { key: 'key' },
+        press: extra.press ?? pressOf(text),
+        fresh: extra.fresh ?? {},
+        ...(extra.open === undefined ? {} : { open: extra.open }),
+      },
     })
   const shells = (model: ShellModel) => Object.values(model.panels.layout.panels).filter(panel => panel.kind === 'test.shell')
+  const answeredCommands = (commands: ReadonlyArray<{ readonly name: string }>) => commands.filter(command => command.name === 'OpenAnswered')
+
+  it.effect('the panel is on screen before the operation answers', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'run-id' } } : undefined))
+      const ready = yield* page.withThreadA
+      const pressed = shell.update(ready, ran('ls', { fresh: { key: 'run-id' } }))
+      assert.deepStrictEqual(
+        shells(pressed.model).map(panel => panel.params),
+        [{ thread: 't1', key: 'run-id' }],
+      )
+      assert.strictEqual(shownPanel(pressed.model)?.kind, 'test.shell')
+      assert.strictEqual(shownPanel(pressed.model)?.params['key'], 'run-id')
+      assert.lengthOf(answeredCommands(pressed.commands), 1)
+      assert.deepStrictEqual(
+        pressed.model.opening.map(entry => ({ press: entry.press, params: entry.params })),
+        [{ press: pressOf('ls'), params: { thread: 't1', key: 'run-id' } }],
+      )
+    }),
+  )
+
+  it.effect('the same press again while the first is unanswered only shows its panel', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'run-id' } } : undefined))
+      const ready = yield* page.withThreadA
+      const first = shell.update(ready, ran('ls', { fresh: { key: 'run-id' } }))
+      const elsewhere = shell.update(first.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) })).model
+      assert.strictEqual(shownPanel(elsewhere)?.kind, 'usage')
+      const again = shell.update(elsewhere, ran('ls', { fresh: { key: 'run-other' } }))
+      assert.lengthOf(answeredCommands(again.commands), 0)
+      assert.lengthOf(shells(again.model), 1)
+      assert.strictEqual(shownPanel(again.model)?.params['key'], 'run-id')
+      assert.lengthOf(again.model.opening, 1)
+    }),
+  )
+
+  it.effect('an open panel is shown at once, and the answer may name another', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'b' } } : undefined))
+      const ready = yield* page.withThreadA
+      const opened = shell.update(
+        ready,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }) }),
+      )
+      const existing = shells(opened.model)[0]
+      assert.isDefined(existing)
+      if (existing === undefined) return
+      const used = shell.update(opened.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) })).model
+      assert.strictEqual(shownPanel(used)?.kind, 'usage')
+      const pressed = shell.update(used, ran('ls', { fresh: { key: 'run-new' }, open: existing.id }))
+      assert.lengthOf(shells(pressed.model), 1)
+      assert.strictEqual(shownPanel(pressed.model)?.id, existing.id)
+      assert.lengthOf(answeredCommands(pressed.commands), 1)
+      const answered = shell.update(pressed.model, ShellMessage.AnsweredPanel({ press: pressOf('ls'), kind: 'test.shell', params: { thread: 't1', key: 'b' } }))
+      assert.deepStrictEqual(
+        shells(answered.model)
+          .map(panel => panel.params['key'])
+          .sort(),
+        ['a', 'b'],
+      )
+      assert.strictEqual(shownPanel(answered.model)?.params['key'], 'b')
+    }),
+  )
+
+  it.effect('a command that asks for a new panel opens one beside the open one at once', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'run-new' } } : undefined))
+      const ready = yield* page.withThreadA
+      const opened = shell.update(
+        ready,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }) }),
+      )
+      const pressed = shell.update(opened.model, ran('ls', { fresh: { key: 'run-new' } }))
+      assert.deepStrictEqual(
+        shells(pressed.model)
+          .map(panel => panel.params['key'])
+          .sort(),
+        ['a', 'run-new'],
+      )
+      assert.strictEqual(shownPanel(pressed.model)?.params['key'], 'run-new')
+      assert.lengthOf(answeredCommands(pressed.commands), 1)
+    }),
+  )
+
+  it.effect('a refusal ends the press, keeps the panel and says why', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: false, error: 'no terminal here' } : undefined))
+      const ready = yield* page.withThreadA
+      const refused = yield* page.step(ready, ran('ls', { fresh: { key: 'run-id' } }))
+      assert.deepStrictEqual(
+        shells(refused).map(panel => panel.params),
+        [{ thread: 't1', key: 'run-id' }],
+      )
+      assert.lengthOf(refused.opening, 0)
+      assert.include(JSON.stringify(refused.palette), 'no terminal here')
+      const again = shell.update(refused, ran('ls', { fresh: { key: 'run-id-2' } }))
+      assert.lengthOf(answeredCommands(again.commands), 1)
+      assert.lengthOf(again.model.opening, 1)
+    }),
+  )
+
+  it.effect('a press for a new panel opens it where the person last put the kind', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      PanelPlacesStore.remember({ kind: 'test.shell', place: 'right' })
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'run-id' } } : undefined))
+      const ready = yield* page.withThreadA
+      const pressed = shell.update(ready, ran('ls', { fresh: { key: 'run-id' } }))
+      const placed = shells(pressed.model)[0]
+      assert.isDefined(placed)
+      if (placed === undefined) return
+      const group = Layouts.groupOf(pressed.model.panels.layout, placed.id)
+      assert.strictEqual(group === undefined ? undefined : Layouts.dockOf(pressed.model.panels.layout, group.id), 'right')
+      assert.strictEqual(shownPanel(pressed.model)?.id, placed.id)
+    }).pipe(Effect.ensuring(Effect.sync(() => PanelPlacesStore.forget('test.shell')))),
+  )
 
   it.effect('opens it once, then shows that panel as it is, and opens another when the answer names another', () =>
     Effect.gen(function* () {
@@ -1041,8 +1195,9 @@ describe('a command that opens the panel an operation names', () => {
         [{ thread: 't1', key: 'a' }],
       )
 
-      const elsewhere = yield* page.step(first, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
-      assert.strictEqual(shownPanel(elsewhere)?.kind, 'usage')
+      // Another tab of its group covers it: the answer shows it again.
+      const elsewhere = yield* page.step(first, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p1' }) }))
+      assert.strictEqual(shownPanel(elsewhere)?.id, 'p1')
       const again = yield* page.step(elsewhere, ran('ls'))
       assert.strictEqual(shownPanel(again)?.id, shells(first)[0]?.id, 'the open one is shown')
       assert.deepStrictEqual(shells(again), shells(first), 'its params are untouched, so its body is not mounted again')
@@ -1069,14 +1224,60 @@ describe('a command that opens the panel an operation names', () => {
   const focusArgs = (commands: ReadonlyArray<{ readonly name: string }>) =>
     commands.flatMap(command => (command.name === 'FocusSelector' && 'args' in command ? [JSON.stringify(command.args)] : []))
 
+  it.effect('a press naming a panel already shown still focuses its tab and field once', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'a' } } : undefined))
+      const ready = yield* page.withThreadA
+      const opened = shell.update(
+        ready,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }) }),
+      )
+      const existing = shells(opened.model)[0]
+      assert.isDefined(existing)
+      if (existing === undefined) return
+      assert.strictEqual(shownPanel(opened.model)?.id, existing.id)
+      const pressed = shell.update(opened.model, ran('ls', { fresh: { key: 'run-other' }, open: existing.id }))
+      assert.lengthOf(focusArgs(pressed.commands), 1)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('an answer never pulls focus from another field while its panel is on screen', () =>
+    Effect.gen(function* () {
+      fresh()
+      yield* shellActions.load
+      PanelPlacesStore.remember({ kind: 'test.shell', place: 'bottom' })
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'run-id' } } : undefined))
+      const wide = shell.update(yield* page.withThreadA, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) })).model
+      const pressed = shell.update(wide, ran('ls', { fresh: { key: 'run-id' } }))
+      const placed = shells(pressed.model)[0]
+      assert.isDefined(placed)
+      if (placed === undefined) return
+      const threadPanel = Object.values(pressed.model.panels.layout.panels).find(panel => panel.kind === 'thread')
+      assert.isDefined(threadPanel)
+      if (threadPanel === undefined) return
+      const focused = shell.update(pressed.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: threadPanel.id }) }))
+      assert.isFalse(ShellRead.panelCovered(focused.model.panels.layout, placed.id), 'the panel stays on screen in the bottom area')
+      assert.isUndefined(Layouts.dockOf(focused.model.panels.layout, focused.model.panels.layout.active ?? ''), 'the main area has the focus')
+      const active = focused.model.panels.layout.active
+      const answered = shell.update(
+        focused.model,
+        ShellMessage.AnsweredPanel({ press: pressOf('ls'), kind: 'test.shell', params: { thread: 't1', key: 'run-id' } }),
+      )
+      assert.deepStrictEqual(focusArgs(answered.commands), [])
+      assert.strictEqual(answered.model.panels.layout.active, active)
+      assert.lengthOf(answered.model.opening, 0)
+    }).pipe(Effect.ensuring(Effect.sync(() => PanelPlacesStore.forget('test.shell')))),
+  )
+
   it.effect('an answer for an open desktop panel focuses its tab and the view’s field', () =>
     Effect.gen(function* () {
       fresh()
       const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'a' } } : undefined))
       const wide = yield* page.step(yield* page.withThreadA, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
       const opened = yield* page.step(wide, ran('ls'))
-      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
-      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
+      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p1' }) }))
+      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ press: pressOf('ls'), kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
       const id = shells(shown.model)[0]?.id ?? ''
       assert.strictEqual(shownPanel(shown.model)?.id, id, 'the open shell is shown')
       assert.deepStrictEqual(
@@ -1091,9 +1292,9 @@ describe('a command that opens the panel an operation names', () => {
       fresh()
       const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'a' } } : undefined))
       const opened = yield* page.step(yield* page.withThreadA, ran('ls'))
-      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p1' }) }))
       const id = shells(elsewhere)[0]?.id ?? ''
-      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
+      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ press: pressOf('ls'), kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
       assert.deepStrictEqual(focusArgs(shown.commands), [JSON.stringify({ selector: `[data-wb-body="${id}"]` })], 'the body shows, never its field')
     }).pipe(Effect.scoped),
   )

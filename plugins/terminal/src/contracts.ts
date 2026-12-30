@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ProcessesError, processStatuses, TerminalSize } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
+import { TerminalAppId, TerminalAppRefused, terminalAppSetting } from './terminal-app.ts'
 
 const mutates = 'Runs only when the person at this installation asked for it.'
 
@@ -81,9 +82,12 @@ export const TerminalRunInput = Schema.Struct({
   text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
     description: 'The code, one command per line; Enter follows each line.',
   }),
+  key: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w-]{1,64}$/u))).annotate({
+    description: 'Names the terminal if a new one is opened, so the page can show its tab before this answers. Left out: a name is made.',
+  }),
   open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description:
-      'The keys of the terminals it may go to, the preferred one first (a page passes the ones it shows); a terminal Run in terminal opened moments ago follows the given ones. Left out: a new terminal.',
+      'The keys of the terminals it may go to, the preferred one first (a page passes the ones it shows). Left out: always a new terminal, also while the same code still runs in another.',
   }),
   folder: Schema.optionalKey(Schema.String).annotate({
     description: 'Run it in this folder of the thread’s workspace (`` is its root); an absolute folder stays as it is. Left out: wherever the terminal is.',
@@ -95,7 +99,7 @@ export const terminalRun = defineOperation({
   id: 'terminal.run',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Runs code in a terminal of the thread, as if typed and followed by Enter: in the first of \`open\`, then a terminal it opened moments ago (only when \`open\` is given), whose shell is at its prompt and not taken (a half-typed line there is dropped with Ctrl+C). It waits for a taken one before trying the ones after it, and briefly for one that is starting or still settling when none is free; if a reused terminal does not come back it tries the next, and a new terminal only when none is free or \`open\` is left out. A terminal that runs something, or whose state cannot be read, is never typed into. Answers the terminal it went to. Owner only. ${mutates}`,
+  description: `Runs code in a terminal of the thread, as if typed and followed by Enter: in the first of \`open\` whose shell is at its prompt and not taken (a half-typed line there is dropped with Ctrl+C). The same code pressed again in the same thread and folder while its run still goes on (the shell has not read a prompt yet, or what it runs still goes) answers the terminal it went to, typing nothing and opening nothing. It waits for a taken one before trying the ones after it, and briefly for one that is starting or still settling when none is free; if a reused terminal does not come back it tries the next, and a new terminal only when none is free or \`open\` is left out. With \`key\`, a new terminal named so waits briefly for its panel to resize it before typing. A terminal that runs something, or whose state cannot be read, is never typed into. Answers the terminal it went to. Owner only. ${mutates}`,
   input: TerminalRunInput,
   output: Schema.Struct({
     ...Terminal.fields,
@@ -123,6 +127,11 @@ export const TerminalEvent = Schema.Union([
    * prompt. A panel asks before closing a terminal that runs something.
    */
   Schema.TaggedStruct('Running', { commands: Schema.Array(Schema.String) }),
+  /**
+   * What Run in terminal waits for in this terminal now, sent on subscription and when it changes: the first prompt of a new shell, or the
+   * prompt coming back after Ctrl+C; `null` once it is over. A panel shows that the command follows.
+   */
+  Schema.TaggedStruct('Waiting', { until: Schema.NullOr(Schema.Literals(['prompt', 'interrupt'])) }),
   /** The shell is gone (exited, or stopped); nothing follows. */
   Schema.TaggedStruct('Ended', { status: Schema.Literals(processStatuses), exitCode: Schema.NullOr(Schema.Int) }),
 ])
@@ -133,7 +142,7 @@ export const terminalFollow = defineOperation({
   kind: 'subscription',
   exposure: ['admin'],
   description:
-    'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, `Running` whenever what the shell runs in the foreground changes, then `Ended` once the shell is gone. Owner only.',
+    'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, `Running` whenever what the shell runs in the foreground changes, `Waiting` at the start and whenever what Run in terminal waits for there changes, then `Ended` once the shell is gone. Owner only.',
   input: Schema.Struct({
     name: TerminalName,
     from: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -154,4 +163,41 @@ export const terminalClose = defineOperation({
   error: TerminalError,
 })
 
-export const terminalOperations = [terminalOpen, terminalList, terminalInput, terminalRun, terminalResize, terminalFollow, terminalClose] as const
+export const terminalAppsQuery = defineOperation({
+  id: 'terminal.apps',
+  kind: 'query',
+  exposure: ['admin'],
+  description: `What Open in <app> would do here: whether this call comes from a page on the machine this server runs on (\`here\`, the same answer the call itself judges), the app it would start, and the setting that names another. Read-only: it starts nothing.`,
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    here: Schema.Boolean,
+    app: Schema.NullOr(Schema.Struct({ id: TerminalAppId, title: Schema.String })),
+    setting: Schema.String,
+  }),
+  error: TerminalRefused,
+})
+
+export const terminalOpenApp = defineOperation({
+  id: 'terminal.openApp',
+  kind: 'mutation',
+  exposure: ['admin'],
+  personOnly: 'open the terminal app at the thread’s folder themselves',
+  description: `Opens the thread's workspace folder in the desktop terminal app this machine has (Ghostty, iTerm2 or Terminal; \`${terminalAppSetting}\` names one): a window on the machine notrecode runs on, at that folder, and nothing of any code block is run in it. Only a person, only from a page on the machine the server runs on, and only on macOS; the folder is resolved from the thread, never given by the page. ${mutates}`,
+  input: Schema.Struct({
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'The thread whose workspace folder opens.' }),
+  }),
+  output: Schema.Struct({ app: TerminalAppId, title: Schema.String, folder: Schema.String }),
+  error: Schema.Union([TerminalAppRefused, TerminalRefused]),
+})
+
+export const terminalOperations = [
+  terminalOpen,
+  terminalList,
+  terminalInput,
+  terminalRun,
+  terminalResize,
+  terminalFollow,
+  terminalClose,
+  terminalAppsQuery,
+  terminalOpenApp,
+] as const

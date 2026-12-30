@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerSession, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, PubSub, Queue, Ref, Schema, Stream } from 'effect'
@@ -19,6 +19,22 @@ export const itemsGet = defineOperation({
   input: Schema.Struct({ id: Schema.String }),
   output: Schema.Struct({ id: Schema.String, at: Schema.Date }),
   error: NotFound,
+})
+
+/** What the live session says about a call: whether it exists, whether it is a browser connection, and where it is from. */
+export const sessionFacts = defineOperation({
+  id: 'test.session',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ known: Schema.Boolean, connection: Schema.Boolean, local: Schema.Boolean }),
+})
+
+/** The same facts from a write: the transport gives each write a session of its own. */
+export const sessionFactsWrite = defineOperation({
+  id: 'test.session.write',
+  kind: 'mutation',
+  input: Schema.Struct({}),
+  output: sessionFacts.output,
 })
 
 export const secretRead = defineOperation({ id: 'secret.read', kind: 'query', input: Schema.Struct({}), output: Schema.String })
@@ -102,6 +118,12 @@ const liveFeed = (feed: Feed) =>
   )
 
 /** Signals the transport tests wait on instead of sleeping. */
+const callerFacts = Effect.map(CallerSession, session => ({
+  known: session !== undefined,
+  connection: session?.connection !== undefined,
+  local: session?.local === true,
+}))
+
 export const makeFixtures = Effect.gen(function* () {
   const hangStarted = yield* Deferred.make<void>()
   const invokeCancelled = yield* Deferred.make<void>()
@@ -154,8 +176,26 @@ export const makeFixtures = Effect.gen(function* () {
   const plugin = definePlugin({
     id: 'transport-fixtures',
     version: '1.0.0',
-    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch, flood, burst, sharedFeed, ownFeed],
+    operations: [
+      whoami,
+      sessionFacts,
+      sessionFactsWrite,
+      itemsGet,
+      secretRead,
+      hang,
+      ticks,
+      logAppend,
+      logWatch,
+      seqAppend,
+      seqWatch,
+      flood,
+      burst,
+      sharedFeed,
+      ownFeed,
+    ],
     setup: Effect.succeed([
+      contribute(sessionFacts).impl({ name: 'impl', run: () => callerFacts }),
+      contribute(sessionFactsWrite).impl({ name: 'impl', run: () => callerFacts }),
       contribute(whoami).impl({
         name: 'impl',
         run: () =>

@@ -2,8 +2,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import { terminalRun } from '../src/contracts.ts'
+import { codeBlockButtons } from '@notrecode/web-plugin/code-block-actions'
 import { inputPieces, textFor } from '../src/run-in-terminal.ts'
-import { runCodeBlock, runInTerminalCommand, terminalPanel } from '../src/ui-metadata.ts'
+import { openCodeBlockInApp, runCodeBlock, runCodeBlockAgain, runInNewTerminalCommand, runInTerminalCommand, terminalPanel } from '../src/ui-metadata.ts'
 
 /**
  * Run in terminal on a shell block of an answer (additions A6, opencode's `CodeBlockAction`): data the page draws as a
@@ -11,7 +12,8 @@ import { runCodeBlock, runInTerminalCommand, terminalPanel } from '../src/ui-met
  */
 describe('Run in terminal', () => {
   it('decodes as UI any client reads', () => {
-    for (const entry of [runCodeBlock, runInTerminalCommand]) assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(entry), entry)
+    for (const entry of [runCodeBlock, runCodeBlockAgain, runInTerminalCommand, runInNewTerminalCommand])
+      assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(entry), entry)
   })
 
   it('acts on shell blocks with the block and its thread, and goes to the open terminal of the thread, else a new one', () => {
@@ -27,11 +29,44 @@ describe('Run in terminal', () => {
       // The code goes to the operation alone: a panel's params are saved, so a reload would run it again from there.
       from: {
         operation: terminalRun.id,
-        input: { thread: '{input.thread}', text: '{input.text}', folder: '{input.folder}', open: '{open.key}' },
+        input: { thread: '{input.thread}', text: '{input.text}', folder: '{input.folder}', open: '{open.key}', key: '{new.key}' },
         params: { key: 'key' },
       },
     })
     assert.strictEqual(runInTerminalCommand.authority, 'human')
+  })
+
+  it('offers Run in a new terminal right after Run in terminal and before Open in <app>', () => {
+    assert.strictEqual(runCodeBlockAgain.command, runInNewTerminalCommand.id)
+    assert.strictEqual(runCodeBlockAgain.title, 'Run in a new terminal')
+    assert.strictEqual(runCodeBlockAgain.icon, runCodeBlock.icon)
+    assert.deepStrictEqual(runCodeBlockAgain.languages, runCodeBlock.languages)
+    assert.deepStrictEqual(runCodeBlockAgain.input, runCodeBlock.input)
+    assert.deepStrictEqual(
+      codeBlockButtons({
+        actions: [openCodeBlockInApp('Ghostty', 'studio'), runCodeBlock, runCodeBlockAgain],
+        facts: { text: 'pnpm test', language: 'bash', threadId: 't1' },
+      }).map(button => button.title),
+      ['Run in terminal', 'Run in a new terminal', 'Open in Ghostty on studio'],
+    )
+  })
+
+  it('goes to a new terminal on purpose, beside the one the same code may run in', () => {
+    assert.strictEqual(runInNewTerminalCommand.id, 'page.terminal.runnew')
+    assert.strictEqual(runInNewTerminalCommand.title, 'Run in a new terminal')
+    assert.match(runInNewTerminalCommand.description, /new terminal/u)
+    assert.deepStrictEqual(runInNewTerminalCommand.input, runInTerminalCommand.input)
+    assert.strictEqual(runInNewTerminalCommand.authority, runInTerminalCommand.authority)
+    assert.deepStrictEqual(runInNewTerminalCommand.run, {
+      _tag: 'OpenPanel',
+      kind: terminalPanel.id,
+      params: { thread: '{input.thread}' },
+      from: {
+        operation: terminalRun.id,
+        input: { thread: '{input.thread}', text: '{input.text}', folder: '{input.folder}', key: '{new.key}' },
+        params: { key: 'key' },
+      },
+    })
   })
 })
 

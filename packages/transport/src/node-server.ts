@@ -8,7 +8,7 @@ import { Duration, Effect, Option, Schema } from 'effect'
 import { HttpServer } from 'effect/http'
 import { defaultBodyLimit, withBodyLimit } from './body-limit.ts'
 import { onThisMachine } from './same-machine.ts'
-import { makeTransportApp, type TransportOptions } from './server.ts'
+import { makeTransportApp, type TransportMachine, type TransportOptions } from './server.ts'
 
 export interface RunningServer {
   /** `http://host:port`, for `POST /invoke/<id>`. */
@@ -44,15 +44,21 @@ export const makeNodeHttpServer = (options: NodeHttpServer.Options) => Effect.ma
  */
 export const handoverGrace = Duration.seconds(1)
 
+/**
+ * The machine this server answers to, which every caller's place is judged against (`onThisMachine`): the host in the
+ * context, asked again at each use, since a tailnet or a Wi-Fi address may come after the server started.
+ */
+export const thisMachine = Effect.map(Host, (host): Effect.Effect<TransportMachine> =>
+  Effect.map(Effect.all([host.networkAddresses, host.hostname]), ([addresses, hostname]) => ({
+    addresses: addresses.map(entry => entry.address),
+    hostname,
+  })),
+)
+
 /** `makeNodeHttpServer`, for a server that may hand its port to a next one. */
 export const makeNodeListener = Effect.fn('transport listen')(function* (options: NodeHttpServer.Options) {
   const module = yield* Effect.promise(() => import('@effect/platform-node/NodeHttpServer'))
-  const host = yield* Host
-  // Read at each upgrade: a tailnet or a Wi-Fi address may come after the server started.
-  const machine = Effect.map(Effect.all([host.networkAddresses, host.hostname]), ([addresses, hostname]) => ({
-    addresses: addresses.map(entry => entry.address),
-    hostname,
-  }))
+  const machine = yield* thisMachine
   const node = stoppableServer()
   // Registered before the platform's own upgrade listener, which negotiates with the offer this one leaves. One connection
   // sends its frames strictly in order, and each compressed one waits for a worker thread and then for the event loop, so
@@ -150,7 +156,8 @@ const stoppableServer = () => {
 export const serve = Effect.fn('transport serve')(function* (
   options: TransportOptions & { readonly port?: number | undefined; readonly host?: string | undefined },
 ) {
-  const app = yield* makeTransportApp(options)
+  const machine = yield* thisMachine
+  const app = yield* makeTransportApp({ ...options, machine: () => machine })
   // Without client tracking the lazily created WebSocketServer closes at once; with it, its release (registered at the first
   // upgrade, so it runs before the serve finalizer that closes upgraded sockets) waits for open connections forever.
   const server = yield* makeNodeHttpServer({ port: options.port ?? 0, host: options.host ?? '127.0.0.1', websocket: browserWebSocketOptions })

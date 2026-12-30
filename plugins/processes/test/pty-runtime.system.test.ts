@@ -8,11 +8,11 @@ const fixture = new URL('./fixtures/pty-session.ts', import.meta.url).pathname
 const Report = Schema.fromJsonString(Schema.Struct({ runtime: Schema.Literals(['node', 'bun']), output: Schema.String, exitCode: Schema.Number }))
 
 /** Runs the fixture in `program`; a binding that hangs (node-pty under Bun never delivers a byte) fails at the deadline. */
-const runSession = (program: string) =>
+const runSession = (program: string, env: Readonly<Record<string, string>> = {}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const child = yield* spawner.spawn(ChildProcess.make(program, [fixture], { stdin: 'ignore', killSignal: 'SIGKILL' }))
+      const child = yield* spawner.spawn(ChildProcess.make(program, [fixture], { stdin: 'ignore', killSignal: 'SIGKILL', env, extendEnv: true }))
       const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))], {
         concurrency: 'unbounded',
       }).pipe(
@@ -41,6 +41,18 @@ describe('the pty adapter in each runtime notre ships on', () => {
       const report = yield* runSession('node')
       assert.strictEqual(report.runtime, 'node')
       assertSession(report)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a shell does not inherit the terminal app the server was started from, and still has TERM', () =>
+    Effect.gen(function* () {
+      const report = yield* runSession('node', {
+        TERM_PROGRAM: 'Apple_Terminal',
+        TERM_PROGRAM_VERSION: '470',
+        TERM_SESSION_ID: 'w0t0p0:ABC',
+      })
+      assert.strictEqual(report.runtime, 'node')
+      assert.include(report.output, 'env:xterm-256color|unset|unset|unset')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

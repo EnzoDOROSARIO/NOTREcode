@@ -1,7 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Queue, Schedule, Schema, Stream } from 'effect'
-import { processesInput, processesList, processesRestart, processesStart, processesStop, processesWatch } from '../src/contracts.ts'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { Deferred, Effect, Exit, Fiber, Path, Queue, Schedule, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import {
+  processesInput,
+  processesList,
+  processesPrepare,
+  processesReplaceIdle,
+  processesRestart,
+  processesStart,
+  processesStop,
+  processesWatch,
+} from '../src/contracts.ts'
 import { supervisorControl } from '../src/control.ts'
 import { processPaths, Registration, supervisorProtocol } from '../src/protocol.ts'
 import { installation, kernelWith, nodeCommand, script, shutdown, waitForLog } from './harness.ts'
@@ -38,6 +49,171 @@ const registeredPid = (home: string) =>
 
     return decodeRegistration(yield* fs.readFileString(processPaths(path, home).registration))
   })
+
+/** A contender may still be exiting after losing the lock. Only the scratch home's live PIDs leave this read. */
+const liveSupervisors = (home: string, pid: number) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const rows = yield* spawner.string(ChildProcess.make('ps', ['-ax', '-ww', '-o', 'pid=,stat=,command='], { stdin: 'ignore' }))
+    // The launcher passes the absolute home. After boot daemon.ts retains only its unique basename in argv.
+    const scratch = (yield* Path.Path).basename(home)
+
+    return rows.split('\n').flatMap(row => {
+      const [, id, state = '', command = ''] = /^\s*(\d+)\s+(\S+)\s+(.*)$/u.exec(row) ?? []
+
+      const ownsHome = command.split(/\s+/u).some(arg => arg === home || arg === scratch)
+      return id !== undefined && !state.startsWith('Z') && ownsHome ? [Number(id)] : []
+    })
+  }).pipe(Effect.repeat({ until: ids => ids.length === 1 && ids[0] === pid, schedule: Schedule.spaced('50 millis'), times: 100 }))
+
+const replaceIdleAnswers = (kernel: KernelShape) =>
+  kernel.stream(processesReplaceIdle, {}).pipe(
+    Stream.runCollect,
+    Effect.map(collected => [...collected].map(item => item.replaced)),
+  )
+
+describe('the supervisor made ready before a press', () => {
+  // 30 s: two real clients race one supervisor start on the same home.
+  it.live(
+    'concurrent prepares from two kernels leave one live supervisor and a later prepare keeps its pid',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const first = yield* kernelWith(home)
+        const second = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(first))
+        yield* Effect.addFinalizer(() => shutdown(second))
+
+        const answers = yield* Effect.forEach([first, second, first, second, first, second], kernel => kernel.invoke(processesPrepare, {}), {
+          concurrency: 'unbounded',
+        })
+        assert.deepStrictEqual(answers, [{}, {}, {}, {}, {}, {}])
+        const registration = yield* registeredPid(home)
+        assert.strictEqual(registration.protocol, supervisorProtocol)
+        assert.deepStrictEqual(yield* liveSupervisors(home, registration.pid), [registration.pid])
+        assert.deepStrictEqual(yield* first.invoke(processesPrepare, {}), {})
+        assert.strictEqual((yield* registeredPid(home)).pid, registration.pid)
+        assert.deepStrictEqual(yield* liveSupervisors(home, registration.pid), [registration.pid])
+        assert.deepStrictEqual(yield* first.invoke(processesList, {}), [])
+        assert.deepStrictEqual(yield* second.invoke(processesList, {}), [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // 30 s: one real idle supervisor stops and a current one starts in its place.
+  it.live(
+    'replaceIdle replaces an idle supervisor of another build with one of this build',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        yield* kernel.invoke(processesPrepare, {})
+        const before = yield* registeredPid(home)
+        const older = yield* ageRegistration(home, { build: 'source-0000000000000000' })
+
+        assert.deepStrictEqual(yield* replaceIdleAnswers(kernel), [true])
+        const after = yield* registeredPid(home)
+        assert.notStrictEqual(after.pid, older, 'a current supervisor took the idle one’s place')
+        assert.notStrictEqual(after.pid, before.pid)
+        assert.strictEqual(after.build, before.build)
+        assert.strictEqual(after.protocol, supervisorProtocol)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // 30 s: a real process is started and the idle supervisor is left alone.
+  it.live(
+    'replaceIdle leaves a supervisor that runs a process alone, and the process keeps running',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        const { file, directory } = yield* script('setInterval(() => {}, 1000)')
+        yield* kernel.invoke(processesStart, { name: 'dev', command: nodeCommand(file), cwd: directory })
+        const older = yield* ageRegistration(home, { build: 'source-0000000000000000' })
+
+        assert.deepStrictEqual(yield* replaceIdleAnswers(kernel), [false])
+        assert.strictEqual((yield* registeredPid(home)).pid, older)
+        const listed = yield* kernel.invoke(processesList, {})
+        assert.deepStrictEqual(
+          listed.map(each => [each.name, each.status]),
+          [['dev', 'running']],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // A terminal at its prompt runs nothing a person sees, but closing its supervisor would close the person's shell.
+  it.live(
+    'replaceIdle leaves a supervisor alone while a terminal is open, even one quiet at its prompt',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        const { directory } = yield* script('')
+        yield* kernel.invoke(processesStart, { name: 'shell', command: 'exec sh', cwd: directory, terminal: { cols: 80, rows: 24 } })
+        yield* kernel.invoke(processesInput, { name: 'shell', data: 'echo "quiet $((40+2))"\r' })
+        assert.isTrue(yield* waitForLog(kernel, 'shell', 'quiet 42'))
+        const older = yield* ageRegistration(home, { build: 'source-0000000000000000' })
+
+        assert.deepStrictEqual(yield* replaceIdleAnswers(kernel), [false])
+        assert.strictEqual((yield* registeredPid(home)).pid, older)
+        const listed = yield* kernel.invoke(processesList, {})
+        assert.deepStrictEqual(
+          listed.map(each => [each.name, each.status]),
+          [['shell', 'running']],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'replaceIdle starts no supervisor when none runs',
+    () =>
+      Effect.gen(function* () {
+        const { home, fs, path } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        const paths = processPaths(path, home)
+
+        assert.deepStrictEqual(yield* replaceIdleAnswers(kernel), [false])
+        assert.isFalse(yield* fs.exists(paths.registration))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // 30 s: an idle supervisor is stopped and replaced while reads keep coming to the same client.
+  it.live(
+    'reads through one kernel during a replaceIdle wait for the new supervisor instead of failing',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        yield* kernel.invoke(processesPrepare, {})
+        yield* ageRegistration(home, { build: 'source-0000000000000000' })
+        // A read keeps the aged supervisor in this client (`kept`), the path that must not reach one that is stopping.
+        yield* kernel.invoke(processesList, {})
+        const done = yield* Deferred.make<void>()
+
+        const replaced = yield* Effect.forkScoped(replaceIdleAnswers(kernel).pipe(Effect.tap(() => Deferred.succeed(done, undefined).pipe(Effect.orDie))))
+        yield* Effect.yieldNow
+        const reads = yield* Effect.forEach(
+          Array.from({ length: 32 }, () => 0),
+          () => Effect.exit(kernel.invoke(processesList, {})),
+          { concurrency: 8 },
+        )
+        const failed = reads.filter(Exit.isFailure)
+        assert.lengthOf(failed, 0, `a read during replaceIdle failed: ${failed.map(exit => String(exit.cause)).join(' | ')}`)
+        assert.deepStrictEqual(yield* Fiber.join(replaced), [true])
+        yield* Deferred.await(done)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
 
 describe('a supervisor an older build left running', () => {
   // 30 s: two real supervisors start one after the other.

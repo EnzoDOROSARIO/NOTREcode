@@ -10,7 +10,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -27,6 +27,9 @@ import { Link } from '@notrecode/web-plugin/link'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { makePrepareCalls } from './prepare-calls.ts'
+import { commandPresses } from '@notrecode/web-plugin/command-presses'
 import {
   type AuthorName,
   CallGroups,
@@ -50,6 +53,7 @@ import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threa
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
+import { CodeBlockMenu } from './code-block-menu.ts'
 import { type MailText, MailTexts } from '../mail-text.ts'
 import { laterPart, MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
@@ -142,6 +146,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   SinceRead: { since: SinceRead },
   /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
   RegistryChanged: { version: Schema.Number },
+  /** The presses under way on the page (`command-presses.ts`): a block whose button is one says Starting… */
+  ReceivedPresses: { presses: Schema.Array(Schema.String) },
   /**
    * Copy on a message: its Markdown onto the clipboard, the row says "Copied" until another copy. `image`: the message's
    * first image as a data URL, which the clipboard may also carry as a picture (empty when it has none). `message`: the
@@ -175,6 +181,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** A plugin's item beside a tool row asked for one of the page's commands (a refused read's Pick a folder). */
   RanCommand: { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) },
+  /** A pointer, focus or touch reached a block's button: call the operations its buttons prepare, if any. */
+  Prepare: { operations: Schema.Array(Schema.String) },
   /** The page took that command: the shell runs it as a palette row. */
   SentCommand: {},
   /** A quote of a sent message was pressed: the passage it quotes scrolls into view, washed for a moment. */
@@ -210,6 +218,41 @@ export const CopyMessage = Command.make(
       TimelineMessage.CopyAnswered({ key, copied }),
     ),
 )
+
+const pagePrepareCalls = makePrepareCalls()
+
+/**
+ * Calls the operations a block's buttons prepare, so a press finds them ready: one call per operation per minute per
+ * page, never a second while one is under way. Failures are dropped: a guest is refused and an offline page has no
+ * server.
+ */
+class PrepareCodeBlock extends Command.Service<PrepareCodeBlock>()('PrepareCodeBlock', {
+  args: { operations: Schema.Array(Schema.String) },
+  success: Schema.Struct({}),
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ operations }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const due = pagePrepareCalls.due(operations, now)
+          yield* Effect.forEach(
+            due,
+            operation =>
+              client.invokeById(operation, {}).pipe(
+                Effect.catchCause(() => Effect.void),
+                Effect.ensuring(Effect.sync(() => pagePrepareCalls.ended(operation))),
+              ),
+            { concurrency: 'unbounded', discard: true },
+          )
+
+          return {}
+        })
+    }),
+  )
+}
 
 /**
  * Scrolls the tab's timeline (`root`, its scroller's id) to a quoted passage and washes it (`QuoteMarks.reveal`). The
@@ -2308,6 +2351,8 @@ const TimelineModel = Schema.Struct({
   /** The message whose ⋯ menu is open, by its row key; `''` for none. */
   menu: Schema.String,
   registry: Schema.Number,
+  /** The presses under way on the page, by `commandPresses.of` (`command-presses.ts`). */
+  presses: Schema.Array(Schema.String),
   preview: Preview,
   /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
   mentionLabels: MentionLabels,
@@ -2501,8 +2546,26 @@ class TimelineTools {
 /** A DOM id from a row key and a counter: keys hold `:`, which a selector would have to escape. */
 const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
-/** Every registration on the page's registry: plugin UI loads after the first frame, and the rows redraw with it. */
-const registryChanges = registryVersions.pipe(Stream.map(version => TimelineMessage.RegistryChanged({ version })))
+/** What the rows read of the page beside their facts: its registry, and what plugins answered for their code block actions. */
+const pageVersion = () => pageRegistry.of().version() + pageCodeBlockActions.version()
+
+/**
+ * Every registration on the page's registry and every changed answer: plugin UI loads after the first frame, and the rows
+ * redraw with it. One that came between the first frame and this subscription is caught up with at once.
+ */
+const registryChanges = Stream.merge(
+  registryVersions,
+  Stream.callback<unknown>(queue =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pageCodeBlockActions.subscribe(() => Queue.offerUnsafe(queue, undefined))),
+        leave => Effect.sync(leave),
+      )
+      if (pageCodeBlockActions.version() > 0) yield* Queue.offer(queue, undefined)
+      return yield* Effect.never
+    }),
+  ),
+).pipe(Stream.map(() => TimelineMessage.RegistryChanged({ version: pageVersion() })))
 
 /** A row as the timeline draws it: on its own, or an open turn's fold with the rows of work it holds. */
 type FoldEntry =
@@ -2595,7 +2658,8 @@ export const Timeline = TimelineDef.make({
       copied: '',
       copying: '',
       menu: '',
-      registry: pageRegistry.of().version(),
+      registry: pageVersion(),
+      presses: [...commandPresses.current()],
       preview: { uri: '', name: '', open: false, trigger: null, drawn: '', from: null, crossed: null },
       mentionLabels: {},
       threadStates: {},
@@ -2619,6 +2683,7 @@ export const Timeline = TimelineDef.make({
           })
         : []),
       Subscription.make('registry', registryChanges),
+      Subscription.make('command-presses', commandPresses.changes.pipe(Stream.map(presses => TimelineMessage.ReceivedPresses({ presses: [...presses] })))),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
       Subscription.make('since', sinceFactsChannels.of($.props.panel).changes.pipe(Stream.map(since => TimelineMessage.SinceRead({ since })))),
       // The clock runs only while a turn works, or while a queued steer says what it waits for: an idle thread costs no
@@ -2685,6 +2750,7 @@ export const Timeline = TimelineDef.make({
       measureBeforeRowChange()
       return $.evolve({ registry: version })
     },
+    ReceivedPresses: ($, { presses }) => $.evolve({ presses }),
     Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
     CopiedCut: ($, { key, messageId }) => $.evolve({ copying: key }).emit(TimelineEvents.NeededWhole({ messageId })),
     RetriedWhole: ($, { messageId }) => $.emit(TimelineEvents.NeededWhole({ messageId })),
@@ -2753,6 +2819,7 @@ export const Timeline = TimelineDef.make({
     DrewPreview: ($, { src }) => $.evolve({ preview: { ...$.model.preview, drawn: src } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
     RanCommand: ($, { command, input }) => $.evolve({ menu: '' }).run(RunPageCommand.make({ command, input })),
+    Prepare: ($, { operations }) => $.run(PrepareCodeBlock.make({ operations }).pipe(Command.asNoop)),
     SentCommand: $ => $.evolve({}),
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
@@ -2812,20 +2879,35 @@ export const Timeline = TimelineDef.make({
         threadId: facts.threadId,
         key: itemKey,
         mention: span => chipView(span),
-        // A closed fenced block's buttons, each running the page command a plugin declares for its language (`CodeBlockAction`).
-        codeActions: block =>
-          pageCodeBlockActions.buttons({ text: block.text, language: block.language, threadId: facts.threadId }).map(button =>
-            h.button
-              .attr('type', 'button')
-              .class(buttonClasses.secondarySm)
-              .attr('data-code-action', button.id)
-              .attr('aria-label', button.title)
-              .on('click', TimelineMessage.RanCommand({ command: button.command, input: button.input }))
-              .children(
-                ...(button.icon === undefined || !isMask(button.icon) ? [] : [h.span.class(iconMasks[button.icon]).attr('aria-hidden', 'true')]),
-                button.title,
-              ),
-          ),
+        // A closed fenced block's actions, in the menu its chevron opens beside Copy (`CodeBlockAction`): each row runs the
+        // page command a plugin declares for the block's language.
+        codeMenu: (block, key) => {
+          const buttons = pageCodeBlockActions.buttons({ text: block.text, language: block.language, threadId: facts.threadId })
+          const busy = buttons.some(button => model.presses.includes(commandPresses.of(button.command, button.input)))
+          return buttons.length === 0
+            ? undefined
+            : [
+                CodeBlockMenu(h, {
+                  key,
+                  props: {
+                    actions: buttons.map(button => ({
+                      value: button.id,
+                      title: button.title,
+                      ...(button.icon === undefined ? {} : { icon: button.icon }),
+                    })),
+                    busy,
+                  },
+                  onEmit: event => {
+                    if (event._tag === 'Approached') {
+                      const operations = [...new Set(buttons.flatMap(button => (button.prepares === undefined ? [] : [button.prepares])))]
+                      return operations.length === 0 ? undefined : TimelineMessage.Prepare({ operations })
+                    }
+                    const picked = buttons.find(button => button.id === event.value)
+                    return picked === undefined ? undefined : TimelineMessage.RanCommand({ command: picked.command, input: picked.input })
+                  },
+                }),
+              ]
+        },
         codePaths: true,
         // A file the answer links to or names in inline code, as a button running the opener a plugin declares for it (`PathOpener`).
         path: (target, label) => {
@@ -4554,4 +4636,4 @@ export const Timeline = TimelineDef.make({
       },
     })
   },
-})
+}).pipe(Component.provide([PrepareCodeBlock.layer]))

@@ -8,9 +8,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesList, processesLogs, processesShutdown } from '@notrecode/processes/contracts'
 import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Path, Schema, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalRun } from '../src/contracts.ts'
+import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize, terminalRun } from '../src/contracts.ts'
 import { inputPieces } from '../src/run-in-terminal.ts'
 import { terminalPlugin, type TerminalOptions } from '../src/plugin.ts'
 import { runCodeBlock } from '../src/ui-metadata.ts'
@@ -26,6 +26,20 @@ const outputUntil = (stream: Stream.Stream<{ readonly _tag: string; readonly tex
     Stream.runLast,
   )
 
+/** A shell that waits for the gate file before it starts bash: no prompt until the test opens it. */
+const gateShell = '[ -f ./wait-for-gate ] && while [ ! -f ./gate ]; do sleep 0.05; done; exec bash --noprofile --norc -i'
+
+/** What a follow says Run in terminal waits for in a terminal, in order. */
+const followWaiting = (kernel: KernelShape, name: string) =>
+  Effect.gen(function* () {
+    const values = yield* Queue.unbounded<'prompt' | 'interrupt' | null>()
+    yield* Effect.forkScoped(
+      kernel.stream(terminalFollow, { name }).pipe(Stream.runForEach(event => (event._tag === 'Waiting' ? Queue.offer(values, event.until) : Effect.void))),
+    )
+
+    return values
+  })
+
 /** The shared scratch home, a real kernel and its shutdown around the newer Run in terminal cases. */
 const withTerminalRun = (
   options: TerminalOptions | ((root: string) => TerminalOptions),
@@ -34,7 +48,7 @@ const withTerminalRun = (
     readonly fs: FileSystem.FileSystem
     readonly path: Path.Path
     readonly root: string
-  }) => Effect.Effect<void, unknown>,
+  }) => Effect.Effect<void, unknown, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -49,6 +63,38 @@ const withTerminalRun = (
     ]).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: root }))))
     yield* Effect.ensuring(body({ kernel, fs, path, root }), kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** Both full-screen cases: the start file's program must receive no byte, and the press ends with the not-sent notice. */
+const fullScreenBody =
+  (
+    writeStartFile: (tools: {
+      readonly fs: FileSystem.FileSystem
+      readonly path: Path.Path
+      readonly root: string
+      readonly received: string
+    }) => Effect.Effect<void, unknown>,
+  ) =>
+  ({ kernel, fs, path, root }: { readonly kernel: KernelShape; readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
+    Effect.gen(function* () {
+      const received = path.join(root, 'received')
+      yield* writeStartFile({ fs, path, root, received })
+      const run = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "screen $((6*7))"', open: [] })
+      const seen = String(
+        yield* kernel.stream(terminalFollow, { name: run.name }).pipe(
+          Stream.scan(
+            () => '',
+            (all, event) => all + (event._tag === 'Output' ? (event.text ?? '') : ''),
+          ),
+          Stream.takeUntil(all => all.includes('screen-start') && all.includes('paste the command here')),
+          Stream.runLast,
+        ),
+      )
+      assert.include(seen, 'screen-start')
+      assert.include(seen, 'No command was sent')
+      assert.notInclude(seen, 'screen 42')
+      const bytes = yield* fs.readFileString(received).pipe(Effect.orElseSucceed(() => ''))
+      assert.strictEqual(bytes, '')
+    })
 
 describe('terminal on a real supervisor', () => {
   it.live(
@@ -204,8 +250,8 @@ describe('terminal on a real supervisor', () => {
             assert.strictEqual((yield* run('echo "in $PWD."', ['a'], "it's an app")).key, 'a')
             yield* screen(a.name, `in ${root}/it's an app.`)
 
-            // Two presses at once never share a prompt: `cat` holds the terminal it went to.
-            const both = yield* Effect.all([run('cat', ['a']), run('cat', ['a'])], { concurrency: 2 })
+            // Two different presses at once never share a prompt: `cat > /dev/null` holds the terminal it went to.
+            const both = yield* Effect.all([run('cat', ['a']), run('cat > /dev/null', ['a'])], { concurrency: 2 })
             assert.strictEqual(both.filter(each => each.key === 'a').length, 1)
             const other = both.find(each => each.key !== 'a')?.key ?? ''
 
@@ -251,6 +297,88 @@ describe('terminal on a real supervisor', () => {
             assert.strictEqual(second.key, first.key)
             const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'second 48')
             assert.include(String(seen), 'first 42')
+          }),
+          kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // The run's own prompt check comes after its echo settles; a person quicker than that starts their next command first.
+  it.live(
+    'Run in terminal opens a new terminal for the same code once the person started their next command there',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-home-' })
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-root-' }))
+        const kernel = yield* makeKernel([
+          processesPlugin({ home }),
+          processesSupervisorPlugin({ home }),
+          terminalPlugin({ followPollMs: 10, startupMs: 2_000, shell: 'exec bash --noprofile --norc -i' }),
+        ]).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: root }))))
+        const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size: { cols: 200, rows: 20 } })
+            let at = yield* cursorOf(a.name)
+            yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+            at = yield* cursorOf(a.name)
+            const text = 'echo "ran $((6*7))"'
+            const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+            assert.strictEqual(first.key, 'a')
+            // The run answers once its keys are typed; the person's own command goes in before any prompt check of the run.
+            yield* kernel.invoke(terminalInput, { name: a.name, data: 'cat\r' })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'ran 42')
+            const again = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+            assert.notStrictEqual(again.key, 'a', 'the finished run must not be joined: a busy terminal leaves the code to a new one')
+            const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: again.name }), 'ran 42')
+            assert.include(String(seen), 'ran 42')
+          }),
+          kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // An Enter that answers the block's own question is no new command: the run goes on, and the same press still joins it.
+  it.live(
+    'Run in terminal joins a run that goes on after the person answered its question with Enter',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-home-' })
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'terminal-root-' }))
+        const kernel = yield* makeKernel([
+          processesPlugin({ home }),
+          processesSupervisorPlugin({ home }),
+          terminalPlugin({ followPollMs: 10, startupMs: 2_000, shell: 'exec bash --noprofile --norc -i' }),
+        ]).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: root }))))
+        const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size: { cols: 200, rows: 20 } })
+            let at = yield* cursorOf(a.name)
+            yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+            at = yield* cursorOf(a.name)
+            const text = 'read -r first; echo "got $first $((6*7))"; read -r second; echo "done $second $((6*8))"'
+            const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+            assert.strictEqual(first.key, 'a')
+            yield* kernel.invoke(terminalInput, { name: a.name, data: 'yes\r' })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'got yes 42')
+            const again = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+            assert.strictEqual(again.key, 'a', 'the run still waits for its second answer: the same press joins it')
+            yield* kernel.invoke(terminalInput, { name: a.name, data: 'end\r' })
+            const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'done end 48'))
+            assert.strictEqual(seen.split('read -r first').length - 1, 1, 'the code was typed once')
+            const shells = (yield* kernel.invoke(terminalList, { thread: 't1' })).filter(each => each.status === 'running')
+            assert.deepStrictEqual(
+              shells.map(each => each.name),
+              [a.name],
+              'no second terminal opened',
+            )
           }),
           kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore),
         )
@@ -618,7 +746,7 @@ describe('terminal on a real supervisor', () => {
   )
 
   it.live('a startup reader never receives the command when the prompt check fails', () =>
-    withTerminalRun({ startupMs: 200, shell: 'stty raw -echo; exec cat' }, ({ kernel }) =>
+    withTerminalRun({ newShellMs: 200, shell: 'stty raw -echo; exec cat' }, ({ kernel }) =>
       Effect.gen(function* () {
         const run = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'unexpected-input', open: [] })
         const seen = yield* kernel.stream(terminalFollow, { name: run.name }).pipe(
@@ -807,28 +935,6 @@ describe('terminal on a real supervisor', () => {
   )
 
   it.live(
-    'Run in terminal reuses the terminal it just opened for two quick presses with no open terminals',
-    () =>
-      withTerminalRun({ startupMs: 10_000 }, ({ kernel }) =>
-        Effect.gen(function* () {
-          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "one $((6*7))"', open: [] })
-          const second = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "two $((6*8))"', open: [] })
-          assert.strictEqual(second.key, first.key)
-          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'two 48'))
-          assert.include(seen, 'one 42')
-          assert.isBelow(seen.indexOf('one 42'), seen.indexOf('two 48'))
-          // A shell that ended is no longer a candidate.
-          yield* kernel.invoke(terminalClose, { name: first.name })
-          const third = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "three $((6*9))"', open: [] })
-          assert.notStrictEqual(third.key, first.key)
-          yield* outputUntil(kernel.stream(terminalFollow, { name: third.name }), 'three 54')
-          yield* kernel.invoke(terminalClose, { name: third.name })
-        }),
-      ),
-    30_000,
-  )
-
-  it.live(
     'Run in terminal does not reuse a run-tests terminal opened by someone else',
     () =>
       withTerminalRun({}, ({ kernel }) =>
@@ -861,27 +967,6 @@ describe('terminal on a real supervisor', () => {
           yield* outputUntil(kernel.stream(terminalFollow, { name: second.name }), 'second 48')
           yield* kernel.invoke(terminalClose, { name: first.name })
           yield* kernel.invoke(terminalClose, { name: second.name })
-        }),
-      ),
-    30_000,
-  )
-
-  it.live(
-    'Run in terminal uses one terminal for two presses with no open terminals sent together',
-    () =>
-      withTerminalRun({ startupMs: 10_000 }, ({ kernel }) =>
-        Effect.gen(function* () {
-          const [first, second] = yield* Effect.all(
-            [
-              kernel.invoke(terminalRun, { thread: 't1', text: 'echo "one $((6*7))"', open: [] }),
-              kernel.invoke(terminalRun, { thread: 't1', text: 'echo "two $((6*8))"', open: [] }),
-            ],
-            { concurrency: 2 },
-          )
-          assert.strictEqual(second.key, first.key)
-          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'two 48'))
-          assert.include(seen, 'one 42')
-          yield* kernel.invoke(terminalClose, { name: first.name })
         }),
       ),
     30_000,
@@ -951,6 +1036,373 @@ describe('terminal on a real supervisor', () => {
           assert.strictEqual(yield* cursorOf(c.name), beforeC)
           for (const name of [a.name, b.name, c.name, run.name]) yield* kernel.invoke(terminalClose, { name })
         }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a second press of the same code while the shell has no prompt yet answers the first terminal and runs once',
+    () =>
+      withTerminalRun({ startupMs: 60_000, sizedWaitMs: 100, shell: gateShell }, ({ kernel, fs, path, root }) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, 'wait-for-gate'), '')
+          const text = 'echo "same $((6*7))"'
+          const [first, second] = yield* Effect.all(
+            [
+              kernel.invoke(terminalRun, { thread: 't1', text, open: [], key: 'one' }),
+              kernel.invoke(terminalRun, { thread: 't1', text, open: [], key: 'two' }),
+            ],
+            { concurrency: 2 },
+          )
+          assert.strictEqual(second.key, first.key)
+          assert.strictEqual(second.pid, first.pid)
+          yield* fs.writeFileString(path.join(root, 'gate'), '')
+          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: first.name }), 'same 42'))
+          assert.strictEqual(seen.split('same 42').length - 1, 1)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name),
+            [first.name],
+          )
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'the same code pressed again while it still runs brings its terminal forward',
+    () =>
+      withTerminalRun({ startupMs: 600, sizedWaitMs: 100 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const size = { cols: 200, rows: 20 }
+          const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size })
+          const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+          const at = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+          const text = 'echo "asks $((6*7))"; read answer'
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+          assert.strictEqual(first.key, 'a')
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'asks 42')
+          const again = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: [first.key] })
+          assert.strictEqual(again.key, first.key)
+          assert.strictEqual(again.pid, first.pid)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name),
+            [a.name],
+          )
+          const beforeAnswer = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: 'x\r' })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: beforeAnswer }), 'P> ')
+          const beforeAgain = yield* cursorOf(a.name)
+          const rerun = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: [first.key] })
+          assert.strictEqual(rerun.key, 'a')
+          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: beforeAgain }), 'asks 42'))
+          assert.include(seen, 'asks 42')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name),
+            [a.name],
+          )
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'the same code runs again in a terminal of its own when `open` is left out',
+    () =>
+      withTerminalRun({ startupMs: 600, sizedWaitMs: 100 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const size = { cols: 200, rows: 20 }
+          const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size })
+          const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+          const at = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+          const text = 'echo "asks $((6*7))"; read answer'
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+          assert.strictEqual(first.key, 'a')
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'asks 42')
+          const second = yield* kernel.invoke(terminalRun, { thread: 't1', text })
+          assert.notStrictEqual(second.key, first.key)
+          assert.deepStrictEqual((yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name).toSorted(), [a.name, second.name].toSorted())
+          assert.include(String(yield* outputUntil(kernel.stream(terminalFollow, { name: second.name }), 'asks 42')), 'asks 42')
+          assert.include((yield* kernel.invoke(processesLogs, { name: a.name, tail: 200 })).text, 'asks 42')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'other code still gets a terminal of its own while the first runs',
+    () =>
+      withTerminalRun({ startupMs: 600, sizedWaitMs: 100 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const size = { cols: 200, rows: 20 }
+          const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size })
+          const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+          const at = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "asks $((6*7))"; read answer', open: ['a'] })
+          assert.strictEqual(first.key, 'a')
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'asks 42')
+          const other = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "other $((6*8))"', open: ['a'] })
+          assert.notStrictEqual(other.key, 'a')
+          assert.include(String(yield* outputUntil(kernel.stream(terminalFollow, { name: other.name }), 'other 48')), 'other 48')
+          assert.notInclude((yield* kernel.invoke(processesLogs, { name: a.name, tail: 200 })).text, 'other 48')
+          assert.deepStrictEqual((yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name).toSorted(), [a.name, other.name].toSorted())
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'follow says it waits for the prompt, then that it is over',
+    () =>
+      withTerminalRun({ startupMs: 60_000, shell: gateShell }, ({ kernel, fs, path, root }) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, 'wait-for-gate'), '')
+          const run = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "waited $((6*7))"', open: [] })
+          const untils = yield* followWaiting(kernel, run.name)
+          assert.strictEqual(yield* Queue.take(untils), 'prompt')
+          yield* fs.writeFileString(path.join(root, 'gate'), '')
+          assert.strictEqual(yield* Queue.take(untils), null)
+          yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'waited 42')
+          // A tab can reconnect after the prompt arrived, with its previous waiting line still drawn.
+          const reopened = yield* followWaiting(kernel, run.name)
+          assert.strictEqual(yield* Queue.take(reopened), null, 'the new follow clears the old waiting line')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a terminal the page named is typed into at the width the page gave it',
+    () =>
+      withTerminalRun({ startupMs: 60_000, shell: gateShell }, ({ kernel, fs, path, root }) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(root, 'wait-for-gate'), '')
+          const run = yield* kernel.invoke(terminalRun, { thread: 't1', key: 'wide', text: 'stty size', open: [] })
+          assert.strictEqual(run.key, 'wide')
+          yield* kernel.invoke(terminalResize, { name: run.name, size: { cols: 132, rows: 20 } })
+          yield* fs.writeFileString(path.join(root, 'gate'), '')
+          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), '132'))
+          assert.include(seen, '20 132')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'concurrent terminal.open and terminal.run with one key give one shell',
+    () =>
+      withTerminalRun({ sizedWaitMs: 100 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const size = { cols: 200, rows: 20 }
+          const [opened, run] = yield* Effect.all(
+            [
+              kernel.invoke(terminalOpen, { thread: 't1', key: 'shared', size }),
+              kernel.invoke(terminalRun, { thread: 't1', key: 'shared', text: 'echo "shared $((6*7))"', open: [] }),
+            ],
+            { concurrency: 2 },
+          )
+          assert.strictEqual(run.key, 'shared')
+          assert.strictEqual(run.pid, opened.pid)
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(terminalList, {})).map(terminal => terminal.name),
+            ['terminal:t1:shared'],
+          )
+          assert.include(String(yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'shared 42')), 'shared 42')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a resize given before terminal.run opens the shell counts for the new terminal',
+    () =>
+      withTerminalRun({ sizedWaitMs: 60_000 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const opened = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'wide', size: { cols: 80, rows: 24 } })
+          yield* kernel.invoke(terminalResize, { name: opened.name, size: { cols: 132, rows: 20 } })
+          const run = yield* kernel.invoke(terminalRun, { thread: 't1', key: 'wide', text: 'stty size', open: [] })
+          assert.strictEqual(run.key, 'wide')
+          const seen = String(yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), '132'))
+          assert.include(seen, '20 132')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'the same code runs in a new terminal after the terminal it ran in was closed',
+    () =>
+      withTerminalRun({ startupMs: 600 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size: { cols: 200, rows: 20 } })
+          const text = 'echo "gone $((6*7))"; read answer'
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+          assert.strictEqual(first.key, 'a')
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'gone 42')
+          yield* kernel.invoke(terminalClose, { name: a.name })
+          const again = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: [] })
+          assert.notStrictEqual(again.key, 'a')
+          assert.strictEqual(again.status, 'running')
+          assert.include(String(yield* outputUntil(kernel.stream(terminalFollow, { name: again.name }), 'gone 42')), 'gone 42')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a stale run entry is forgotten once its terminal is back at its prompt, so the same code goes to a new terminal when busy again',
+    () =>
+      withTerminalRun({ startupMs: 600, followPollMs: 10 }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const size = { cols: 200, rows: 20 }
+          const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size })
+          const cursorOf = (name: string) => Effect.map(kernel.invoke(processesLogs, { name, tail: 1 }), logs => logs.cursor)
+          const at = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+          const running = yield* Queue.unbounded<ReadonlyArray<string>>()
+          yield* Effect.forkScoped(
+            kernel
+              .stream(terminalFollow, { name: a.name })
+              .pipe(Stream.runForEach(event => (event._tag === 'Running' ? Queue.offer(running, event.commands) : Effect.void))),
+          )
+          const untilRunning = (expected: string): Effect.Effect<void> =>
+            Effect.flatMap(Queue.take(running), commands => (commands.join(' ') === expected ? Effect.void : untilRunning(expected)))
+          const text = 'echo "asks $((6*7))"; read answer'
+          const first = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+          assert.strictEqual(first.key, 'a')
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'asks 42')
+          const beforeAnswer = yield* cursorOf(a.name)
+          yield* kernel.invoke(terminalInput, { name: a.name, data: 'x\r' })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: beforeAnswer }), 'P> ')
+          yield* kernel.invoke(terminalInput, { name: a.name, data: 'cat\r' })
+          yield* untilRunning('cat')
+          // Back at the prompt: the follow reads no foreground command there and forgets the finished run before saying so.
+          yield* kernel.invoke(terminalInput, { name: a.name, data: '\u0003' })
+          yield* untilRunning('')
+          yield* kernel.invoke(terminalInput, { name: a.name, data: 'cat\r' })
+          yield* untilRunning('cat')
+          const again = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: ['a'] })
+          assert.notStrictEqual(again.key, 'a')
+          assert.strictEqual(again.status, 'running')
+          assert.include(String(yield* outputUntil(kernel.stream(terminalFollow, { name: again.name }), 'asks 42')), 'asks 42')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Run in terminal types into a new shell only after its start file opens the gate',
+    () =>
+      withTerminalRun(
+        {
+          newShellMs: 10_000,
+          shell: `printf 'fake$ '; while [ ! -f ./gate ]; do sleep 0.05; done; exec bash --noprofile --norc -i`,
+        },
+        ({ kernel, fs, path, root }) =>
+          Effect.gen(function* () {
+            const text = 'echo "after-gate $((6*7))"'
+            const run = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: [] })
+            const before = String(
+              yield* kernel.stream(terminalFollow, { name: run.name }).pipe(
+                Stream.scan(
+                  () => '',
+                  (all, event) => all + (event._tag === 'Output' ? (event.text ?? '') : ''),
+                ),
+                Stream.takeUntil(all => all.includes('fake$ ')),
+                Stream.runLast,
+              ),
+            )
+            assert.include(before, 'fake$ ')
+            assert.notInclude(before, 'after-gate')
+            assert.notInclude(before, text)
+            yield* fs.writeFileString(path.join(root, 'gate'), '')
+            yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'after-gate 42')
+            const after = (yield* kernel.invoke(processesLogs, { name: run.name, tail: 200 })).text
+            assert.strictEqual(after.split('after-gate 42').length - 1, 1)
+          }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Run in terminal types the whole code once into a shell that draws its prompt twice',
+    () =>
+      withTerminalRun(
+        root => ({
+          newShellMs: 10_000,
+          shell: `exec bash --noprofile --rcfile '${root}/rc' -i`,
+        }),
+        ({ kernel, fs, path, root }) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(path.join(root, 'rc'), `PS1='pp> '\nPROMPT_COMMAND='printf "pp> "'\n`)
+            const run = yield* kernel.invoke(terminalRun, {
+              thread: 't1',
+              text: 'echo "twice $((6*8))"\necho "whole $((6*9))"',
+              open: [],
+            })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'whole 54')
+            const all = (yield* kernel.invoke(processesLogs, { name: run.name, tail: 1000 })).text
+            assert.strictEqual(all.split('twice 48').length - 1, 1)
+            assert.strictEqual(all.split('whole 54').length - 1, 1)
+            assert.isBelow(all.indexOf('twice 48'), all.indexOf('whole 54'))
+            assert.isAtLeast(all.split('pp> ').length - 1, 2)
+          }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Run in terminal sends nothing to a full-screen program started by the start file and says so',
+    () =>
+      withTerminalRun(
+        root => ({
+          newShellMs: 600,
+          shell: `exec bash --noprofile --rcfile '${root}/rc' -i`,
+        }),
+        fullScreenBody(({ fs, path, root, received }) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(
+              path.join(root, 'screen'),
+              `#!/bin/sh\nstty raw -echo\nprintf '\\033[?1049h'\nprintf 'screen-start\\n'\nexec dd of='${received}' bs=1 2>/dev/null\n`,
+              { mode: 0o755 },
+            )
+            yield* fs.writeFileString(path.join(root, 'rc'), `exec '${root}/screen'\n`)
+          }),
+        ),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Run in terminal sends nothing to a raw-mode Node program the start file runs',
+    () =>
+      withTerminalRun(
+        root => ({
+          newShellMs: 600,
+          shell: `exec bash --noprofile --rcfile '${root}/rc' -i`,
+        }),
+        fullScreenBody(({ fs, path, root, received }) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(
+              path.join(root, 'screen.mjs'),
+              `const fs = process.getBuiltinModule('node:fs')
+const received = process.argv[2]
+process.stdin.setRawMode(true)
+process.stdin.on('data', chunk => fs.appendFileSync(received, chunk))
+process.stdin.resume()
+process.stdout.write('\\x1b[?1049h')
+process.stdout.write('screen-start\\n')
+`,
+            )
+            yield* fs.writeFileString(path.join(root, 'rc'), `'${process.execPath}' '${root}/screen.mjs' '${received}'\n`)
+          }),
+        ),
       ),
     30_000,
   )

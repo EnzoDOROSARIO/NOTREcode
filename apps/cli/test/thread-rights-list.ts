@@ -3,7 +3,14 @@ export const exceptions = {
   'threadId identifies a GitHub review conversation': ['prCockpit.pullRequests.threadComments', 'prCockpit.pullRequests.writeReview'],
   'draft and review filter the state of GitHub pull requests': ['prCockpit.pullRequests.list'],
   'address identifies an image in a pull request': ['prCockpit.pullRequests.image'],
-  'a person’s, or the owner’s of this computer, whatever thread it names': ['chrome.answer', 'chrome.goOn', 'fs.open', 'fs.reveal', 'web.serverStart'],
+  'a person’s, or the owner’s of this computer, whatever thread it names': [
+    'chrome.answer',
+    'chrome.goOn',
+    'fs.open',
+    'fs.reveal',
+    'terminal.openApp',
+    'web.serverStart',
+  ],
   'the caller’s own inbox and marks': ['inbox.list', 'inbox.markAllRead', 'inbox.watch', 'threads.mark', 'threads.see', 'threads.seen', 'threads.seenMany'],
   'checks by itself who may': [
     'agents.list',

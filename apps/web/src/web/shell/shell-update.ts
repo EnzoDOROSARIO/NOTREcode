@@ -21,7 +21,7 @@ import { KernelClient } from '../kernel-client.ts'
 import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
-import type * as PageCommands from '../ui-control/run-command.ts'
+import type { PageCommands } from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
@@ -168,6 +168,7 @@ class OpenAnswered extends Command.Service<OpenAnswered>()('OpenAnswered', {
     kind: Schema.String,
     params: Schema.Record(Schema.String, Schema.Json),
     answered: Schema.Record(Schema.String, Schema.String),
+    press: Schema.String,
     correlationId: Schema.optionalKey(Schema.String),
   },
   success: ShellMessage,
@@ -177,13 +178,13 @@ class OpenAnswered extends Command.Service<OpenAnswered>()('OpenAnswered', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ operation, input, kind, params, answered, correlationId }) =>
+      return ({ operation, input, kind, params, answered, press, correlationId }) =>
         client.invokeById(operation, input, correlationId === undefined ? undefined : { correlationId }).pipe(
           Effect.map(answer => {
             const named = Record.getSomes(Record.map(answered, field => Option.fromUndefinedOr(PageCommandRuns.textOf(answer, field))))
-            return ShellMessage.AnsweredPanel({ kind, params: { ...params, ...named } })
+            return ShellMessage.AnsweredPanel({ press, kind, params: { ...params, ...named } })
           }),
-          Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ShellMessage.RefusedPanel({ press, message: describeError(error) }))),
         )
     }),
   )
@@ -231,7 +232,10 @@ export const makeShellActions = (load: Effect.Effect<PageActions>): ShellActions
   return {
     load: Effect.suspend(() =>
       cached === undefined
-        ? Effect.all({ actions: load, commands: pageCode(() => import('../ui-control/run-command.ts')) }, { concurrency: 'unbounded' }).pipe(
+        ? Effect.all(
+            { actions: load, commands: pageCode(() => import('../ui-control/run-command.ts')).pipe(Effect.map(module => module.PageCommands)) },
+            { concurrency: 'unbounded' },
+          ).pipe(
             Effect.tap(loaded =>
               Effect.sync(() => {
                 cached = loaded
@@ -650,6 +654,9 @@ const quickActionRan = (action: QuickAction): ShellMessage => {
   }
 }
 const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
+/** Whether commands already ask for the focus themselves (a panel's tab and first field, a field, a keyboard row). */
+const movesFocus = (commands: ReadonlyArray<ShellCommand>) =>
+  commands.some(command => command.name === 'MoveFocus' || command.name === 'FocusOnceDrawn' || command.name === 'FocusSelector')
 /** The same for a message box that gets its place or its ids with the next draw: a side chat that opens, closes or hands the cursor over. */
 const focusDrawnComposer = (model: ShellModel): ReadonlyArray<ShellCommand> =>
   model.panels.phone ? [] : [FocusOnceDrawn.make({ selector: composerFallback(model) })]
@@ -977,19 +984,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * order. A row and the `page.*` tool that stands for it take one path; a refusal reopens the palette with its next step.
    * Every step is synchronous once the actions' chunk is here, so the run settles inside this update.
    */
-  const ranCommand = (model: ShellModel, command: PaletteCommand, loaded: LoadedShellActions): ShellStep => {
-    let done = step(model)
-    const error = loaded.commands.runPageCommand({
-      command,
-      actions: loaded.actions(),
-      messages: ShellMessage,
-      model: () => done.model,
-      dispatch: messages => {
-        done = messages.reduce(applied, done)
-      },
-    })
-    return applied(done, ShellMessage.FinishedPageRun({ error }))
-  }
+  const ranCommand = (model: ShellModel, command: PaletteCommand, loaded: LoadedShellActions): ShellStep =>
+    loaded.commands.ranCommand(model, command, loaded.actions, applied)
 
   /**
    * A `panel.open` naming a kind the plugins have not registered yet, while they are still loading: the press waits for
@@ -1013,16 +1009,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     // A view's draft is for the place it was sent in: a person who went elsewhere meanwhile gets none of it.
     if (model.pageRunPlace !== null && personLeft(model, model.pageRunPlace)) return step({ ...model, pageRun: null, pageRunBehind: false, pageRunPlace: null })
     if (holdsForKind(model, model.pageRun)) return step(model)
-    const asked = model.pageRun.id
-    // A plugin's own command is known once the plugins' UI is here (`LoadedPluginUi` asks again): too early is not unknown.
-    if (!model.pluginsLoaded && !loaded.actions().some(action => pageCommandId(action.name) === asked)) return step(model)
-    const ran = ranCommand(model, model.pageRun, loaded)
-    if (!model.pageRunBehind || !model.palette.open) return ran
-    const kept = ran.model.palette.open ? ran.model : { ...ran.model, palette: model.palette, paletteFocus: model.paletteFocus }
-    return step(
-      kept,
-      ran.commands.filter(command => command.name !== MoveFocus.name && command.name !== FocusOnceDrawn.name),
-    )
+    return loaded.commands.runWaiting(model, model.pageRun, loaded.actions, applied)
   }
 
   /**
@@ -1030,15 +1017,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * would run, or off it (`ends`). The action paints or puts back; nothing is saved, so a preview costs no write.
    */
   const previewRow = (model: ShellModel, command: PaletteCommand, ends: boolean): ShellStep => {
-    const name = ends ? model.palettePreview : command.id.replace(/^page\./u, '')
-    if (name === '') return step(model)
-    const found = options.shellActions
-      .loaded()
-      ?.actions()
-      .find(each => each.name === name)
-    if (found?.preview === undefined) return step({ ...model, palettePreview: ends ? '' : name })
-    const told = found.preview({ m: ShellMessage, model, correlationId: '', input: ends ? undefined : command.input })
-    return (typeof told === 'string' ? [] : told).reduce(applied, step({ ...model, palettePreview: ends ? '' : name }))
+    const loaded = options.shellActions.loaded()
+    return loaded === undefined ? step(model) : loaded.commands.previewRow(model, command, ends, loaded.actions, applied)
   }
 
   /**
@@ -1765,17 +1745,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       PaletteAnswered: (): ShellStep => step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model)),
       // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
       PaletteFailed: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null }),
-      // The panel already on what the answer names is shown as it is (its body keeps its screen); else one opens there.
-      AnsweredPanel: (message): ShellStep => {
-        const shown = Object.values(model.panels.layout.panels).find(
-          panel => panel.kind === message.kind && Object.entries(message.params).every(([name, value]) => panel.params[name] === value),
-        )
-        if (shown === undefined) return runCommand(model, { id: pageCommandId('panel.open'), input: { kind: message.kind, params: message.params } })
-        const activated = update(model, toPanels(LayoutMessage.ActivatedTab({ panel: shown.id })))
-        // A reused view does not mount again, so it does not take the focus itself; focus its tab and field.
-        const focused = model.panels.phone ? [] : lifted([FocusSelector.make({ selector: `[data-wb-tab="${shown.id}"]`, opened: shown.id })], toPanels)
-        return step(activated.model, [...activated.commands, ...focused])
-      },
+      RefusedPanel: message => panelCommand(model, message),
+      AnsweredPanel: message => panelCommand(model, message),
       // A palette open before the chunk arrived lists the actions now; a palette row's action waiting on it runs.
       LoadedShellActions: (): ShellStep => {
         const listed = { ...model, palette: { ...model.palette } }
@@ -1830,9 +1801,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
           message.command,
         )
-        return ran.model.palette.open
-          ? ran
-          : step({ ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }, [...ran.commands, ...focusComposer(model)])
+        if (ran.model.palette.open) return ran
+        const closed = { ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }
+        return movesFocus(ran.commands) ? step(closed, ran.commands) : step(closed, [...ran.commands, ...focusComposer(model)])
       },
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
       // control makes way for what it opened.
@@ -2074,6 +2045,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ? step(model, [OpenedIslandPanel.make({ kind: message.kind, params: message.params, background: message.background === true })])
       : step(model)
 
+  // Only the loaded page actions issue these presses, and the chunk stays loaded through the answer.
+  const panelCommand = (model: ShellModel, event: Parameters<typeof PageCommands.panelCommand>[1]): ShellStep => {
+    const loaded = options.shellActions.loaded()
+    if (loaded === undefined) return step({ ...model, palette: Palette.seeded(model.palette, { error: 'Open the command menu and try again.' }) })
+    return loaded.commands.panelCommand(model, event, {
+      runCommand,
+      showTab: (current, panel) => update(current, toPanels(LayoutMessage.ShowedTab({ panel }))),
+      focus: args => Command.map(FocusSelector.make(args), toPanels),
+      ask: args => OpenAnswered.make(args),
+    })
+  }
+
   const paletteRan = (model: ShellModel, action: Extract<ShellMessage, { readonly _tag: 'PaletteRan' }>['action']): ShellStep => {
     // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
     const toolForm = (tool: Extract<typeof action, { readonly _tag: 'OpenTool' | 'RunTool' }>): ShellStep =>
@@ -2097,7 +2080,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       Page: (action): ShellStep =>
         step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input }, pageRunPlace: null }, focusComposer(model)),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
-      OpenAnswered: ({ _tag, ...action }): ShellStep => step({ ...model, palette: paletteInitial }, [OpenAnswered.make(action)]),
+      OpenAnswered: action => panelCommand(model, action),
       PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the
@@ -2180,6 +2163,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pageRun: null,
       pageRunBehind: false,
       pageRunPlace: null,
+      opening: [],
       installationRoute: null,
       composerPopover: '',
       seatPopover: '',

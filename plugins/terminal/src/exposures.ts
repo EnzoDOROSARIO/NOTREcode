@@ -33,4 +33,17 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'terminal.close', cli: { positional: ['name'] }, render: { _tag: 'Text', lines: ['{name}\t{status}'] } },
 
   { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
+
+  {
+    _tag: 'Internal',
+    operation: 'terminal.apps',
+    reason:
+      'the page reads it before drawing Open in <app>: whether this page is the server’s own machine, starts nothing, and no terminal a person types into needs it',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'terminal.openApp',
+    reason: "a window on the machine the server runs on, for the page's Open in <app> alone: an agent must not open one, and a shell has `open`",
+  },
 ]

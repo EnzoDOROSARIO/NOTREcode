@@ -118,4 +118,34 @@ describe('the terminal panel', () => {
         .toBeAbsent()
     }),
   )
+
+  it.effect('says the shell is starting before it has a name', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.expect(Locator.attr('data-terminal-waiting')).toHaveText('Starting the shell…')
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null }))
+        .expectMount(AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }))
+        .expect(Locator.attr('data-terminal-waiting'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('says when Run in terminal waits for the shell prompt or for it to come back, and hides it once over or ended', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:t1:p3-mfx2', thread: 't1', pin: null })).expectMount(
+        AttachTerminal({ name: 'terminal:t1:p3-mfx2', run: 0 }),
+      )
+      s.mounted(AttachTerminal, TerminalMessage.Waiting({ until: 'prompt' }))
+      s.expect(Locator.attr('data-terminal-waiting')).toHaveText('Waiting for the shell prompt. The command runs as soon as it shows.')
+      s.mounted(AttachTerminal, TerminalMessage.Waiting({ until: 'interrupt' }))
+      s.expect(Locator.attr('data-terminal-waiting')).toHaveText('Waiting for the prompt to come back. The command runs as soon as it does.')
+      s.mounted(AttachTerminal, TerminalMessage.Waiting({ until: null }))
+      s.expect(Locator.attr('data-terminal-waiting')).toBeAbsent()
+      s.mounted(AttachTerminal, TerminalMessage.Waiting({ until: 'prompt' }))
+      s.expect(Locator.attr('data-terminal-waiting')).toHaveText('Waiting for the shell prompt. The command runs as soon as it shows.')
+      s.mounted(AttachTerminal, TerminalMessage.Ended({ status: 'exited', exitCode: 0 }))
+      s.expect(Locator.attr('data-terminal-waiting')).toBeAbsent()
+    }),
+  )
 })
