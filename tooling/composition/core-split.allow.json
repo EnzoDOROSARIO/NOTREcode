@@ -10,11 +10,19 @@
     },
     {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
+      "reason": "static import: plugins/relay/src/plugin.ts \u2192 @notrecode/federation; plugins/relay/src/plugin.ts \u2192 @notrecode/federation/installation-identity; plugins/relay/src/plugin.ts \u2192 @notrecode/federation/services"
+    },
+    {
+      "package": "@notrecode/models",
+      "reason": "static import: plugins/agent-loop/src/contributions/turns.ts \u2192 @notrecode/models/contracts/serving; plugins/agent-loop/src/contributions/thread-route.ts \u2192 @notrecode/models/picker-contracts"
     },
     {
       "package": "@notrecode/relay",
       "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
+    },
+    {
+      "package": "@notrecode/runs",
+      "reason": "static import: plugins/agent-loop/src/plugin.ts \u2192 @notrecode/runs/authoring; plugins/agent-loop/src/thread-facts.ts \u2192 @notrecode/runs/slot-place; plugins/agent-loop/src/contributions/turns.ts \u2192 @notrecode/runs/continued-elsewhere"
     },
     {
       "package": "@notrecode/skills",
@@ -28,7 +36,7 @@
   "binary": [
     {
       "package": "@notrecode/federation",
-      "reason": "static import: packages/runtime/src/config.ts \u2192 @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity"
+      "reason": "static import: plugins/relay/src/plugin.ts \u2192 @notrecode/federation; plugins/relay/src/plugin.ts \u2192 @notrecode/federation/installation-identity; plugins/relay/src/plugin.ts \u2192 @notrecode/federation/services"
     },
     {
       "package": "@notrecode/relay",

@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@notrecode/federation/identity'
+import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { type Carrier, CarrierClosed, type CarrierPath, CarrierWriteFailed } from '@notrecode/relay/carrier'
 import type { BiStream, Connection } from '@number0/iroh'
 import { Context, Effect, Layer, Semaphore, type Scope } from 'effect'

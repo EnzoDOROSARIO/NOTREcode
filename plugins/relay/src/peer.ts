@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@notrecode/federation/identity'
+import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { Clock, Duration, Effect, Exit, Layer, Match, Schedule, Schema, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest, HttpServerResponse } from 'effect/http'

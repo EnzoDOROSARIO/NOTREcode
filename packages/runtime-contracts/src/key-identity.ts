@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@notrecode/runtime-contracts/services'
+import type { KeyIdentity } from './services.ts'
 import { Context, Effect, Layer, Result, Schema } from 'effect'
 import { Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -121,6 +121,6 @@ export class KeyIdentities extends Context.Service<
     readonly restore: (seed: Uint8Array) => Effect.Effect<KeyIdentity>
     readonly verify: (options: VerifyOptions) => Effect.Effect<boolean>
   }
->()('notrecode/federation/KeyIdentities') {
+>()('notrecode/runtime/KeyIdentities') {
   static readonly layer = Layer.effect(KeyIdentities, make)
 }

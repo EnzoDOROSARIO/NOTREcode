@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@notrecode/federation/identity'
+import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import {
   PairingCodes,

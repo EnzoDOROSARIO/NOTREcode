@@ -4275,15 +4275,15 @@ importers:
 
   plugins/carrier-iroh:
     dependencies:
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../federation
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../relay
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@number0/iroh':
         specifier: 1.2.0
         version: 1.2.0
@@ -4331,9 +4331,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../federation
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -4343,6 +4340,9 @@ importers:
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../relay
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8791,9 +8791,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../federation
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host

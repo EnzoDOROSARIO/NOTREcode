@@ -1,5 +1,5 @@
-import type { KeyIdentity } from '@notrecode/federation/identity'
-import { KeyIdentities } from '@notrecode/federation/identity'
+import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
+import { KeyIdentities } from '@notrecode/runtime-contracts/key-identity'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@notrecode/transport/server'

@@ -1,4 +1,4 @@
-import { type KeyIdentity } from '@notrecode/federation/identity'
+import { type KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { type DirectCarrier, DirectReach } from '@notrecode/relay/carrier'
 import { ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer } from '@notrecode/relay/channel'
 import { dialInstallation, type HeadStarts, openChannel } from '@notrecode/relay/client'

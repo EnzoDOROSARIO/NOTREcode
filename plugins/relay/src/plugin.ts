@@ -1,5 +1,5 @@
 import { makeFederationApp } from '@notrecode/federation'
-import { KeyIdentities } from '@notrecode/federation/identity'
+import { KeyIdentities } from '@notrecode/runtime-contracts/key-identity'
 import { loadInstallationIdentity } from '@notrecode/federation/installation-identity'
 import { FederationEvents, LocalInstallation } from '@notrecode/federation/services'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'

@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
+import { LocalInstallation } from '@notrecode/federation'
+import { KeyIdentities } from '@notrecode/runtime-contracts/key-identity'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation } from '@notrecode/kernel/invocation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'

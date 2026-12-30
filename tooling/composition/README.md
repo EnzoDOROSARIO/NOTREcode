@@ -260,7 +260,8 @@ Distribution (owner, 2026-12-06, unless a row says otherwise):
 Kept from the 2026-12-06 plan; the research is in [research/cli-core-split-2026-12-06.md](../../research/cli-core-split-2026-12-06.md).
 
 1. `DECIDED` S1, S15: the bootstrap is what boots, explains itself and installs the rest; the offline set is what the binary
-   carries beyond it. `core-split.allow.json` and `test/core-split.test.ts` hold both. A plugin a build does not carry is left
+   carries beyond it. `core-split.allow.json` and `test/core-split.test.ts` hold both. The check follows the
+   built-in entry of every package a core keeps, as the bundle does. A plugin a build does not carry is left
    out of the boot, and its commands name the install.
 2. `DECIDED` S2: a profile names each plugin by id, source and range. An install resolves the range; a boot never does.
 3. `DECIDED` S8: a compiled binary opens terminals through Bun's PTY.

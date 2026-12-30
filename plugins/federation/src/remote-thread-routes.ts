@@ -25,7 +25,7 @@ import {
 import { Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
-import type { KeyIdentity } from './identity.ts'
+import type { KeyIdentity } from '@notrecode/runtime-contracts/key-identity'
 import { PeerClient } from './peer-client.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'

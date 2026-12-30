@@ -54,6 +54,7 @@
     "./jj-state": "./src/jj-state.ts",
     "./closest-ids": "./src/closest-ids.ts",
     "./kebab": "./src/kebab.ts",
+    "./key-identity": "./src/key-identity.ts",
     "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
