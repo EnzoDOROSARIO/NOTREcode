@@ -28,6 +28,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/triggers": "workspace:*",

@@ -19,6 +19,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web": "workspace:*",

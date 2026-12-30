@@ -1749,9 +1749,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1971,6 +1968,9 @@ importers:
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../storage/test
       '@notrecode/team':
         specifier: workspace:*
         version: link:../../plugins/team
@@ -2255,6 +2255,9 @@ importers:
       '@notrecode/serve-testing':
         specifier: workspace:*
         version: link:../serve-testing
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../storage/test
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../transport
@@ -2622,6 +2625,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -2761,6 +2767,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -3561,6 +3570,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -4103,6 +4115,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -4434,6 +4449,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -4708,6 +4726,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -5602,6 +5623,9 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../../skills
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -5674,15 +5698,15 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
@@ -5855,6 +5879,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -6084,9 +6111,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/kernel-test':
+      '@notrecode/storage-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../packages/storage/test
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -6237,6 +6264,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -6769,6 +6799,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
@@ -7007,6 +7040,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -7405,6 +7441,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -7708,9 +7747,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../packages/events-bus
-      '@notrecode/kernel-test':
+      '@notrecode/storage-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -8115,6 +8154,9 @@ importers:
       '@notrecode/spaces':
         specifier: workspace:*
         version: link:../../spaces
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads-test':
         specifier: workspace:*
         version: link:../../threads/test
@@ -8170,6 +8212,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -8425,6 +8470,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -8510,6 +8558,9 @@ importers:
       '@notrecode/shared-panels':
         specifier: workspace:*
         version: link:../../shared-panels
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -8633,6 +8684,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -9142,6 +9196,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -9801,6 +9858,9 @@ importers:
       '@notrecode/members':
         specifier: workspace:*
         version: link:../members
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -9954,6 +10014,9 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -10293,6 +10356,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
@@ -10819,6 +10885,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -11146,9 +11215,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../mcp
@@ -11161,6 +11227,9 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:..
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -11272,6 +11341,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -11496,6 +11568,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/swarm':
         specifier: workspace:*
         version: link:..
@@ -12045,6 +12120,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/thread-titles':
         specifier: workspace:*
         version: link:..
@@ -12160,6 +12238,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:..
@@ -12552,6 +12633,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
@@ -12807,6 +12891,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -13297,12 +13384,12 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../packages/events-bus
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../packages/kernel/test
       '@notrecode/shared-panels':
         specifier: workspace:*
         version: link:../shared-panels
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -13508,6 +13595,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -13657,6 +13747,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/storage-test':
+        specifier: workspace:*
+        version: link:../../../packages/storage/test
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads

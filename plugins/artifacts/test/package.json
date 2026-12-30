@@ -16,6 +16,7 @@
     "@notrecode/shared-panels": "workspace:*",
     "@notrecode/shared-panels-test": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/usage": "workspace:*",
     "@notrecode/web-testing": "workspace:*",

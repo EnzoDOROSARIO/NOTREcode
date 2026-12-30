@@ -18,6 +18,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/threads-test": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

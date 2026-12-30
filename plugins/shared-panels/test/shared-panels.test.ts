@@ -5,7 +5,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { SqlitePlatform, temporaryDatabase, withDatabaseFile } from '@notrecode/kernel-test/database'
+import { SqlitePlatform, temporaryDatabase, withDatabaseFile } from '@notrecode/storage-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import {
   type PanelPlace,

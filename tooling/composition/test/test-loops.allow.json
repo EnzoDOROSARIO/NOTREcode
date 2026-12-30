@@ -1,7 +1,6 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write test-loops",
   "offenders": [
-    "packages/kernel → packages/storage",
     "plugins/activity → packages/runtime",
     "plugins/agent-loop → packages/runtime",
     "plugins/agent-loop → plugins/config",

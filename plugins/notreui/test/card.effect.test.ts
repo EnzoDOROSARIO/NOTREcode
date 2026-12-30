@@ -27,7 +27,7 @@ import { notreuiPlugin } from '../src/plugin.ts'
 import { AskToEdit } from '@notrecode/web-plugin/shared-panel'
 import card, { lookOnlyAskedReason, lookOnlyReason } from '../src/ui/card.ts'
 import { CardState } from '../src/ui/card-chrome.ts'
-import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { temporaryDatabase } from '@notrecode/storage-test/database'
 
 /** A fresh SQLite file per test; scoped to the test that created it. */
 const database = temporaryDatabase('notreui.db')

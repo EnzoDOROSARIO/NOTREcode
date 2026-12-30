@@ -66,6 +66,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/pairing": "workspace:*",
+    "@notrecode/storage-test": "workspace:*",
     "@notrecode/team": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-auth": "workspace:*"
