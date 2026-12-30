@@ -8,7 +8,17 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Dns } from 'effect/net'
 import { SqlClient } from 'effect/sql'
 import { allowListOf } from './address-guard.ts'
-import { defaultMaxBytes, defaultMaxChars, defaultSearchResults, operations, webFetch, webProviders, webRequest, webSearch } from './contracts.ts'
+import {
+  defaultMaxBytes,
+  defaultMaxChars,
+  defaultSearchResults,
+  maxBytesCeiling,
+  operations,
+  webFetch,
+  webProviders,
+  webRequest,
+  webSearch,
+} from './contracts.ts'
 import { makeFetcher } from './fetcher.ts'
 import { WebToolsConfig } from './config.ts'
 import { type FreeIndexId, freeIndexes } from './free-indexes.ts'
@@ -131,6 +141,7 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
       const http = yield* HttpClient.HttpClient.pipe(Effect.provideContext(context))
       const fetcher = yield* makeFetcher({
         maxBytes: settings.fetch?.maxBytes ?? defaultMaxBytes,
+        maxPdfBytes: settings.fetch?.maxBytes ?? maxBytesCeiling,
         maxChars: settings.fetch?.maxChars ?? defaultMaxChars,
         timeoutMillis: settings.fetch?.timeoutMillis ?? 30_000,
         maxRedirects: settings.fetch?.maxRedirects ?? 5,

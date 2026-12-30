@@ -49,9 +49,10 @@ export const WebToolsConfig = Schema.Struct({
   /** Web fetch: the body and character limits, timeout, redirect hops, allowed hosts and the ETag response cache. */
   fetch: Schema.optionalKey(
     Schema.Struct({
-      /** Body bytes read per response; the rest is dropped and `truncated` is set. Default 5 MiB. */
+      /** Body bytes read per response; the rest is dropped and `truncated` is set. Default 5 MiB. PDFs are read whole up to 20 MiB unless this is set; a larger PDF fails. */
       maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: maxBytesCeiling }))).annotate({
-        description: 'Body bytes read per response; the rest is dropped and `truncated` is set. Default 5 MiB.',
+        description:
+          'Body bytes read per response; the rest is dropped and `truncated` is set. Default 5 MiB. PDFs are read whole up to 20 MiB unless this is set; a larger PDF fails.',
       }),
       /** Characters of content returned. Default 100000. */
       maxChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 1_000_000 }))).annotate({

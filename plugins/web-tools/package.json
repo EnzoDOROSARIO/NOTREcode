@@ -20,7 +20,8 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
-    "parse5": "catalog:"
+    "parse5": "catalog:",
+    "unpdf": "3.1.0"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:"

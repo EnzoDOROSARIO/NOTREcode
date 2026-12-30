@@ -4,9 +4,12 @@ import { type AllowList, checkUrl } from './address-guard.ts'
 import type { CacheState, FetchFailureReason, FetchFormat, FetchInput, FetchResult, WebRequestInput, WebRequestResult } from './contracts.ts'
 import { maxBytesCeiling, WebFetchFailed } from './contracts.ts'
 import type { Extracted } from './html-markdown.ts'
+import type { PdfReadFailed, PdfText } from './pdf-text.ts'
 
 export interface FetchSettings {
   readonly maxBytes: number
+  /** The largest PDF read whole; a PDF over it fails. */
+  readonly maxPdfBytes: number
   readonly maxChars: number
   readonly timeoutMillis: number
   readonly maxRedirects: number
@@ -24,9 +27,16 @@ interface Fetched {
   readonly status: number
   readonly contentType: string
   readonly body: string
+  /** A PDF's pages, read once and cached in place of its bytes; `body` is empty for it. */
+  readonly pdf: PdfText | undefined
   readonly bytes: number
   readonly truncated: boolean
   readonly redirects: ReadonlyArray<string>
+}
+
+/** What one format answers: the content, its title, and whether asked-for pages of a PDF were not read. */
+interface View extends Extracted {
+  readonly incomplete: boolean
 }
 
 interface CacheEntry {
@@ -61,6 +71,78 @@ const isTextual = (type: string) =>
   ].includes(type)
 
 const charsetOf = (contentType: string) => /charset\s*=\s*"?([\w.:-]+)"?/iu.exec(contentType)?.[1]?.toLowerCase() ?? 'utf-8'
+
+const pdfTypes = new Set(['application/pdf', 'application/x-pdf'])
+const octetTypes = new Set(['application/octet-stream', 'binary/octet-stream'])
+
+const isPdf = (type: string, path: string) => pdfTypes.has(type) || (octetTypes.has(type) && /\.pdf$/iu.test(path))
+
+const oversizedPdf = (requested: string, url: string, limit: number) =>
+  failure(
+    requested,
+    'unsupported-content',
+    `${url} is a PDF larger than ${limit} bytes`,
+    limit >= maxBytesCeiling
+      ? 'Download the file with a shell command, such as curl -L -o paper.pdf <url>.'
+      : `Raise ${settingsHint}.maxBytes to read it, up to ${maxBytesCeiling} bytes.`,
+  )
+
+const unreadablePdf = (requested: string, url: string, error: PdfReadFailed) => {
+  if (error.reason === 'password') return failure(requested, 'unsupported-content', `${url} is a password-protected PDF`, error.hint)
+  if (error.reason === 'no-text')
+    return failure(requested, 'unsupported-content', `${url} is a PDF with no text on any page; its pages are probably scanned pictures`, error.hint)
+  return failure(requested, 'unsupported-content', `${url} is a damaged PDF`, error.hint)
+}
+
+/** The PDF text from its bytes, in the module that loads pdf.js; loaded on the first PDF only. */
+const readPdfText = (requested: string, url: string, bytes: Uint8Array) =>
+  Effect.flatMap(
+    Effect.promise(() => import('./pdf-text.ts')),
+    module => module.readPdf(bytes),
+  ).pipe(Effect.mapError((error: PdfReadFailed) => unreadablePdf(requested, url, error)))
+
+const pageSpan = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/u
+
+const pageRange = (
+  requested: string,
+  spec: string | undefined,
+  total: number,
+): Effect.Effect<{ readonly first: number; readonly last: number }, WebFetchFailed> => {
+  if (spec === undefined) return Effect.succeed({ first: 1, last: total })
+  const match = pageSpan.exec(spec)
+  if (match === null)
+    return Effect.fail(
+      failure(
+        requested,
+        'unsupported-content',
+        `pages "${spec}" is not a page or a range of pages`,
+        'Pass one page number, such as "12", or a range, such as "12-20".',
+      ),
+    )
+  const first = Number(match[1])
+  const last = match[2] === undefined ? first : Number(match[2])
+  if (first < 1 || last < first || first > total)
+    return Effect.fail(
+      failure(
+        requested,
+        'unsupported-content',
+        `pages "${spec}" is not in this ${total}-page PDF`,
+        `Ask for pages from 1 to ${total}, for example "1" or "1-${total}".`,
+      ),
+    )
+  return Effect.succeed({ first, last: Math.min(last, total) })
+}
+
+/** The pages asked for, each under its `[page n of total]` line; a range past the last page reads to the last page. */
+const pdfView = (requested: string, pdf: PdfText, spec: string | undefined): Effect.Effect<View, WebFetchFailed> =>
+  Effect.map(pageRange(requested, spec, pdf.total), ({ first, last }) => {
+    const blocks: Array<string> = []
+    for (let number = first; number <= Math.min(last, pdf.pages.length); number++) {
+      const text = pdf.pages[number - 1] ?? ''
+      if (text !== '') blocks.push(`[page ${number} of ${pdf.total}]\n${text}`)
+    }
+    return { title: pdf.title, content: blocks.join('\n\n'), incomplete: last > pdf.pages.length }
+  })
 
 const decode = (bytes: Uint8Array, contentType: string) =>
   Effect.try({
@@ -108,6 +190,20 @@ const formatted = (fetched: Fetched, format: FetchFormat): Effect.Effect<Extract
     Effect.promise(() => import('./html-markdown.ts')),
     module => module.htmlToMarkdown({ html: fetched.body, base: fetched.finalUrl, plain: format === 'text' }),
   )
+}
+
+const viewOf = (input: FetchInput, fetched: Fetched, format: FetchFormat): Effect.Effect<View, WebFetchFailed> => {
+  if (fetched.pdf === undefined) return Effect.map(formatted(fetched, format), view => ({ ...view, incomplete: false }))
+  if (format === 'raw')
+    return Effect.fail(
+      failure(
+        input.url,
+        'unsupported-content',
+        `${fetched.finalUrl} is a PDF, and format raw cannot return it`,
+        'Leave format out to read its text, or download the file with a shell command.',
+      ),
+    )
+  return pdfView(input.url, fetched.pdf, input.pages)
 }
 
 /** `web.fetch`: the SSRF-guarded, bounded, cached fetch. One instance per plugin generation owns its cache. */
@@ -212,23 +308,37 @@ export const makeFetcher = Effect.fn('fetcher make')(function* (settings: FetchS
           )
         const contentType = response.headers['content-type'] ?? ''
         const type = mediaType(contentType)
-        if (!isTextual(type) && !isHtml(type))
+        const pdf = isPdf(type, url.pathname)
+        if (!pdf && !isTextual(type) && !isHtml(type))
           return yield* failure(
             requested,
             'unsupported-content',
             `${url.toString()} is ${type}, not text`,
-            'web.fetch reads HTML, text, JSON and XML. Download binary files with a shell command instead.',
+            'web.fetch reads HTML, text, JSON, XML and PDF. Download other binary files with a shell command instead.',
           )
-        const read = yield* readBody(requested, url, response, settings.maxBytes)
-        const fetched: Fetched = {
-          finalUrl: url.toString(),
-          status: response.status,
-          contentType,
-          body: yield* decode(read.body, contentType),
-          bytes: read.body.byteLength,
-          truncated: read.truncated,
-          redirects,
-        }
+        const read = yield* readBody(requested, url, response, pdf ? settings.maxPdfBytes : settings.maxBytes)
+        if (pdf && read.truncated) return yield* oversizedPdf(requested, url.toString(), settings.maxPdfBytes)
+        const fetched: Fetched = pdf
+          ? {
+              finalUrl: url.toString(),
+              status: response.status,
+              contentType,
+              body: '',
+              pdf: yield* readPdfText(requested, url.toString(), read.body),
+              bytes: read.body.byteLength,
+              truncated: false,
+              redirects,
+            }
+          : {
+              finalUrl: url.toString(),
+              status: response.status,
+              contentType,
+              body: yield* decode(read.body, contentType),
+              pdf: undefined,
+              bytes: read.body.byteLength,
+              truncated: read.truncated,
+              redirects,
+            }
 
         return { _tag: 'Fetched' as const, fetched, etag: response.headers['etag'], lastModified: response.headers['last-modified'] }
       }),
@@ -305,7 +415,7 @@ export const makeFetcher = Effect.fn('fetcher make')(function* (settings: FetchS
       yield* Effect.annotateCurrentSpan({ host: url.host })
       const loaded = yield* load(input.url, url, input.fresh === true).pipe(inTime(input.url, url))
       const format = input.format ?? 'markdown'
-      const view = yield* formatted(loaded.fetched, format)
+      const view = yield* viewOf(input, loaded.fetched, format)
       const maxChars = Math.min(input.maxChars ?? settings.maxChars, settings.maxChars)
       const cut = view.content.length > maxChars
       yield* Effect.annotateCurrentSpan({
@@ -324,7 +434,7 @@ export const makeFetcher = Effect.fn('fetcher make')(function* (settings: FetchS
         format,
         content: cut ? view.content.slice(0, maxChars) : view.content,
         bytes: loaded.fetched.bytes,
-        truncated: loaded.fetched.truncated || cut,
+        truncated: loaded.fetched.truncated || cut || view.incomplete,
         redirects: loaded.fetched.redirects,
         cache: loaded.cache,
         untrusted: true,

@@ -1,6 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { Deferred, Effect, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { pdfRoutes } from './pdf.ts'
 
 /** The page every extraction and cache test reads: chrome to drop, content to keep. */
 export const articleHtml = `<!doctype html>
@@ -70,6 +71,8 @@ export const site = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(request.url, 'http://fixture')
         requests.push({ path: url.pathname, host: request.headers['host'] ?? '', headers: request.headers })
+        const pdf = pdfRoutes.get(url.pathname)
+        if (pdf !== undefined) return HttpServerResponse.uint8Array(pdf.bytes, { contentType: pdf.contentType })
         switch (url.pathname) {
           case '/article':
             if (request.headers['if-none-match'] === '"v1"') return HttpServerResponse.empty({ status: 304, headers: { etag: '"v1"' } })

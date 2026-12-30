@@ -24,7 +24,7 @@ Recorded output: [web-fetch](../../plugins/web-tools/artifacts/web-fetch.txt),
 
 | Operation           | What it does                                                                                                                                                                                                                                                    |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `web.fetch`         | One http(s) URL → `markdown` (default), `text` or `raw`, with `title`, `finalUrl`, `redirects`, `cache` and `untrusted: true`                                                                                                                                   |
+| `web.fetch`         | One http(s) URL → `markdown` (default), `text` or `raw`, with `title`, `finalUrl`, `redirects`, `cache` and `untrusted: true`; a PDF's text page by page (`pages` picks some)                                                                                   |
 | `web.search`        | Normalized hits (`title`, `url`, `snippet`, `publishedAt`) from the first provider that answers; `about` picks `web`, `papers`, `code` or `models`; `skipped` and `paused` say why others did not answer, and `note` says when only small free indexes answered |
 | `web.providers`     | The provider registry, in the order `web.search` tries it, with kind, ready (`yes`, `no` or `paused until <time>`) and setup; also the seam providers register through                                                                                          |
 | `web.request`       | One guarded GET for other plugins: status, address, `Link` header and bytes as they came, nothing cached or sent beside `accept` and the user agent; internal                                                                                                   |
@@ -231,4 +231,5 @@ Periodic checks (`verification/src/checks/web-tools.ts`): `web-tools/fetch-publi
    HTTPS SNI through the pinned dial: the fixture server is plain HTTP on loopback.
 3. No robots.txt handling and no per-host rate limit for `web.fetch`; budgets do not count fetches (they spend no
    tokens).
-4. PDF and other binary types are refused with a hint rather than converted.
+4. Other binary types are refused with a hint. A PDF's text is read, but scans, formulas set in special fonts and the
+   order of complicated layouts are not repaired.
