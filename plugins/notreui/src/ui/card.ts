@@ -1,12 +1,15 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { openLink } from '@notrecode/web-plugin/open-link'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
-import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { AskToEdit, openSharedPanel } from '@notrecode/web-plugin/shared-panel'
 import { Effect, Equal, Match, Predicate, Record, Schema, Stream } from 'effect'
 import { answeredKey, cardKind, closedKey, lockedKey, threadKind, threadPanel, varPrefix } from '../card-values.ts'
 import { notreuiCardOpen, notreuiSavedList, notreuiSavedRemove, notreuiSavedSave, replyPartKind } from '../contracts.ts'
@@ -63,6 +66,10 @@ export const CardMessage = UiSchema.TaggedEnum({
   LoadFailed: { message: Schema.String },
   /** The person may read the thread, not post in it: the card shows its values and takes nothing. */
   LookOnly: {},
+  /** The person pressed Ask to edit, on a card they may only look at. */
+  AskEdit: {},
+  /** The ask to edit was sent (`error` empty), or why not. */
+  AskedEdit: { error: Schema.String },
   SetUi: { key: Schema.String, value: Schema.Json },
   /** A failure's location or a changed file pressed: runs the page command of the opener a plugin declares for its path. */
   OpenedFile: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
@@ -103,6 +110,9 @@ const CardModel = Schema.Struct({
   shared: Schema.Boolean,
   /** Only the right to read the thread: the values show, nothing can be pressed or changed. */
   lookOnly: Schema.Boolean,
+  /** What became of this person's Ask to edit, on a look-only card. */
+  asked: Schema.Literals(['no', 'asking', 'asked', 'failed']),
+  askError: Schema.String,
   loading: Schema.Boolean,
   replying: Schema.Boolean,
   /** The answer on its way, shown until its send answered the card. */
@@ -192,6 +202,21 @@ class WriteValues extends Command.Service<WriteValues>()('notreui/CardWrite', {
 }
 
 /** Whether this program is pinned from this thread: the pin button reads Unpin. A failed list only hides that. */
+/** Asks those who may share the card's thread to let this person edit it; the refusal, in the page's words, comes back. */
+class AskEdit extends Command.Service<AskEdit>()('notreui/CardAskEdit', { args: { threadId: Schema.String }, success: CardMessage, mode: 'queue' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (input: { readonly threadId: string }) =>
+        AskToEdit.request('threads.request', input.threadId).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.match({ onSuccess: () => CardMessage.AskedEdit({ error: '' }), onFailure: error => CardMessage.AskedEdit({ error }) }),
+        )
+    }),
+  )
+}
+
 class FindSaved extends Command.Service<FindSaved>()('notreui/CardFindSaved', {
   args: { threadId: Schema.String, source: Schema.String },
   success: CardMessage,
@@ -482,6 +507,19 @@ const followPanels = ([threadId, cardKey]: readonly [string, string]) =>
     }),
   )
 
+/** On a card this person may only look at: Ask to edit, busy while it is sent, then the line that says it was asked. */
+const askLine = CardDef.fragment((h, model: CardModel) => {
+  if (!model.lookOnly || model.threadId === '') return []
+  if (model.asked === 'asked') return h.p.attr('role', 'status').attr('data-notreui-asked', '').class(chromeClasses.note).children(AskToEdit.asked)
+  return h.div.children(
+    model.asked === 'failed' ? h.p.attr('role', 'alert').attr('data-notreui-ask-error', '').class(inlineError).children(model.askError) : [],
+    Button(h, { props: { type: 'button', disabled: model.asked === 'asking' }, onPress: CardMessage.AskEdit() })
+      .attr('data-notreui-ask-edit', '')
+      .class(buttonClasses.secondarySm)
+      .children(model.asked === 'asking' ? AskToEdit.busy : AskToEdit.label),
+  )
+})
+
 const titleOf = (root: Value): string => {
   if (isComponent(root)) {
     const head = root.args[0]
@@ -501,6 +539,8 @@ export const NotreUiCard = CardDef.make({
       secrets: { card: {}, shared: {} },
       shared: false,
       lookOnly: false,
+      asked: 'no',
+      askError: '',
       loading: true,
       replying: false,
       answering: null,
@@ -530,6 +570,11 @@ export const NotreUiCard = CardDef.make({
     NoticeChanged: ($, { text }) => $.set({ ...$.model, notice: text ?? '' }),
     Unshared: $ => $.set({ ...$.model, shared: false, loading: false }),
     LookOnly: $ => $.set({ ...$.model, lookOnly: true }),
+    AskEdit: $ =>
+      $.model.threadId === '' || $.model.asked === 'asking'
+        ? $.set($.model)
+        : $.set({ ...$.model, asked: 'asking', askError: '' }).run(AskEdit.make({ threadId: $.model.threadId })),
+    AskedEdit: ($, { error }) => $.set({ ...$.model, asked: error === '' ? 'asked' : 'failed', askError: error }),
     SavedFound: ($, { savedId }) => $.set({ ...$.model, savedId }),
     LoadFailed: ($, { message }) =>
       // The card still draws from its program; it only cannot remember what was typed or answered.
@@ -616,6 +661,7 @@ export const NotreUiCard = CardDef.make({
         answered(),
         diagnosticsDisclosure(h, evaluation.diagnostics),
         errorLine(h, model.error === '' ? model.notice : model.error),
+        askLine(h, model),
         actionsRow(h, {
           expand: draws ? CardMessage.Expand() : null,
           pin: draws && !model.loading ? { pinned: model.savedId !== null, busy: model.pinning, onPress: CardMessage.PinToggled() } : null,
@@ -637,7 +683,7 @@ export const NotreUiCard = CardDef.make({
 
 export default {
   component: NotreUiCard.pipe(
-    Component.provide([WriteValues.layer, FindSaved.layer, SendReply.layer, Pin.layer, Unpin.layer, CopyText.layer, OpenUrl.layer], {
+    Component.provide([WriteValues.layer, FindSaved.layer, AskEdit.layer, SendReply.layer, Pin.layer, Unpin.layer, CopyText.layer, OpenUrl.layer], {
       local: true,
     }),
   ),

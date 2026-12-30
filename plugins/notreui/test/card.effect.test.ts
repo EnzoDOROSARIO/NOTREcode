@@ -52,10 +52,20 @@ const agentRun = defineOperation({
   output: Schema.Struct({}),
 })
 
+/** Members' ask to edit, as the card calls it by id: the stand-in records each ask. */
+const threadsRequest = defineOperation({
+  id: 'threads.request',
+  kind: 'mutation',
+  description: 'Test stand-in for threads.request.',
+  input: Schema.Struct({ thread: Schema.String, kind: Schema.String }),
+  output: Schema.Struct({}),
+})
+const asks: Array<{ readonly thread: string; readonly kind: string }> = []
+
 const threadStandIn = definePlugin({
   id: 'thread-stand-in',
   version: '0.0.0',
-  operations: [agentRun],
+  operations: [agentRun, threadsRequest],
   setup: Effect.succeed([
     contribute(messagesSend).admit({
       name: 'record',
@@ -72,6 +82,7 @@ const threadStandIn = definePlugin({
       guard: () => Effect.sync(() => (refuseOpen ? Verdict.deny('needs the right to post in the thread') : Verdict.allow)),
     }),
     contribute(agentRun).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (runs.push(input.threadId), {})) }),
+    contribute(threadsRequest).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (asks.push(input), {})) }),
   ]),
 })
 
@@ -282,6 +293,23 @@ describe('the notreui card island', () => {
       yield* settled(closed, () => island()?.getAttribute('data-notreui-closed') === 'true')
       assert.isTrue(buttonNamed(closed, 'Pizza').disabled, 'a closed card takes no answer')
       assert.isNull(closed.querySelector('[data-notreui-error]'), 'no error line')
+    }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('somebody who may only read the thread may press Ask to edit, which asks once and then says it was asked', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* start
+      yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: `One.\n\n<!--notreui\n${choice}\n-->` }] }).pipe(withInvocation(agent('bot')))
+      refuseOpen = true
+      asks.length = 0
+
+      const element = yield* mount(kernel, { threadId: thread, text: choice })
+      yield* settled(element, () => element.querySelector('[data-notreui-ask-edit]') !== null)
+      buttonNamed(element, 'Ask to edit').click()
+      yield* settled(element, () => element.querySelector('[data-notreui-asked]') !== null)
+      assert.strictEqual(element.querySelector('[data-notreui-asked]')?.textContent, 'Asked to edit. Those who may share this thread are told.')
+      assert.isNull(element.querySelector('[data-notreui-ask-edit]'), 'once asked, the button is gone')
+      assert.deepStrictEqual(asks, [{ thread, kind: 'write' }], 'one ask to edit, for the card’s thread')
     }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

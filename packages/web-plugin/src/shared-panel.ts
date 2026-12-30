@@ -9,6 +9,7 @@ import {
 import { Disconnected, type TransportClient } from '@notrecode/transport/client'
 import { Effect, Equal, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Connection, Intent, KernelClient } from './client.ts'
+import { describeError } from './errors.ts'
 import { followingAttribute, followingSharedAttribute } from './page-focus.ts'
 import {
   answered,
@@ -301,6 +302,27 @@ const lookAt = Effect.fnUntraced(function* (
     Stream.runDrain,
   )
 })
+
+/**
+ * The one step a look-only panel offers (ask council, 30 Dec, ^pgask9dr): its words, the same on a board, a card and a
+ * page, and the ask itself.
+ */
+export class AskToEdit {
+  static readonly label = 'Ask to edit'
+  /** The button's words while the ask is sent. */
+  static readonly busy = 'Asking…'
+  /** The line that replaces the notice once the ask was sent. */
+  static readonly asked = 'Asked to edit. Those who may share this thread are told.'
+  /**
+   * Asks those who may share `thread` to let this person edit it: the view passes members' request operation
+   * (`threads.request`), called by id with kind `write` so a view does not import members. Fails with the refusal in
+   * the page's words and its next step (when to ask again, or that members is off).
+   */
+  static readonly request = Effect.fn('edit ask send')(function* (operation: string, thread: string) {
+    const client = yield* KernelClient
+    yield* client.invokeById(operation, { thread, kind: 'write' }).pipe(Effect.mapError(describeError))
+  })
+}
 
 /**
  * Opens a panel whose values everybody who looks at it shares (`sharePanel` declares its kind on the server). A change

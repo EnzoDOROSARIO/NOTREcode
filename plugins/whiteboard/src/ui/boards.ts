@@ -14,7 +14,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { followedIn } from '@notrecode/web-plugin/shared-panel'
+import { AskToEdit, followedIn } from '@notrecode/web-plugin/shared-panel'
 import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
 import { BoardSummary, boardPanelKind, whiteboardCreate, whiteboardList, whiteboardRemove } from '../contracts.ts'
 import type { CanvasEvent } from './canvas.ts'
@@ -66,9 +66,9 @@ export class AskEdit extends Command.Service<AskEdit>()('whiteboard-panel/AskEdi
       const client = yield* KernelClient
 
       return ({ thread }: { readonly thread: string }) =>
-        client.invokeById('threads.request', { thread, kind: 'write' }).pipe(
-          Effect.map(() => BoardsMessage.AskedEdit()),
-          Effect.catch(error => Effect.succeed(BoardsMessage.AskEditFailed({ message: describeError(error) }))),
+        AskToEdit.request('threads.request', thread).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.match({ onSuccess: () => BoardsMessage.AskedEdit(), onFailure: message => BoardsMessage.AskEditFailed({ message }) }),
         )
     }),
   )
@@ -301,13 +301,13 @@ const listView = BoardsDef.fragment((h, model: BoardsModel) =>
 )
 
 /** The look-only notice's text: the ask's own line once it is sent, the reason the board is look-only before that. */
-const noticeText = (model: BoardsModel): string => (model.askStatus === 'asked' ? 'Asked to edit. Those who may share this thread are told.' : model.notice)
+const noticeText = (model: BoardsModel): string => (model.askStatus === 'asked' ? AskToEdit.asked : model.notice)
 
 /** The one step the notice offers: Ask to edit, busy while it is sent; none for a board no thread owns, or once asked. */
 const noticeActions = (model: BoardsModel) =>
   model.openThread === '' || model.askStatus === 'asked'
     ? []
-    : [{ label: 'Ask to edit', onPress: BoardsMessage.ClickedAskEdit(), primary: true, busyLabel: 'Asking…' }]
+    : [{ label: AskToEdit.label, onPress: BoardsMessage.ClickedAskEdit(), primary: true, busyLabel: AskToEdit.busy }]
 
 const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
   h.section

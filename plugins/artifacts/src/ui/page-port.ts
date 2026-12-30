@@ -9,6 +9,8 @@ interface PagePort {
   readonly port: PageStatePort
   /** The one line to show under the page, null while there is nothing to tell. */
   readonly notice: Stream.Stream<string | null>
+  /** The person may only look at this page's thread, so the notice under it offers Ask to edit. */
+  readonly lookOnly: Stream.Stream<boolean>
   /** What the page reported today, as the server counts it; null until it was read, or when it could not be. */
   readonly errors: Stream.Stream<PageErrors | null>
   /** The message the page prepared for the person, cleaned; null when there is none or it was taken. */
@@ -200,6 +202,10 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
         return notice?.kind === 'not-kept' ? notKept : (notice?.text ?? null)
       }),
       Stream.changesWith((one, two) => one === two),
+    ),
+    lookOnly: panel.notice.pipe(
+      Stream.map(notice => notice?.kind === 'read-only'),
+      Stream.changes,
     ),
     errors: SubscriptionRef.changes(errors),
     prepared: SubscriptionRef.changes(prepared),
