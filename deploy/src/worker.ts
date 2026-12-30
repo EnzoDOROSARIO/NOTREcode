@@ -1,6 +1,7 @@
-import type { DurableObjectState } from '@cloudflare/workers-types'
+import type { DurableObjectState, RateLimit } from '@cloudflare/workers-types'
 import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
 import { type AgentProfileEnv, makeProfileApp, type ProfileApp } from './agent-profile.ts'
+import { roomGate } from './room-gate.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface ThreadsNamespace {
@@ -16,6 +17,8 @@ export interface WorkerEnv extends AgentProfileEnv {
   readonly THREADS: ThreadsNamespace
   /** Durable Object namespace: one relay room per rendezvous id (`/v1/rendezvous/<id>`); stores nothing. */
   readonly RELAY?: ThreadsNamespace | undefined
+  /** Per caller's address, counted before a relay room is reached (`alchemy.cloudflare.ts`). Absent in a local workerd run. */
+  readonly ROOM_THROTTLE?: Pick<RateLimit, 'limit'> | undefined
   /** Bearer token every HTTP caller must present. Bind it as a secret (`secret_text`) at deploy time. */
   readonly NOTRECODE_TOKEN: string
   /** Participant id stamped into writes. Default `cloudflare-worker`. */
@@ -114,9 +117,13 @@ const rendezvousOf = (request: Request) => /^\/v1\/rendezvous\/([A-Za-z0-9_-]{16
  * to its installation's Durable Object; auth happens inside, per request.
  */
 export default {
-  fetch: (request: Request, env: WorkerEnv): Promise<Response> => {
+  fetch: async (request: Request, env: WorkerEnv): Promise<Response> => {
     const rendezvous = rendezvousOf(request)
-    if (rendezvous !== undefined && env.RELAY !== undefined) return env.RELAY.getByName(rendezvous).fetch(request)
+    if (rendezvous !== undefined && env.RELAY !== undefined) {
+      const refused = await roomGate(request, env.ROOM_THROTTLE)
+      if (refused !== undefined) return refused
+      return env.RELAY.getByName(rendezvous).fetch(request)
+    }
     return env.THREADS.getByName(installationOf(request, env)).fetch(request)
   },
 }

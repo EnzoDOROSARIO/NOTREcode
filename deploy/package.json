@@ -28,6 +28,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/work-service": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "rolldown": "catalog:",

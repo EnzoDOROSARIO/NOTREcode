@@ -252,6 +252,10 @@ to the `ThreadsObject` Durable Object class (SQLite storage; Alchemy ships the `
 `NOTRECODE_TOKEN` from the environment as a `secret_text`. Its `build.input.treeshake` mirrors `src/bundle.ts`, so the
 deployed bundle is as free of `node:` imports as the tested one.
 
+The stack keeps its deploy records in the store `notrecode-state`, made once with `node --run state -- bootstrap notrecode-state`
+in `apps/work-service`, so it never reads or writes the account's default store. `/v1/rendezvous/*` is limited to 20
+connections a minute per address (IPv6 per /64), and a caller over that gets a 429 before its relay room is reached.
+
 ```sh
 cd deploy
 
