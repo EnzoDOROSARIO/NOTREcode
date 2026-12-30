@@ -352,6 +352,19 @@ const machineOf = (input: { readonly reviewed: Reviewed; readonly key: MachineKe
     } satisfies Machine
   })
 
+/**
+ * A machine's own trust list, untracked in its checkout. Not in a `$NOTRECODE_HOME` of its own: that variable is part of a
+ * unit pass's key, so two machines with different values would never share one.
+ */
+const trustListIn = (input: { readonly root: string; readonly keys: ReadonlyArray<{ readonly name: string; readonly publicKey: string }> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = path.join(input.root, '.notrecode', 'trusted-keys.json')
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+    yield* fs.writeFileString(file, trustedKeysJson({ keys: [...input.keys] }))
+  })
+
 /** What a provisioned worker's service unit sets: its own store and key file, and the coordinator it shares passes with. */
 const environmentOf = (input: {
   readonly machine: Machine
@@ -366,7 +379,7 @@ const environmentOf = (input: {
   NOTRECODE_CACHE_TOKEN: input.token,
 })
 
-/** The context a land would open for this tree, built here because the committed trust list belongs to the repository. */
+/** The context a land would open for this tree, built here so that the test names the keys it trusts. */
 const contextOf = (input: {
   readonly machine: Machine
   readonly trusted: TrustedKeys
@@ -514,11 +527,12 @@ describe.concurrent('a worker holding a reviewed checkout', () => {
                 'vitest.config.ts': projectOf(lane),
                 [lane]: passingLane,
                 'src/a.ts': 'export const a = 1\n',
-                'tooling/cache/trusted-keys.json': trustedKeysJson({ keys: enrolled }),
               },
             })
             const alpha = yield* machineOf({ reviewed, key: keyA, home: homeA })
             const beta = yield* machineOf({ reviewed: yield* checkoutAt({ source, sha: reviewed.sha }), key: keyB, home: homeB })
+            yield* trustListIn({ root: alpha.root, keys: enrolled })
+            yield* trustListIn({ root: beta.root, keys: enrolled })
             const trusted: TrustedKeys = { keys: enrolled }
             // One marker outside both trees: it counts the gate processes that ran, whoever's checkout asked for them.
             const marker = alpha.marker
@@ -594,8 +608,6 @@ describe.concurrent('a worker holding a reviewed checkout', () => {
             const keyA = yield* machineKey({ name: 'vibe-linux-a', home: homeA })
             const keyB = yield* machineKey({ name: 'vibe-linux-b', home: homeB })
             const enrolled = [keyA, keyB].map(machine => ({ name: machine.name, publicKey: machine.publicKey }))
-            // The committed trust list is what `openCache` reads, so the review covers it: the two scratch keys are in
-            // the tree a land or a worker would key, exactly as enrolment by a commit makes them.
             const source = yield* committedSource
             const reviewed = yield* review({
               source,
@@ -604,11 +616,12 @@ describe.concurrent('a worker holding a reviewed checkout', () => {
                 'vitest.config.ts': projectOf(lane),
                 [lane]: passingLane,
                 'src/a.ts': 'export const a = 1\n',
-                'tooling/cache/trusted-keys.json': trustedKeysJson({ keys: enrolled }),
               },
             })
             const alpha = yield* machineOf({ reviewed, key: keyA, home: homeA })
             const beta = yield* machineOf({ reviewed: yield* checkoutAt({ source, sha: reviewed.sha }), key: keyB, home: homeB })
+            yield* trustListIn({ root: alpha.root, keys: enrolled })
+            yield* trustListIn({ root: beta.root, keys: enrolled })
             const run = (machine: Machine) =>
               command({
                 command: 'node',

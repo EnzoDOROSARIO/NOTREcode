@@ -183,13 +183,19 @@ describe('openCache', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
           const host = yield* Host
           const dir = yield* fs.makeTempDirectoryScoped()
-          const cache = yield* openCache({ cwd: '.' }).pipe(
+          const home = yield* fs.makeTempDirectoryScoped()
+          // The trust list is local: an invented machine name with a fresh key, in a scratch installation home.
+          const signer = yield* Stores.generateSigner()
+          yield* fs.writeFileString(path.join(home, 'trusted-keys.json'), JSON.stringify({ keys: [{ name: 'host-a', publicKey: signer.publicKey }] }))
+          const cache = yield* openCache({ cwd: dir }).pipe(
             Effect.provideService(Host, {
               ...host,
               env: Effect.succeed({
                 HOME: '/home/dev',
+                NOTRECODE_HOME: home,
                 NOTRECODE_CACHE_DIR: dir,
                 NOTRECODE_CACHE_URL: 'https://cache.example',
                 NOTRECODE_CACHE_TOKEN: 'token',

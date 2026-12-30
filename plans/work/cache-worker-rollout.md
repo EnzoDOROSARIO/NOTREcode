@@ -1,3 +1,10 @@
+---
+work: plan
+id: cwrk7n2p
+workstream: rcjhw814
+short: CacheWorker
+audience: internal
+---
 # Trusted remote workers on the shared result cache
 
 > **Status: plugin removed 28 December 2026, owner's choice, ask f5t7tjn4.** The `plugins/cache` plugin and its routes are gone. The Worker (`deploy/src/cache-worker.ts`), the `tooling/cache` CLI and the wire API stay; this plan's history is kept.
@@ -303,3 +310,7 @@ costs the next run its hits and nothing else.
 - Read, never edited: `tooling/land/cache.ts` (`openCache`/`passFor`/`recordPass`), `tooling/land/gates.ts`
   (`gateList`/`runGate`), `tooling/cache/{main,cache,store,keys,inputs}.ts`, `packages/runtime/src/cache-mount.ts`,
   `tooling/land/test/cache-remote.system.test.ts`, `plugins/cache/test/cache-route.system.test.ts`.
+
+## Left after the local trust list
+
+- [ ] About 170 files outside the trust list still name real fleet machines (research notes, quarantine, bench READMEs, tests). Replace them with neutral names or read them from local config; never write the names back into a file, mail or commit. Starts from `rg -l` over the repository. ask:wx4hx3xh ^k7m2q4ws

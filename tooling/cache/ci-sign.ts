@@ -16,7 +16,7 @@ import { type Entry, type Signer, Stores } from './store.ts'
  *
  * The one manual step is the owner's: generate the key once with `node tooling/cache/main.ts keygen --name <ci> --write`
  * on a machine that keeps it, put the printed seed in the CI secret named `NOTRECODE_CACHE_SIGNING_KEY` (and the name in
- * `NOTRECODE_CACHE_SIGNER`), and commit its public key to `tooling/cache/trusted-keys.json`.
+ * `NOTRECODE_CACHE_SIGNER`), and list its public key in the trust list (`trusted-keys.json`) of each machine that reads its passes.
  */
 
 const usage = `node tooling/cache/ci-sign.ts
@@ -40,7 +40,7 @@ const signerName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,
 const missingKey = () =>
   new CiSignFailure({
     message: 'this job has no cache signing key, so any pass it stored would be signed by nothing and no gate could accept it',
-    hint: 'Add the CI secret `NOTRECODE_CACHE_SIGNING_KEY` (the base64 seed from `node tooling/cache/main.ts keygen --name <ci> --write`) and `NOTRECODE_CACHE_SIGNER` (that name), and commit its public key to tooling/cache/trusted-keys.json.',
+    hint: 'Add the CI secret `NOTRECODE_CACHE_SIGNING_KEY` (the base64 seed from `node tooling/cache/main.ts keygen --name <ci> --write`) and `NOTRECODE_CACHE_SIGNER` (that name), and list its public key in the trust list (`node tooling/cache/main.ts enroll` on that runner prints it).',
   })
 
 /** A headless writer: the name and seed arrive from the environment, so no file and no prompt is involved. */

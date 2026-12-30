@@ -380,7 +380,7 @@ const verifyManifest = Effect.fn('cache bundle manifest verify')(function* (inpu
   if (!signed)
     return yield* refuse(
       'no trusted key signed this artifact manifest',
-      'A bundle is restored only from a manifest signed by a key in tooling/cache/trusted-keys.json; a key that was revoked stops counting at once.',
+      'A bundle is restored only from a manifest signed by a key in the trust list of this machine (trusted-keys.json); a key that was revoked stops counting at once.',
     )
   if (input.entry.key !== input.key)
     return yield* refuse(

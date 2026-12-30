@@ -15,11 +15,12 @@ import {
   enrollKey,
   generateMachineKey,
   readSignerFile,
+  readTrustedKeys,
   type SignerFile,
   signerFileOf,
   signerOf,
-  trustedKeysFile,
   trustedKeysJson,
+  trustedKeysWriteTarget,
   writeSignerFile,
 } from './keys.ts'
 import { type Signer, type Store, Stores, TrustedKeys } from './store.ts'
@@ -45,15 +46,16 @@ const usage = `node tooling/cache/main.ts <command>
   key <task>                    print a task's key and input count (typecheck: one key per unit)
   keygen [--name <machine>] [--replace] [--print-seed]
                                 make this machine an Ed25519 key, kept 0600 under the local store; prints only the public
-                                half to enrol in tooling/cache/trusted-keys.json. Refuses when the file already holds a
+                                half to enrol with \`enroll --write\`. Refuses when the file already holds a
                                 key: --replace destroys that key (--print-seed: print the seed instead, for
                                 a CI runner's secret store, and write nothing)
   enroll [--name <machine>] [--write]
-                                add this machine's public key to trusted-keys.json (--write edits the file, then commit it)
-  signer                        name this machine's signer and whether trusted-keys.json lists it (a gate hits nothing else)
+                                add this machine's public key to the local trust list (.notrecode/trusted-keys.json in
+                                the checkout, else ~/.notrecode/trusted-keys.json); --write edits the file, nothing is committed
+  signer                        name this machine's signer and whether the trust list lists it (a gate hits nothing else)
 
   --no-read                     run everything, still storing results (the uncached baseline)
-  --trust signed                count only entries a key in trusted-keys.json signed (what a gate uses)
+  --trust signed                count only entries a key in the trust list signed (what a gate uses)
 
 Environment: NOTRECODE_CACHE_DIR (default ~/.cache/notrecode/task-cache), NOTRECODE_CACHE_URLS (an ordered list, or
 NOTRECODE_CACHE_URL for one) + NOTRECODE_CACHE_TOKEN (+ NOTRECODE_CACHE_TEAM) for every Turborepo-API remote (each
@@ -101,8 +103,28 @@ const signerFor = Effect.fn('signer for')(function* (
   return Option.isNone(stored) ? undefined : signerOf(stored.value)
 })
 
+/**
+ * The keys this machine trusts. A missing list trusts nothing, so a gate runs everything, and says once why and what to
+ * run; other commands (`key`, `signer`) stay quiet. A list that does not decode is an error, never an empty trust.
+ */
+const trustedOf = Effect.fn('trusted of')(function* (input: {
+  readonly root: string
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly signed: boolean
+}) {
+  return yield* readTrustedKeys(input).pipe(
+    Effect.catchTag('TrustedKeysMissing', missing =>
+      Effect.gen(function* () {
+        if (input.signed) yield* Console.error(`cache: ${missing.message}; nothing is trusted, so every gate runs. ${missing.hint}`)
+
+        return { keys: [] } satisfies TrustedKeys
+      }),
+    ),
+    Effect.catchTag('TrustedKeysInvalid', invalid => new CacheUsage({ message: invalid.message, hint: invalid.hint })),
+  )
+})
+
 const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>, command?: 'vitest') {
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const config = yield* options
   const host = yield* Host
@@ -125,19 +147,20 @@ const contextOf = Effect.fn('context of')(function* (args: ReadonlyArray<string>
       readTimeoutMs: CacheUrls.readTimeoutOf(environment),
     }),
   ]
-  const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile))
-  const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText)
   const trustFlag = args.indexOf('--trust')
   // A gate sets this in its environment, so a command line that never ran through `tooling/land` cannot weaken it.
-  const signedOnly = (yield* host.env)['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
+  const signedOnly = environment['NOTRECODE_CACHE_SIGNED_ONLY'] === '1'
+  const trust = signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any'
+  const cwd = flag(args, '--root') ?? path.resolve(import.meta.dirname, '../..')
+  const trusted = yield* trustedOf({ root: cwd, env: environment, signed: trust === 'signed' })
 
   return {
-    cwd: flag(args, '--root') ?? path.resolve(import.meta.dirname, '../..'),
+    cwd,
     stores,
-    trust: signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any',
+    trust,
     trusted,
     signer,
-    environment: yield* host.env,
+    environment,
     read: !args.includes('--no-read'),
     frozenInstall,
   } satisfies CacheContext
@@ -188,37 +211,45 @@ const reportTypecheck = Effect.fn('cache report typecheck')(function* (outcome: 
 
 const report = (line: Report) => Console.log(JSON.stringify(line))
 
-/** The trusted-keys file this checkout reviews, and the machine's key file it reads. */
-const filesOf = Effect.fn('files of')(function* () {
+/** The machine's key file it reads. */
+const signerFileFor = Effect.fn('signer file for')(function* () {
   const path = yield* Path.Path
   const config = yield* options
 
-  return {
-    trusted: path.join(import.meta.dirname, trustedKeysFile),
-    signer: config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile,
-  }
+  return config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
 })
 
-/** Writes `trusted-keys.json` with one more public key: a commit is what enrols it, so this only edits the file. */
+/** Adds this machine's public key to the local trust list; nothing is committed, and the file never holds a seed. */
 const enroll = Effect.fn('cache enroll')(function* (args: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const host = yield* Host
-  const files = yield* filesOf()
-  const stored = yield* readSignerFile(files.signer)
+  const environment = yield* host.env
+  const root = flag(args, '--root') ?? path.resolve(import.meta.dirname, '../..')
+  const signerFile = yield* signerFileFor()
+  const stored = yield* readSignerFile(signerFile)
   if (Option.isNone(stored))
-    return yield* new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.' })
+    return yield* new CacheUsage({ message: `no machine key at ${signerFile}`, hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enroll it.' })
   const name = flag(args, '--name') ?? stored.value.name
-  const trusted = yield* fs.readFileString(files.trusted).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))),
-    Effect.orElseSucceed(() => ({ keys: [] })),
+  const target = yield* trustedKeysWriteTarget({ root, env: environment })
+  // A list that exists but does not decode stops the enrolment: writing over it would drop the other machines' keys.
+  const trusted = yield* readTrustedKeys({ root, env: environment }).pipe(
+    Effect.catchTag('TrustedKeysMissing', () => Effect.succeed({ keys: [] } satisfies TrustedKeys)),
+    Effect.catchTag('TrustedKeysInvalid', invalid => new CacheUsage({ message: invalid.message, hint: invalid.hint })),
   )
   const verdict = enrollKey({ trusted, name, publicKey: stored.value.publicKey })
   if (verdict.refused !== undefined) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
-  if (args.includes('--write') && verdict.changed) yield* fs.writeFileString(files.trusted, trustedKeysJson(verdict.trusted))
-  yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: files.trusted } : { enrolled: name, changed: verdict.changed })
+  if (args.includes('--write') && verdict.changed) {
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+    yield* fs.writeFileString(target, trustedKeysJson(verdict.trusted), { mode: 0o600 })
+  }
+  yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: target } : { enrolled: name, changed: verdict.changed })
   if (verdict.changed)
-    yield* Console.error(`Commit ${path.relative(path.resolve(import.meta.dirname, '../..'), files.trusted)} to enrol ${name}; review it like code.`)
+    yield* Console.error(
+      args.includes('--write')
+        ? `Enrolled ${name} in ${target}. Copy the other machines' keys into it, and keep it off the repository.`
+        : `Run again with --write to enrol ${name} in ${target}.`,
+    )
   yield* host.setExitCode(0)
 })
 
@@ -294,15 +325,15 @@ const program = Effect.gen(function* () {
     case 'keygen': {
       const name = machineName(rest, host)
       const generated = yield* generateMachineKey({ name })
-      const files = yield* filesOf()
+      const signerFile = yield* signerFileFor()
       // Only `--print-seed` (a CI runner that keeps the seed in its own secret store) puts the private half on stdout.
       if (rest.includes('--print-seed')) {
         yield* Console.log(JSON.stringify(generated))
         return
       }
       // By default the seed stays in the 0600 file this writes; stdout gets the public half and the path.
-      yield* writeSignerFile({ file: files.signer, signer: generated, replace: rest.includes('--replace') })
-      yield* report({ name: generated.name, publicKey: generated.publicKey, file: files.signer })
+      yield* writeSignerFile({ file: signerFile, signer: generated, replace: rest.includes('--replace') })
+      yield* report({ name: generated.name, publicKey: generated.publicKey, file: signerFile })
       return
     }
     case 'enroll':

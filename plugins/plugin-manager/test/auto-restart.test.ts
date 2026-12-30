@@ -70,7 +70,7 @@ describe('auto-restart after an update', () => {
       const reach = (file: string) => LandPolicy.reachOf({ files: ['plans/x.md', file], hot: false, covers: () => Effect.die('a bundle asks no watcher') })
       for (const tool of [
         'tooling/land-queue/gates-main.ts',
-        'tooling/cache/trusted-keys.json',
+        'tooling/cache/README.md',
         '.github/workflows/ci.yml',
         'knip.jsonc',
         'vitest.config.ts',

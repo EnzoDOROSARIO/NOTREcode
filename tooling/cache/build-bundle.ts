@@ -2,12 +2,12 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
+import { Config, Console, Effect, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { type BundleLane, buildBundle, httpBlobs, lanes, localBlobs } from './bundle-artifacts.ts'
-import { readSignerFile, signerFileOf, signerOf, type SignerFile, trustedKeysFile } from './keys.ts'
-import { type Signer, Stores, TrustedKeys } from './store.ts'
+import { readSignerFile, readTrustedKeys, signerFileOf, signerOf, type SignerFile } from './keys.ts'
+import { type Signer, Stores } from './store.ts'
 import { CacheUrls } from './urls.ts'
 
 const usage = `node tooling/cache/build-bundle.ts <web|cli> --out-dir <new-directory> [--no-read]
@@ -77,7 +77,6 @@ export const bundleStores = (input: {
 const program = Effect.gen(function* () {
   const host = yield* Host
   const environment = yield* host.env
-  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
   const [named, ...rest] = args
@@ -99,20 +98,12 @@ const program = Effect.gen(function* () {
     canWrite: signer !== undefined,
     readTimeoutMs: CacheUrls.readTimeoutOf(environment),
   })
-  const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile)).pipe(
-    Effect.mapError(
-      () =>
-        new BundleUsage({
-          message: `no ${trustedKeysFile} beside this script`,
-          hint: 'Run it from a reviewed checkout: the file a signature is checked against is committed next to tooling/cache.',
-        }),
-    ),
-  )
-  const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText).pipe(
-    Effect.mapError(
-      () =>
-        new BundleUsage({ message: `${trustedKeysFile} does not decode`, hint: 'Fix the file: it is a list of names and public keys, reviewed like code.' }),
-    ),
+  // A signature is checked against this machine's trust list, which is local: no list, no bundle restored from a signer.
+  const trusted = yield* readTrustedKeys({ root: path.resolve(import.meta.dirname, '../..'), env: environment }).pipe(
+    Effect.catchTags({
+      TrustedKeysMissing: missing => new BundleUsage({ message: missing.message, hint: missing.hint }),
+      TrustedKeysInvalid: invalid => new BundleUsage({ message: invalid.message, hint: invalid.hint }),
+    }),
   )
   const outcome = yield* buildBundle({
     lane,

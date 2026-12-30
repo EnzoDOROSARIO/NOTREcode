@@ -1,11 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the land's one cache seam: `gates.ts` keys, looks up, records and opens the store, and its test drives those same steps against a fixture store; folding them into a class would only add a level of nesting between a gate and its key. */
 import { Host } from '@notrecode/host'
-import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
+import { Console, Effect, Layer, Option, Path } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { type CacheContext, taskKey } from '../cache/cache.ts'
 import type { Tree } from '../cache/inputs.ts'
-import { readSignerFile, signerFileOf, signerOf, trustedKeysFile } from '../cache/keys.ts'
+import { readSignerFile, readTrustedKeys, signerFileOf, signerOf } from '../cache/keys.ts'
 import { type Entry, Stores, TrustedKeys } from '../cache/store.ts'
 import { CacheUrls } from '../cache/urls.ts'
 import type { Task } from '../cache/tasks.ts'
@@ -13,7 +13,7 @@ import type { Gate, GateOutcome } from './gates.ts'
 
 /**
  * The land's side of the shared result cache: a gate is turned into a cache task, its key is that task's key, and only a
- * pass a key in `tooling/cache/trusted-keys.json` signed counts. The store is whatever this machine speaks — its own
+ * pass a key in this machine's trust list signed counts. The store is whatever this machine speaks — its own
  * directory, the R2 Worker in `deploy/` or the coordinator `notre serve` hosts — because the wire API is the same
  * Turborepo one (`tooling/cache/store.ts`). A gate never trusts an entry a machine wrote for itself.
  */
@@ -115,25 +115,14 @@ export const recordPass = (input: {
   }).pipe(Effect.provide(dependencies))
 
 /** The enrolled keys, or `None` with the one line that says why a gate cannot trust anything here. */
-const readTrusted = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const file = path.join(import.meta.dirname, '../cache', trustedKeysFile)
-  const decoded = yield* fs
-    .readFileString(file)
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))))
-    .pipe(
-      Effect.map(Option.some),
-      Effect.orElseSucceed(() => Option.none()),
+export const readTrusted = (input: { readonly root: string; readonly env: Readonly<Record<string, string | undefined>> }) => {
+  const off = (error: { readonly message: string; readonly hint: string }) =>
+    Console.error(`land: result cache off: ${error.message}, so no pass could be trusted; every gate runs. ${error.hint}`).pipe(
+      Effect.as(Option.none<TrustedKeys>()),
     )
-  if (Option.isNone(decoded)) {
-    yield* Console.error(
-      `land: result cache off: ${file} does not decode, so no pass could be trusted; every gate runs. Make one with \`node tooling/cache/main.ts keygen\` then \`node tooling/cache/main.ts enroll --write\`.`,
-    )
-  }
 
-  return decoded
-})
+  return readTrustedKeys(input).pipe(Effect.map(Option.some), Effect.catchTags({ TrustedKeysMissing: off, TrustedKeysInvalid: off }))
+}
 
 /**
  * The cache this machine reads and writes, in `signed` trust because a gate is what reads it. It is built from the same
@@ -154,7 +143,7 @@ export const openCache = Effect.fn('cache open')(function* (input: { readonly cw
   const seed = environment['NOTRECODE_CACHE_SIGNING_KEY'] ?? ''
   const name = environment['NOTRECODE_CACHE_SIGNER'] ?? ''
   const signer = (seed !== '' && name !== '' ? Stores.signerFromSeed({ name, seed }) : undefined) ?? Option.getOrUndefined(Option.map(stored, signerOf))
-  const trusted = yield* readTrusted
+  const trusted = yield* readTrusted({ root: input.cwd, env: environment })
   if (Option.isNone(trusted)) return Option.none<CacheContext>()
   const local = dir === '' ? path.join(home, '.cache/notrecode/task-cache') : dir
   const remote = CacheUrls.remoteStores({

@@ -181,7 +181,7 @@ const unit = (input: { readonly root: string; readonly environment: Readonly<Rec
 /**
  * One lane on one checkout: the receipt, or the refusal. `root` is the checkout the worker holds, `sha` the pin its
  * launcher named. The three optional fields exist for a test that must not run the repository's static gates in full and
- * cannot rewrite the committed trust list; a launcher sets none of them.
+ * cannot rewrite this machine's trust list; a launcher sets none of them.
  */
 export const workerRun = Effect.fn('worker run')(function* (input: {
   readonly root: string

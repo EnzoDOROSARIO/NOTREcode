@@ -18,16 +18,16 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
 `vitest` prints `{"failing":"<file>"}` on stderr as each red file ends; its JSON report on stdout comes when the whole batch
 ended and its passes are stored.
 
-| Flag                         | Effect                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------- |
-| `--no-read`                  | run everything, still storing passes (the uncached baseline)                                |
-| `--trust signed`             | count only entries signed by a key in `trusted-keys.json` (what a gate must use)            |
-| `--since <24h\|7d\|instant>` | `audit` only the passes earned at or after this moment (`7d`, `30m`, or an ISO instant)     |
-| `--frozen-install`           | `vitest`: this run installed from the frozen lockfile itself, so its passes may be shared   |
-| `--unsigned`                 | `vitest`: never read the signing key, keep passes beside the store, for runs no gate trusts |
-| `--root <checkout>`          | `vitest`: run another checkout than this tool's own                                         |
-| `--pool=<name>`              | `vitest`: another Vitest pool than the project's; its passes are not kept, its reds are     |
-| `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)            |
+| Flag                         | Effect                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `--no-read`                  | run everything, still storing passes (the uncached baseline)                                    |
+| `--trust signed`             | count only entries signed by a key in the trust list `trusted-keys.json` (what a gate must use) |
+| `--since <24h\|7d\|instant>` | `audit` only the passes earned at or after this moment (`7d`, `30m`, or an ISO instant)         |
+| `--frozen-install`           | `vitest`: this run installed from the frozen lockfile itself, so its passes may be shared       |
+| `--unsigned`                 | `vitest`: never read the signing key, keep passes beside the store, for runs no gate trusts     |
+| `--root <checkout>`          | `vitest`: run another checkout than this tool's own                                             |
+| `--pool=<name>`              | `vitest`: another Vitest pool than the project's; its passes are not kept, its reds are         |
+| `--drop`                     | `audit` also deletes each disagreeing entry from every store (never the default)                |
 
 | Variable                                                                | Meaning                                                                                                                                                                                                                                                       |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -152,8 +152,8 @@ all run cold.
 3. **A frozen install at that SHA** (`pnpm install --frozen-lockfile`): the key hashes `node_modules/.pnpm/lock.yaml`,
    so a warm cache is only reusable by a machine whose dependency tree is the reviewed one.
 4. **Its own signing key**, generated as that account (`node tooling/cache/main.ts keygen`), kept `0600` and
-   outside the tree (`NOTRECODE_CACHE_SIGNER_FILE`), its public half enrolled by a commit to `trusted-keys.json` that is
-   reviewed like code. The seed never enters argv, a task payload or a log.
+   outside the tree (`NOTRECODE_CACHE_SIGNER_FILE`), its public half listed in this machine's trust list (`trusted-keys.json`,
+   kept outside the repository: `.notrecode/` in the checkout or `~/.notrecode/`). The seed never enters argv, a task payload or a log.
 5. **A scoped token** for the existing coordinator or R2 API (`NOTRECODE_CACHE_URLS`, `NOTRECODE_CACHE_TOKEN`): a cache write
    token of the installation's own, never the owner credential, which reaches `@ui` and `@admin`.
 6. **Trusted checkouts only.** Vitest runs in a child that is not handed the key, but under the same account, which can read the key file: this lane is not a sandbox.

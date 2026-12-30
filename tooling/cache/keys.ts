@@ -1,17 +1,18 @@
 /* oxlint-disable antislop/no-export-bag -- one key module: the CLI, the store and the tests share these seven steps, and splitting them would thread a path through every caller. */
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type Signer, Stores, type TrustedKeys } from './store.ts'
+import { type Signer, Stores, TrustedKeys } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 
 /**
  * Per-machine signing keys. Each machine generates one Ed25519 seed with `keygen` and keeps it outside the repository
- * (0600, under the local store's directory by default); the public half is enrolled by a commit to
- * `tooling/cache/trusted-keys.json`, which is reviewed like code. A reader in `--trust signed` mode (a gate) accepts an
+ * (0600, under the local store's directory by default); the public half is listed in the trust file `trusted-keys.json`,
+ * which lives outside the repository (see `readTrustedKeys`). A reader in `--trust signed` mode (a gate) accepts an
  * entry only when a listed key signed exactly these bytes, so a leaked upload token or a compromised bucket cannot plant
  * a green, and a signature cannot be moved from one key to another: the signer's name is inside the signed bytes.
  *
- * Enrolment is a commit, and revocation is a commit removing the key: entries signed by a removed key stop counting at
- * once, everywhere, without touching the entries themselves.
+ * Enrolment is an edit to that local file, and revocation is removing the key from it: entries signed by a removed key
+ * stop counting at once, on this machine, without touching the entries themselves.
  */
 
 /** One machine's key file: the seed is the secret, so the file is written 0600 and never printed. */
@@ -112,7 +113,80 @@ export const generateMachineKey = (input: { readonly name: string }) =>
 /** The signer a store and an upload use, from the key file: no seed ever passed through a command line or a log. */
 export const signerOf = (signer: SignerFile): Signer => Stores.signerFromSeed({ name: signer.name, seed: signer.seed })
 
-export const trustedKeysFile = 'trusted-keys.json'
+const trustedKeysFile = 'trusted-keys.json'
+
+/**
+ * The machine names and public keys this machine trusts. Local, never committed: the repository holds no machine name.
+ * The checkout's `.notrecode/trusted-keys.json` wins when it exists, else `$NOTRECODE_HOME/trusted-keys.json` (the
+ * installation home, `~/.notrecode` by default), so one file serves every workspace on the machine.
+ */
+const trustedKeysFiles = (input: { readonly root: string; readonly env: Readonly<Record<string, string | undefined>>; readonly path: Path.Path }) => {
+  const workspace = input.path.join(input.root, '.notrecode', trustedKeysFile)
+  const home = installationHomeOf({ env: input.env, path: input.path })
+  // The installation's own file is the one a new enrolment writes when neither exists yet.
+  const user = home === undefined ? workspace : input.path.join(home, trustedKeysFile)
+
+  return { files: home === undefined ? [workspace] : [workspace, user], created: user }
+}
+
+/** The file `enroll --write` edits: the one `readTrustedKeys` reads, else the installation's own. */
+export const trustedKeysWriteTarget = Effect.fn('trusted keys write target')(function* (input: {
+  readonly root: string
+  readonly env: Readonly<Record<string, string | undefined>>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const { files, created } = trustedKeysFiles({ ...input, path })
+  for (const file of files) if (yield* fs.exists(file)) return file
+
+  return created
+})
+
+export class TrustedKeysMissing extends Schema.TaggedError<TrustedKeysMissing>()('TrustedKeysMissing', {
+  files: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class TrustedKeysInvalid extends Schema.TaggedError<TrustedKeysInvalid>()('TrustedKeysInvalid', {
+  file: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The setup step: one command makes this machine's own line, and the others are added from their own output. */
+const trustedKeysHint = (created: string) =>
+  `Run \`node tooling/cache/main.ts enroll --write\` on this machine: it writes ${created} with this machine's public key. Then add each other machine's name and public key to that file, copied from its own \`enroll\` output. The file holds names and public keys only, never a seed.`
+
+/** The enrolled keys, read from the first trust file that exists; a missing or undecodable file names the setup step. */
+export const readTrustedKeys = Effect.fn('trusted keys read')(function* (input: {
+  readonly root: string
+  readonly env: Readonly<Record<string, string | undefined>>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const { files, created } = trustedKeysFiles({ ...input, path })
+  for (const file of files) {
+    if (!(yield* fs.exists(file))) continue
+    const text = yield* fs.readFileString(file)
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(text).pipe(
+      Effect.mapError(
+        error =>
+          new TrustedKeysInvalid({
+            file,
+            message: `${file} does not decode: ${error.message}`,
+            hint: `Run \`node tooling/cache/main.ts enroll --write\` into a new file, after moving ${file} aside: the decoded names are the ones to re-add by hand.`,
+          }),
+      ),
+    )
+  }
+
+  return yield* new TrustedKeysMissing({
+    files,
+    message: `no trusted keys file: none of ${files.join(', ')} exists`,
+    hint: trustedKeysHint(created),
+  })
+})
 
 /**
  * The trusted keys after enrolling this machine's public key, sorted by name. Enrolling a name that is already listed

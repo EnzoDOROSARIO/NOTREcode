@@ -19,8 +19,8 @@ import { type Gate, type GateOutcome, Gates } from '../gates.ts'
  * so "B did not run typecheck" is a fact about a process, not a line this tool printed about itself.
  *
  * The contexts are built from `tooling/cache/keys.ts` rather than from `openCache`, because `openCache` reads the
- * committed `tooling/cache/trusted-keys.json` by a path relative to this checkout: a scratch fleet's fixture cannot
- * replace it. Everything below the key file (signing, lookup, trust, the platform in the key) is the product's own code.
+ * machine's own trust list (`.notrecode/` in the checkout or the installation home): a scratch fleet's fixture cannot
+ * replace the one a real machine holds. Everything below the key file (signing, lookup, trust, the platform in the key) is the product's own code.
  */
 
 const layer = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto, Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)))
