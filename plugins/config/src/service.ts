@@ -123,10 +123,7 @@ const requiredNote = 'On because a plugin that is on requires it.'
  * The switches of the request as the boot reads them: each built-in's explicit `enabled` and its `config`, as resolved
  * for this request. Only what a person or a profile set is explicit; the rest is each entry's own default.
  */
-const requestSwitches = (
-  builtins: ReadonlyArray<BuiltinPlugin>,
-  setting: (key: string) => EffectiveSetting | undefined,
-): BuiltinSwitchRecord =>
+const requestSwitches = (builtins: ReadonlyArray<BuiltinPlugin>, setting: (key: string) => EffectiveSetting | undefined): BuiltinSwitchRecord =>
   Object.fromEntries(
     builtins.map(entry => {
       const enabled = setting(`${entry.id}.enabled`)
