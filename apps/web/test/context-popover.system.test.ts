@@ -41,11 +41,21 @@ describe('web: the context ring’s popover', () => {
             yield* openSheet
             yield* seeVisible(page, '#context-sheet', 10_000)
             const placed = yield* Effect.promise(() =>
-              page.evaluate(() => {
+              page.evaluate(async () => {
+                // The kit places the sheet once before it knows its size and moves it a frame later: measure it once it holds.
+                const top = () => document.getElementById('context-sheet')?.getBoundingClientRect().top
+                const frame = () => new Promise(done => requestAnimationFrame(done))
+                for (let last = Number.NaN, held = 0, frames = 0; held < 2 && frames < 600; frames += 1) {
+                  await frame()
+                  const now = top() ?? Number.NaN
+                  held = now === last ? held + 1 : 0
+                  last = now
+                }
                 const sheet = document.getElementById('context-sheet')
                 const box = sheet?.getBoundingClientRect()
                 const ring = document.getElementById('context-meter')?.getBoundingClientRect()
                 return {
+                  edges: `${String(box?.left)} to ${String(box?.right)} of ${String(globalThis.innerWidth)} wide, ${String(box?.top)} to ${String(box?.bottom)} of ${String(globalThis.innerHeight)} high`,
                   gap: box === undefined || ring === undefined ? -1 : ring.top - box.bottom,
                   topLayer: sheet?.closest('dialog')?.matches(':modal, :popover-open, [open]') === true,
                   inside: box !== undefined && box.left >= 0 && box.right <= globalThis.innerWidth && box.top >= 0 && box.bottom <= globalThis.innerHeight,
@@ -53,7 +63,7 @@ describe('web: the context ring’s popover', () => {
               }),
             )
             assert.isTrue(placed.topLayer, 'the sheet sits in the top layer, not inside the composer card')
-            assert.isTrue(placed.inside, 'the sheet stays inside the window')
+            assert.isTrue(placed.inside, `the sheet stays inside the window (${viewport.name}: ${placed.edges})`)
             // Owner 2026-12-11: the sheet hung off the composer card, far above the ring that opened it.
             assert.isAtLeast(placed.gap, 0, `the sheet opens above the ring (${viewport.name})`)
             assert.isAtMost(placed.gap, 16, `the sheet opens right above the ring, ${String(placed.gap)} px away (${viewport.name})`)
