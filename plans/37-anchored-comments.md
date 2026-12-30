@@ -38,24 +38,24 @@ job (backlog, team; see plan 34 D3); reviews' line comments are already annotati
 
 ## 4. Decisions
 
-| Id  | Decision                                                                                       | Status      |
-| --- | ---------------------------------------------------------------------------------------------- | ----------- |
-| AC1 | One comments store; plugins declare anchor kinds instead of tables                             | `CANDIDATE` |
-| AC2 | A comment belongs to an owner scope (thread, project, installation); `thread` becomes optional | `CANDIDATE` |
+| Id  | Decision                                                                                                                                                                                                                                                                                              | Status      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| AC1 | One comments store; plugins declare anchor kinds instead of tables                                                                                                                                                                                                                                    | `CANDIDATE` |
+| AC2 | A comment belongs to an owner scope (thread, project, installation); `thread` becomes optional                                                                                                                                                                                                        | `CANDIDATE` |
 | AC3 | Comments are agent tools already (`plugins/comments/src/exposures.ts:20`): an agent lists them through the tool with its caller's read rights. `toAgent` decides only whether a new comment of that kind is pushed into a running agent's context. Review line comments are annotations, not comments | `CANDIDATE` |
-| AC4 | Annotations stay separate (plan 34 D4)                                                         | `CANDIDATE` |
-| AC5 | A comment on a moved or deleted thing is kept and shown with its last excerpt (rule 17)        | `CANDIDATE` |
+| AC4 | Annotations stay separate (plan 34 D4)                                                                                                                                                                                                                                                                | `CANDIDATE` |
+| AC5 | A comment on a moved or deleted thing is kept and shown with its last excerpt (rule 17)                                                                                                                                                                                                               | `CANDIDATE` |
 
 ## 5. Slices
 
-| Slice | What                                                                                       | Proof                                                                                                                                  |
-| ----- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| C1    | Anchor-kind registry; message, tool call and file line re-declared through it | existing comments tests green; a unit test declares a new kind from a test plugin and adds, lists and resolves a comment on it; a comment on a kind without `toAgent` is never pushed into a run, and the list tool refuses an agent whose caller has no read right |
-| C2    | Owner scope: comments on project and installation owners, rights from the owner | unit: a project member comments on a project board shape; a stranger is refused; a forged owner in the call is refused; a member removed mid-session can no longer list; a thread comment works as before |
-| C3    | Metadata and filter; a unique index on a kind's declared key field (backlog's `(source, external_id)`) | unit: list by metadata field returns only matching threads; a second comment with the same declared key is refused |
-| C4    | Moved and gone anchors (text anchors after plan 39 T1, as relative positions) | unit: the target is deleted, the comment lists as gone with its excerpt; a file line re-resolves after an edit above it |
-| C5    | Anchor kinds for shared values (`panel`, board shape, card) and the kit's comment pin       | web-testing: pin on a board shape, reply, resolve; desktop and 390 px screenshots; two panels of one kind keep their own open pin       |
-| C6    | Owner-hosted comments across installations                                                  | system test on a fleet host: a guest comments on a host thing; the row lives on the host                                               |
+| Slice | What                                                                                                   | Proof                                                                                                                                                                                                                                                               |
+| ----- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1    | Anchor-kind registry; message, tool call and file line re-declared through it                          | existing comments tests green; a unit test declares a new kind from a test plugin and adds, lists and resolves a comment on it; a comment on a kind without `toAgent` is never pushed into a run, and the list tool refuses an agent whose caller has no read right |
+| C2    | Owner scope: comments on project and installation owners, rights from the owner                        | unit: a project member comments on a project board shape; a stranger is refused; a forged owner in the call is refused; a member removed mid-session can no longer list; a thread comment works as before                                                           |
+| C3    | Metadata and filter; a unique index on a kind's declared key field (backlog's `(source, external_id)`) | unit: list by metadata field returns only matching threads; a second comment with the same declared key is refused                                                                                                                                                  |
+| C4    | Moved and gone anchors (text anchors after plan 39 T1, as relative positions)                          | unit: the target is deleted, the comment lists as gone with its excerpt; a file line re-resolves after an edit above it                                                                                                                                             |
+| C5    | Anchor kinds for shared values (`panel`, board shape, card) and the kit's comment pin                  | web-testing: pin on a board shape, reply, resolve; desktop and 390 px screenshots; two panels of one kind keep their own open pin                                                                                                                                   |
+| C6    | Owner-hosted comments across installations                                                             | system test on a fleet host: a guest comments on a host thing; the row lives on the host                                                                                                                                                                            |
 
 Moving backlog and team comments onto this is plan 41 R4 and R6 (reviews has none left).
 
@@ -65,12 +65,12 @@ Comment reactions and emoji; email digests; comments inside rich text formatting
 
 ## 7. References studied
 
-| Reference                          | What we take                                                                        | Source                                                                                         |
-| ---------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Liveblocks Comments (leader)       | Threads with metadata, filter by metadata, resolve, mentions, notifications by webhook | read: liveblocks.io/docs/products/comments and the React API reference (2026-12-30)           |
-| Figma comments (leader)            | A pin on a node that follows it; resolved threads hidden by default                 | _(recall)_                                                                                     |
-| GitHub review comments (leader)    | A comment on a line of a revision, "outdated" when the line changed                 | _(recall)_                                                                                     |
-| Our `comments` plugin (open source, ours) | Anchor kind + id + excerpt, replies, resolve, edits                          | `plugins/comments/src/store.ts:18-60`                                                          |
+| Reference                                 | What we take                                                                           | Source                                                                              |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Liveblocks Comments (leader)              | Threads with metadata, filter by metadata, resolve, mentions, notifications by webhook | read: liveblocks.io/docs/products/comments and the React API reference (2026-12-30) |
+| Figma comments (leader)                   | A pin on a node that follows it; resolved threads hidden by default                    | _(recall)_                                                                          |
+| GitHub review comments (leader)           | A comment on a line of a revision, "outdated" when the line changed                    | _(recall)_                                                                          |
+| Our `comments` plugin (open source, ours) | Anchor kind + id + excerpt, replies, resolve, edits                                    | `plugins/comments/src/store.ts:18-60`                                               |
 
 ## Council
 
@@ -79,9 +79,9 @@ Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds k
 planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
 the skill's bar, so these scores wait on one Flash round.
 
-| Round                     | Opus | Astra | Median |
-| ------------------------- | ---- | ----- | ------ |
-| 1 (first draft)           | 7    | 7     | 7    |
-| 2 (round 1 folded in)     | 7    | 7     | 7    |
+| Round                 | Opus | Astra | Median |
+| --------------------- | ---- | ----- | ------ |
+| 1 (first draft)       | 7    | 7     | 7      |
+| 2 (round 1 folded in) | 7    | 7     | 7      |
 
 Every round-2 finding was checked against the code and folded in this revision. Open: anchor kinds for text (C4) wait on plan 39 T1; the unique key of C3 is the only new constraint.

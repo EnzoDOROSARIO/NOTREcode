@@ -31,22 +31,22 @@ the answer to that finding.
 
 ## 4. Decisions
 
-| Id  | Decision                                                                          | Status      |
-| --- | --------------------------------------------------------------------------------- | ----------- |
-| ST1 | Text is plain text (`Y.Text` without formatting) in this plan                     | `CANDIDATE` |
-| ST2 | Yjs stays the library (installed, used, works on every runtime we target)         | `CANDIDATE` |
-| ST3 | Agents never see Yjs: they read and write plain text through the same operations  | `CANDIDATE` |
-| ST4 | A text key's size limit is a setting of the kind, with a recovery message         | `CANDIDATE` |
+| Id  | Decision                                                                         | Status      |
+| --- | -------------------------------------------------------------------------------- | ----------- |
+| ST1 | Text is plain text (`Y.Text` without formatting) in this plan                    | `CANDIDATE` |
+| ST2 | Yjs stays the library (installed, used, works on every runtime we target)        | `CANDIDATE` |
+| ST3 | Agents never see Yjs: they read and write plain text through the same operations | `CANDIDATE` |
+| ST4 | A text key's size limit is a setting of the kind, with a recovery message        | `CANDIDATE` |
 
 ## 5. Slices
 
-| Slice | What                                                                       | Proof                                                                                                                                    |
-| ----- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| T1    | `SharedText` key type, server Yjs document per key in the engine log        | unit: two clients insert at the same spot concurrently, both words survive in the same order on both and on a fresh read                  |
-| T2    | View binding and kit input/textarea; caret in the presence room (after plan 36 P1 and P6) | web-testing: two tabs type at once, no word lost, carets drawn; 390 px screenshot |
+| Slice | What                                                                                                                                                                                                                                              | Proof                                                                                                                                                                         |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1    | `SharedText` key type, server Yjs document per key in the engine log                                                                                                                                                                              | unit: two clients insert at the same spot concurrently, both words survive in the same order on both and on a fresh read                                                      |
+| T2    | View binding and kit input/textarea; caret in the presence room (after plan 36 P1 and P6)                                                                                                                                                         | web-testing: two tabs type at once, no word lost, carets drawn; 390 px screenshot                                                                                             |
 | T3    | Agent writes on text keys as a delta against the revision the agent read (a base revision); a write on a stale base is diffed against that base and rebased by Yjs, never as one span against the current text (`text-diff.ts` replaces one span) | unit: a person's pending insert and an agent's rewrite of another paragraph both survive; a stale rewrite made from an older revision does not erase an insert accepted since |
-| T4    | Pages' text fields switch to `SharedText` (`plugins/artifacts/src/pages.ts`) | migration test: an existing page's JSON string reads back as the same text                                                               |
-| T5    | Offline merge                                                              | unit: client A edits offline, B edits online, A reconnects, both edits kept                                                              |
+| T4    | Pages' text fields switch to `SharedText` (`plugins/artifacts/src/pages.ts`)                                                                                                                                                                      | migration test: an existing page's JSON string reads back as the same text                                                                                                    |
+| T5    | Offline merge                                                                                                                                                                                                                                     | unit: client A edits offline, B edits online, A reconnects, both edits kept                                                                                                   |
 
 ## 6. Out of scope
 
@@ -54,12 +54,12 @@ Rich text and ProseMirror; Markdown-aware merging; comments inside text (anchori
 
 ## 7. References studied
 
-| Reference                       | What we take                                                     | Source                                                                       |
-| ------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Liveblocks LiveText / Yjs (leader) | A text type inside a room's storage, undoable through history | read: Liveblocks React API reference, History section (2026-12-30)           |
-| Google Docs, Figma text (leaders) | Carets with names, no lost words                               | _(recall)_                                                                   |
-| Yjs (open source)               | `Y.Text`, updates, `RelativePosition`, `UndoManager`              | read: `node_modules/.pnpm/yjs@13.6.33/node_modules/yjs/dist/src/utils/*.d.ts` |
-| Our drafts                      | Server deltas from a diff, snapshots, compaction                 | `plugins/drafts/src/store.ts`, `text-diff.ts`                                |
+| Reference                          | What we take                                                  | Source                                                                        |
+| ---------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Liveblocks LiveText / Yjs (leader) | A text type inside a room's storage, undoable through history | read: Liveblocks React API reference, History section (2026-12-30)            |
+| Google Docs, Figma text (leaders)  | Carets with names, no lost words                              | _(recall)_                                                                    |
+| Yjs (open source)                  | `Y.Text`, updates, `RelativePosition`, `UndoManager`          | read: `node_modules/.pnpm/yjs@13.6.33/node_modules/yjs/dist/src/utils/*.d.ts` |
+| Our drafts                         | Server deltas from a diff, snapshots, compaction              | `plugins/drafts/src/store.ts`, `text-diff.ts`                                 |
 
 ## Council
 
@@ -68,9 +68,9 @@ Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds k
 planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
 the skill's bar, so these scores wait on one Flash round.
 
-| Round                     | Opus | Astra | Median |
-| ------------------------- | ---- | ----- | ------ |
-| 1 (first draft)           | 7    | 6     | 6.5    |
-| 2 (round 1 folded in)     | 7    | 8     | 7.5    |
+| Round                 | Opus | Astra | Median |
+| --------------------- | ---- | ----- | ------ |
+| 1 (first draft)       | 7    | 6     | 6.5    |
+| 2 (round 1 folded in) | 7    | 8     | 7.5    |
 
 Every round-2 finding was checked against the code and folded in this revision. Open: T3's base revision and the opt-in compaction depend on 38; a stale-base test is the falsifier.

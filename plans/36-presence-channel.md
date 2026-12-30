@@ -38,25 +38,25 @@ a Yjs relative position, a selection id), replaced whole, never stored, gone whe
 
 ## 4. Decisions
 
-| Id  | Decision                                                                                                       | Status      |
-| --- | -------------------------------------------------------------------------------------------------------------- | ----------- |
-| PC1 | Presence lives in the `presence` plugin; rooms are its generalisation, not a new plugin                        | `CANDIDATE` |
-| PC2 | A room kind declares its value and event Schemas as data; undeclared kinds get a generic point-or-null value   | `CANDIDATE` |
-| PC3 | Presence values are never stored and never enter an agent's context; an agent reads them only by asking        | `CANDIDATE` |
-| PC4 | Rate: latest value only, at most 10 per second per connection, configurable per room kind                      | `CANDIDATE` |
-| PC5 | Agents appear through server-side presence with a TTL; a run that ends leaves at once                          | `CANDIDATE` |
-| PC6 | Following stays a presence feature (`followedIn` moves from the shared-panel client into `openRoom`)          | `CANDIDATE` |
+| Id  | Decision                                                                                                     | Status      |
+| --- | ------------------------------------------------------------------------------------------------------------ | ----------- |
+| PC1 | Presence lives in the `presence` plugin; rooms are its generalisation, not a new plugin                      | `CANDIDATE` |
+| PC2 | A room kind declares its value and event Schemas as data; undeclared kinds get a generic point-or-null value | `CANDIDATE` |
+| PC3 | Presence values are never stored and never enter an agent's context; an agent reads them only by asking      | `CANDIDATE` |
+| PC4 | Rate: latest value only, at most 10 per second per connection, configurable per room kind                    | `CANDIDATE` |
+| PC5 | Agents appear through server-side presence with a TTL; a run that ends leaves at once                        | `CANDIDATE` |
+| PC6 | Following stays a presence feature (`followedIn` moves from the shared-panel client into `openRoom`)         | `CANDIDATE` |
 
 ## 5. Slices
 
-| Slice | What                                                                              | Proof                                                                                                                                       |
-| ----- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1    | Rooms, join/set/leave/watch, value Schema per room kind, coalescing, rights from the owner; values cross processes on one home through `@notrecode/events-bus`, membership through the lease table P4 keeps | unit with `TestClock`: 50 sets in one second reach the other session as at most 10, the last one included; a value that fails the Schema is refused; a watch without read rights is refused and a right revoked mid-watch ends it. Two-process test on a fleet host: two server processes on one home see each other's sessions |
-| P2    | Broadcast events                                                                  | unit: an event reaches every other connection once and is not in any read afterwards                                                        |
-| P3    | Agent presence with TTL                                                           | unit: a run joins, shows with its agent name, leaves when the run ends and after its TTL with `TestClock`                                   |
-| P4    | Thread leases become the `thread` room. Leases are SQLite rows today (`presence_leases`, `plugins/presence/src/store.ts:24`) so several processes on one home share them: the room keeps that table as its cross-process store, values stay out of it (PC3) | the existing presence tests stay green; one new test reads the same list through `presence.room.watch`; the two-process test of P1 passes on leases |
-| P5    | One federation forwarder for rooms; `remote-presence.ts`' lease case goes. `drafts.cursor` keeps its forwarding in `remote-drafts.ts:31` until plan 41 R1 moves its callers in one change | system test on a fleet host: a guest installation's cursor reaches the host room; a hidden guest sends nothing; a co-editor across installations still shows typing and a remote caret |
-| P6    | `openRoom` and the kit's cursor overlay and face stack                            | web-testing: two panels of the same kind keep separate rooms (Writing plugins 7); keyboard-only follow and unfollow; 390 px screenshots      |
+| Slice | What                                                                                                                                                                                                                                                        | Proof                                                                                                                                                                                                                                                                                                                           |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1    | Rooms, join/set/leave/watch, value Schema per room kind, coalescing, rights from the owner; values cross processes on one home through `@notrecode/events-bus`, membership through the lease table P4 keeps                                                 | unit with `TestClock`: 50 sets in one second reach the other session as at most 10, the last one included; a value that fails the Schema is refused; a watch without read rights is refused and a right revoked mid-watch ends it. Two-process test on a fleet host: two server processes on one home see each other's sessions |
+| P2    | Broadcast events                                                                                                                                                                                                                                            | unit: an event reaches every other connection once and is not in any read afterwards                                                                                                                                                                                                                                            |
+| P3    | Agent presence with TTL                                                                                                                                                                                                                                     | unit: a run joins, shows with its agent name, leaves when the run ends and after its TTL with `TestClock`                                                                                                                                                                                                                       |
+| P4    | Thread leases become the `thread` room. Leases are SQLite rows today (`presence_leases`, `plugins/presence/src/store.ts:24`) so several processes on one home share them: the room keeps that table as its cross-process store, values stay out of it (PC3) | the existing presence tests stay green; one new test reads the same list through `presence.room.watch`; the two-process test of P1 passes on leases                                                                                                                                                                             |
+| P5    | One federation forwarder for rooms; `remote-presence.ts`' lease case goes. `drafts.cursor` keeps its forwarding in `remote-drafts.ts:31` until plan 41 R1 moves its callers in one change                                                                   | system test on a fleet host: a guest installation's cursor reaches the host room; a hidden guest sends nothing; a co-editor across installations still shows typing and a remote caret                                                                                                                                          |
+| P6    | `openRoom` and the kit's cursor overlay and face stack                                                                                                                                                                                                      | web-testing: two panels of the same kind keep separate rooms (Writing plugins 7); keyboard-only follow and unfollow; 390 px screenshots                                                                                                                                                                                         |
 
 Moving `drafts.cursor` and `sharedPanels.look`/`show` onto rooms is plan 41 R1–R2.
 
@@ -66,12 +66,12 @@ Voice and video; storing presence; iframe panels (shared panels slice 6, another
 
 ## 7. References studied
 
-| Reference                        | What we take                                                                                         | Source                                                                                    |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Liveblocks Presence (leader)     | Typed JSON per connection, replaced on update, gone on disconnect; server-side agent presence with a TTL | read: liveblocks.io/docs/products/sync/presence (2026-12-30)                              |
-| Liveblocks Broadcast (leader)    | Ephemeral events to the room, server events have no user                                            | read: liveblocks.io/docs/api-reference/liveblocks-react (useBroadcastEvent, 2026-12-30)   |
-| Figma multiplayer (leader)       | Cursors with names, click a face to follow until you move                                           | _(recall)_                                                                                |
-| y-protocols awareness (open source) | Per-client state with a timeout, removed on disconnect                                           | _(recall)_: not installed here; Yjs `RelativePosition` read in `node_modules/.pnpm/yjs@13.6.33` |
+| Reference                           | What we take                                                                                             | Source                                                                                          |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Liveblocks Presence (leader)        | Typed JSON per connection, replaced on update, gone on disconnect; server-side agent presence with a TTL | read: liveblocks.io/docs/products/sync/presence (2026-12-30)                                    |
+| Liveblocks Broadcast (leader)       | Ephemeral events to the room, server events have no user                                                 | read: liveblocks.io/docs/api-reference/liveblocks-react (useBroadcastEvent, 2026-12-30)         |
+| Figma multiplayer (leader)          | Cursors with names, click a face to follow until you move                                                | _(recall)_                                                                                      |
+| y-protocols awareness (open source) | Per-client state with a timeout, removed on disconnect                                                   | _(recall)_: not installed here; Yjs `RelativePosition` read in `node_modules/.pnpm/yjs@13.6.33` |
 
 ## Council
 
@@ -80,9 +80,9 @@ Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds k
 planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
 the skill's bar, so these scores wait on one Flash round.
 
-| Round                     | Opus | Astra | Median |
-| ------------------------- | ---- | ----- | ------ |
-| 1 (first draft)           | 6    | 8     | 7    |
-| 2 (round 1 folded in)     | 7    | 8     | 7.5    |
+| Round                 | Opus | Astra | Median |
+| --------------------- | ---- | ----- | ------ |
+| 1 (first draft)       | 6    | 8     | 7      |
+| 2 (round 1 folded in) | 7    | 8     | 7.5    |
 
 Every round-2 finding was checked against the code and folded in this revision. Open: how rooms behave when several server processes share one home rests on P1's two-process test on a fleet host; no seat had a cheaper falsifier.

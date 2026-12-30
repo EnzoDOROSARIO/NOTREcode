@@ -33,24 +33,24 @@ snapshots (`plugins/drafts/src/store.ts:43`).
 
 ## 4. Decisions
 
-| Id  | Decision                                                                          | Status      |
-| --- | --------------------------------------------------------------------------------- | ----------- |
-| SH1 | Undo is a new change, never a deletion of history                                 | `CANDIDATE` |
-| SH2 | Undo covers only the caller's own changes; an agent run's batch can be reverted by people with write rights | `CANDIDATE` |
-| SH3 | 500 ms grouping by default, configurable per kind                                 | `CANDIDATE` |
+| Id  | Decision                                                                                                                                                          | Status      |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| SH1 | Undo is a new change, never a deletion of history                                                                                                                 | `CANDIDATE` |
+| SH2 | Undo covers only the caller's own changes; an agent run's batch can be reverted by people with write rights                                                       | `CANDIDATE` |
+| SH3 | 500 ms grouping by default, configurable per kind                                                                                                                 | `CANDIDATE` |
 | SH4 | History is kept until an opt-in compaction; compaction previews first. A history starts on the engine: what a pruned log (drafts) already dropped is not invented | `CANDIDATE` |
-| SH5 | Spaces revisions move onto this history (plan 41 R7); draft snapshots stay compaction state | `CANDIDATE` |
+| SH5 | Spaces revisions move onto this history (plan 41 R7); draft snapshots stay compaction state                                                                       | `CANDIDATE` |
 
 ## 5. Slices
 
-| Slice | What                                                       | Proof                                                                                                                                          |
-| ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| H1    | Tests and exposes the inverse plan 35 S2 stores (one inverse, not a second) | unit: apply then apply inverse returns the original value for set, delete and `me/` keys |
-| H2    | Per-client undo/redo with grouping, `pause`/`resume`, commands | unit with `TestClock`: three sets within 500 ms undo as one; another client's change is not undone; a conflicting key gives way with the writer |
+| Slice | What                                                                                                                                                                                                                                                                                                                                                        | Proof                                                                                                                                                                                                                                                                                                |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H1    | Tests and exposes the inverse plan 35 S2 stores (one inverse, not a second)                                                                                                                                                                                                                                                                                 | unit: apply then apply inverse returns the original value for set, delete and `me/` keys                                                                                                                                                                                                             |
+| H2    | Per-client undo/redo with grouping, `pause`/`resume`, commands                                                                                                                                                                                                                                                                                              | unit with `TestClock`: three sets within 500 ms undo as one; another client's change is not undone; a conflicting key gives way with the writer                                                                                                                                                      |
 | H3    | Revert an agent run's writes, server-side and durable. Keyed keys: apply the stored inverses (35 S2). Text keys: the server loads the document from the log, replays the run's updates under the run's origin in a server-side `UndoManager` and undoes that origin, so words people typed between the run's edits stay. Needs write rights on the document | unit: an agent run changes 3 keys, a person reverts, the 3 keys return in one change, a key a person changed after stays and is named; a text key with a person's insert between two agent edits keeps the insert; the revert works after a server restart; a reader without write rights is refused |
-| H4    | History list and restore                                   | unit: restore to seq N equals a fresh read made at seq N; the list carries no values to agents                                                 |
-| H5    | Text undo through Yjs `UndoManager` in the client for the person's own typing (after plan 39 T1); the agent case is H3 | unit: two clients type, client A undoes, only A's text goes |
-| H6    | Opt-in compaction with preview                             | unit: without the opt-in the call returns a preview and changes nothing                                                                        |
+| H4    | History list and restore                                                                                                                                                                                                                                                                                                                                    | unit: restore to seq N equals a fresh read made at seq N; the list carries no values to agents                                                                                                                                                                                                       |
+| H5    | Text undo through Yjs `UndoManager` in the client for the person's own typing (after plan 39 T1); the agent case is H3                                                                                                                                                                                                                                      | unit: two clients type, client A undoes, only A's text goes                                                                                                                                                                                                                                          |
+| H6    | Opt-in compaction with preview                                                                                                                                                                                                                                                                                                                              | unit: without the opt-in the call returns a preview and changes nothing                                                                                                                                                                                                                              |
 
 ## 6. Out of scope
 
@@ -58,12 +58,12 @@ Undo across documents; undo of operations that are not synced documents (setting
 
 ## 7. References studied
 
-| Reference                         | What we take                                                                       | Source                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Liveblocks History (leader)       | Undo/redo only the current client's operations; pause/resume; canUndo/canRedo       | read: liveblocks.io/docs/api-reference/liveblocks-react (History, 2026-12-30)   |
-| Figma version history (leader)    | Named points, restore makes a new version                                          | _(recall)_                                                                      |
-| tldraw (leader)                   | `mark` a stopping point, undo to it                                                | _(recall)_                                                                      |
-| Yjs `UndoManager` (open source)   | `captureTimeout` 500, `trackedOrigins`, `stopCapturing`                            | read: `node_modules/.pnpm/yjs@13.6.33/node_modules/yjs/dist/src/utils/UndoManager.d.ts` |
+| Reference                       | What we take                                                                  | Source                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Liveblocks History (leader)     | Undo/redo only the current client's operations; pause/resume; canUndo/canRedo | read: liveblocks.io/docs/api-reference/liveblocks-react (History, 2026-12-30)           |
+| Figma version history (leader)  | Named points, restore makes a new version                                     | _(recall)_                                                                              |
+| tldraw (leader)                 | `mark` a stopping point, undo to it                                           | _(recall)_                                                                              |
+| Yjs `UndoManager` (open source) | `captureTimeout` 500, `trackedOrigins`, `stopCapturing`                       | read: `node_modules/.pnpm/yjs@13.6.33/node_modules/yjs/dist/src/utils/UndoManager.d.ts` |
 
 ## Council
 
@@ -72,9 +72,9 @@ Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds k
 planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
 the skill's bar, so these scores wait on one Flash round.
 
-| Round                     | Opus | Astra | Median |
-| ------------------------- | ---- | ----- | ------ |
-| 1 (first draft)           | 5    | 6     | 5.5    |
-| 2 (round 1 folded in)     | 6    | 6     | 6    |
+| Round                 | Opus | Astra | Median |
+| --------------------- | ---- | ----- | ------ |
+| 1 (first draft)       | 5    | 6     | 5.5    |
+| 2 (round 1 folded in) | 6    | 6     | 6      |
 
 Every round-2 finding was checked against the code and folded in this revision. Open: the weakest plan for both seats in both rounds: the server-side text revert of H3 (replaying a run's updates under its origin) is the load-bearing assumption. Prove it in a test first, before H2.

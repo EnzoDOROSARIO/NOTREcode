@@ -32,21 +32,21 @@ Settings go through `config` (Schema, defaults, export), which is for options, n
 
 ## 4. Decisions
 
-| Id  | Decision                                                                                  | Status      |
-| --- | ----------------------------------------------------------------------------------------- | ----------- |
+| Id  | Decision                                                                                                 | Status      |
+| --- | -------------------------------------------------------------------------------------------------------- | ----------- |
 | PS1 | A separate key-value table, not a non-shared kind of the sync engine: no change log, no fan-out, cheaper | `CANDIDATE` |
-| PS2 | Plugin-scoped, owner-scoped; another plugin cannot read it                                 | `CANDIDATE` |
-| PS3 | 5 MB per plugin by default, configurable                                                   | `CANDIDATE` |
-| PS4 | Part of plugin export/import; deleted only with an explicit opt-in on removal              | `CANDIDATE` |
+| PS2 | Plugin-scoped, owner-scoped; another plugin cannot read it                                               | `CANDIDATE` |
+| PS3 | 5 MB per plugin by default, configurable                                                                 | `CANDIDATE` |
+| PS4 | Part of plugin export/import; deleted only with an explicit opt-in on removal                            | `CANDIDATE` |
 
 ## 5. Slices
 
-| Slice | What                                                           | Proof                                                                                                                   |
-| ----- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Slice | What                                                         | Proof                                                                                                                                          |
+| ----- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | K1    | Table, service, get/set/delete/scan, plugin and owner scopes | unit: scan by prefix pages with `after`; plugin B cannot read plugin A's key; a call naming another plugin or owner than its caller is refused |
-| K2    | Quota and the recovery message                                 | unit: a write past the quota is refused with the setting's name; nothing partial is kept                                |
-| K3    | Export, import, removal preview                                | unit: export then import into a scratch home gives the same keys; removal without the opt-in returns a preview only      |
-| K4    | Installed plugins' server code and the read-only agent query   | unit with a test plugin loaded from a folder: it stores and reads back; an agent's write without the user's ask is refused by its guard |
+| K2    | Quota and the recovery message                               | unit: a write past the quota is refused with the setting's name; nothing partial is kept                                                       |
+| K3    | Export, import, removal preview                              | unit: export then import into a scratch home gives the same keys; removal without the opt-in returns a preview only                            |
+| K4    | Installed plugins' server code and the read-only agent query | unit with a test plugin loaded from a folder: it stores and reads back; an agent's write without the user's ask is refused by its guard        |
 
 Moving small existing stores onto it is plan 41 R12.
 
@@ -56,12 +56,12 @@ Large blobs (artifacts own them); queries beyond prefix scans; sync between devi
 
 ## 7. References studied
 
-| Reference                              | What we take                                                                  | Source                                                                       |
-| -------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Figma `clientStorage` (leader)         | get/set/delete/keys, plugin-scoped, 5 MB, not shared; `setPluginData` travels with the document | read: developers.figma.com/docs/plugins/api/figma-clientStorage (2026-12-30) |
-| VS Code `Memento` (leader)             | globalState and workspaceState per extension                                  | _(recall)_                                                                   |
-| Raycast `LocalStorage` (leader)        | Per-extension async key-value                                                 | _(recall)_                                                                   |
-| opencode plugin storage (open source)  | `StorageEntry { key, value: Schema.Json }`, `scan { prefix, after, limit }` → `{ entries, next }` | read: `~/.references/opencode/packages/plugin/src/storage.ts`                |
+| Reference                             | What we take                                                                                      | Source                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Figma `clientStorage` (leader)        | get/set/delete/keys, plugin-scoped, 5 MB, not shared; `setPluginData` travels with the document   | read: developers.figma.com/docs/plugins/api/figma-clientStorage (2026-12-30) |
+| VS Code `Memento` (leader)            | globalState and workspaceState per extension                                                      | _(recall)_                                                                   |
+| Raycast `LocalStorage` (leader)       | Per-extension async key-value                                                                     | _(recall)_                                                                   |
+| opencode plugin storage (open source) | `StorageEntry { key, value: Schema.Json }`, `scan { prefix, after, limit }` → `{ entries, next }` | read: `~/.references/opencode/packages/plugin/src/storage.ts`                |
 
 ## Council
 
@@ -70,9 +70,9 @@ Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds k
 planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
 the skill's bar, so these scores wait on one Flash round.
 
-| Round                     | Opus | Astra | Median |
-| ------------------------- | ---- | ----- | ------ |
-| 1 (first draft)           | 8    | 8     | 8    |
-| 2 (round 1 folded in)     | 8    | 9     | 8.5    |
+| Round                 | Opus | Astra | Median |
+| --------------------- | ---- | ----- | ------ |
+| 1 (first draft)       | 8    | 8     | 8      |
+| 2 (round 1 folded in) | 8    | 9     | 8.5    |
 
 Every round-2 finding was checked against the code and folded in this revision. Open: none raised in round 2.
