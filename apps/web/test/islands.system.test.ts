@@ -120,13 +120,33 @@ const openThread = (page: Page, viewport: Viewport) =>
 
 const clickSelector = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
 
-/** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
+/**
+ * A phone gives every control a 44 px touch target (`button-classes.ts`, `press.phone`). A control drawn smaller extends
+ * its hit area with ::after (`fingerReach`, 3f17524d359): for that one the check is where a tap lands across both axes.
+ */
 const seeTouchTarget = (page: Page, selector: string) =>
   Effect.gen(function* () {
     const box = yield* Effect.promise(() => page.locator(selector).first().boundingBox())
     assert.isNotNull(box, `${selector} is drawn before it is measured`)
-    assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
-    assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
+    if (box.height >= 44 && box.width >= 44) return
+    const misses = yield* Effect.promise(() =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate(control => {
+          control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+          const drawn = control.getBoundingClientRect()
+          const x = drawn.left + drawn.width / 2
+          const y = drawn.top + drawn.height / 2
+          return [
+            [x - 21.5, y],
+            [x + 21.5, y],
+            [x, y - 21.5],
+            [x, y + 21.5],
+          ].filter(([left, top]) => !control.contains(document.elementFromPoint(left ?? x, top ?? y)))
+        }),
+    )
+    assert.deepStrictEqual(misses, [], `${selector} keeps a 44 px target on a phone (drawn ${box.width}×${box.height})`)
   })
 
 /** The actions each panel draws, and the confirmation each write opens: measured on a phone, asserted below. */
