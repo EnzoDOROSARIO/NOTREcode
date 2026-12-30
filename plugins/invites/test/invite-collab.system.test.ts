@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-plugin/testing'
+import { standsForAPerson } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -301,7 +302,12 @@ describe('web: two browsers, one invitation', () => {
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const browser = yield* Effect.acquireRelease(
-            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            // Both pages stand for people (`standsForAPerson`, as `launchBrowser` does for every other test): a page a program
+            // drives is nobody, so `presence.watch` takes no lease for it and the owner never sees Bea watching (040844b0eff).
+            Effect.promise(async () => {
+              const launched = await chromium.launch({ args: [...browserArgs] })
+              return launched.on('context', context => context.addInitScript(standsForAPerson))
+            }),
             (instance: Browser) => Effect.promise(() => instance.close()),
           )
           const pageErrors: Array<string> = []
@@ -485,14 +491,15 @@ describe('web: two browsers, one invitation', () => {
           assert.strictEqual(overflow.scroll, overflow.client, 'the guest page does not scroll sideways at 390 px')
 
           // Signed out, the guest's page tries the two ways back in that need no link, its cookie and a listed tailnet login
-          // (`served-boot.ts`). The server refuses both, or the revoke would not hold; nothing else failed on either page.
+          // (`served-boot.ts`). Over plain http the browser keeps no `Secure` session cookie, so `/web/resume` answers "no
+          // session" with a 204 that logs nothing (923d300bb2d); the tailnet login is refused, or the revoke would not hold.
+          // Nothing else failed on either page.
           assert.deepStrictEqual(
             pageErrors,
             [
-              'after the revoke, guest: Failed to load resource: the server responded with a status of 401 (Unauthorized) at /web/resume',
               'after the revoke, guest: Failed to load resource: the server responded with a status of 403 (Forbidden) at /web/tailnet',
             ],
-            'no page error but the two sign-ins refused to the revoked guest',
+            'no page error but the tailnet sign-in refused to the revoked guest',
           )
         }).pipe(Effect.scoped),
       // Justified: the run's shared bundle (built here or awaited), a real `notre serve`, two Chromium contexts and the presence heartbeat before the
