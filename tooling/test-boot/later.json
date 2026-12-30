@@ -43,6 +43,10 @@
     "reaches": ["threads.unlistedKinds"],
     "why": "leaves out the threads of a kind nobody lists: a call its contract does not name"
   },
+  "threads.factsNotify": {
+    "reaches": ["threads.facts"],
+    "why": "whoever follows the threads reads the facts again after they are told: a test may be over by then"
+  },
   "threads.markAllRead": {
     "reaches": ["threads.unlistedKinds"],
     "why": "leaves out the threads of a kind nobody lists: a call its contract does not name"
