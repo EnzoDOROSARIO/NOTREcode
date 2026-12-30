@@ -63,8 +63,13 @@ describe('DeviceSetup scene', () => {
         /Download the device hub.*expo-device-hub 0\.26\.1.*https:\/\/example\.test\/expo-device-hub-0\.26\.1\.tgz.*39\.2 MB \(39,185,346 bytes\).*\/tmp\/fake-data\/tools\/expo-device-hub-0\.26\.1/,
       )
       expect(s.pending).toEqual([])
+      // The step's one action sits in the footer row, in Continue's place, never inside the details box.
+      const hubDownload = HtmlLocator.role('button', { name: 'Download and install the device hub' })
+      s.expect(Locator.inside(Locator.attr('data-device-setup-footer'), hubDownload)).toExist()
+      s.expect(Locator.inside(Locator.attr('data-device-tool-consent', 'hub'), hubDownload)).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Continue' })).toBeAbsent()
 
-      s.click(HtmlLocator.role('button', { name: 'Download and install the device hub' })).expectExact(InstallSetupTool.make({ tool: 'hub' }))
+      s.click(hubDownload).expectExact(InstallSetupTool.make({ tool: 'hub' }))
       s.subscription(
         'device-setup-state',
         DeviceSetupMessage.ReceivedState({
@@ -116,6 +121,11 @@ describe('DeviceSetup scene', () => {
       s.expect(HtmlLocator.role('button', { name: 'Check again' })).toExist()
       s.expect(Locator.attr('data-device-tool-consent', 'androidPhoneHelper')).toHaveText(/scrcpy-server 4\.0.*732\.2 KB \(732,226 bytes\)/)
       expect(s.pending).toEqual([])
+      // An optional download sits beside Continue in the same row.
+      s.expect(
+        Locator.inside(Locator.attr('data-device-setup-footer'), HtmlLocator.role('button', { name: 'Download and install the Android phone helper' })),
+      ).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Continue' })).toBeDisabled(false)
       s.click(HtmlLocator.role('button', { name: 'Download and install the Android phone helper' })).expectExact(
         InstallSetupTool.make({ tool: 'androidPhoneHelper' }),
       )

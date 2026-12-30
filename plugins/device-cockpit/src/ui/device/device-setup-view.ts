@@ -298,20 +298,20 @@ const consentDetails = (h: Html.H<DeviceSetupMessage>, entry: NonNullable<Device
         .children(h.span.class(styles.detailLabel).children('Saved to'), h.span.class(classes(styles.detailValue, styles.mono)).children(entry.destination)),
     )
 
-const toolConsent = (
-  h: Html.H<DeviceSetupMessage>,
-  input: {
-    readonly tool: DeviceToolName
-    readonly label: string
-    readonly plan: DeviceToolPlan | null
-    readonly planFailure: string | null
-    readonly state: DeviceCockpitState
-    readonly awaitingInstall: DeviceToolName | null
-    readonly cancelling: DeviceToolName | null
-    readonly actionFailure: DeviceToolFailureRecord | null
-    readonly retryPlan: DeviceSetupMessage
-  },
-) => {
+interface ToolConsentInput {
+  readonly tool: DeviceToolName
+  readonly label: string
+  readonly plan: DeviceToolPlan | null
+  readonly planFailure: string | null
+  readonly state: DeviceCockpitState
+  readonly awaitingInstall: DeviceToolName | null
+  readonly cancelling: DeviceToolName | null
+  readonly actionFailure: DeviceToolFailureRecord | null
+  readonly retryPlan: DeviceSetupMessage
+}
+
+/** Where one tool's download stands: its plan entry, whether it installs now, and the failure it ended with. */
+const consentPhase = (input: ToolConsentInput) => {
   const entry = input.plan?.tools.find(candidate => candidate.name === input.tool)
   const progress = input.state.tools[input.tool]
   const installing = input.awaitingInstall === input.tool || progress._tag === 'installing'
@@ -323,6 +323,19 @@ const toolConsent = (
       failed = input.actionFailure
     }
   }
+
+  return { entry, progress, installing, failed, ready: entry !== undefined && !installing && failed === null }
+}
+
+/** The download a step shows, waiting for its yes: the footer's row carries its button, not the details box. */
+interface PendingDownload {
+  readonly tool: DeviceToolName
+  readonly label: string
+}
+
+const toolConsent = (h: Html.H<DeviceSetupMessage>, input: ToolConsentInput) => {
+  const { entry, progress, installing, failed } = consentPhase(input)
+
   return h.div
     .attr('data-device-tool-consent', input.tool)
     .class(styles.consent)
@@ -358,14 +371,7 @@ const toolConsent = (
                           .children('Try again'),
                       ),
                     )
-                : h.div.class(styles.actions).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('aria-label', `Download and install ${input.label}`)
-                      .class(buttonClasses.primarySm)
-                      .on('click', DeviceSetupMessage.PressedInstallTool({ tool: input.tool }))
-                      .children('Download and install'),
-                  ),
+                : null,
           ),
     )
 }
@@ -470,6 +476,20 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
 
   const settings = input.settings
   const planFailure = model.plan._tag === 'Failure' && model.plan.previous === null ? model.plan.failure.message : null
+  const consentFor = (tool: DeviceToolName, label: string): ToolConsentInput => ({
+    tool,
+    label,
+    plan: input.plan,
+    planFailure,
+    state: model.state,
+    awaitingInstall: model.awaitingInstall,
+    cancelling: model.cancelling,
+    actionFailure: model.actionFailure,
+    retryPlan: DeviceSetupMessage.PressedRetryPlan(),
+  })
+  /** The step's download waiting for its yes, if its details box shows one. */
+  const pendingOf = (shown: boolean, tool: DeviceToolName, label: string): PendingDownload | null =>
+    shown && consentPhase(consentFor(tool, label)).ready ? { tool, label } : null
   const steps = h.div
     .attr('role', 'list')
     .attr('aria-label', 'Setup progress')
@@ -550,18 +570,7 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
           onRetry: DeviceSetupMessage.PressedRetryRefresh(),
           disabled: input.busy,
         }),
-      showHubConsent &&
-        toolConsent(h, {
-          tool: 'hub',
-          label: 'the device hub',
-          plan: input.plan,
-          planFailure,
-          state: model.state,
-          awaitingInstall: model.awaitingInstall,
-          cancelling: model.cancelling,
-          actionFailure: model.actionFailure,
-          retryPlan: DeviceSetupMessage.PressedRetryPlan(),
-        }),
+      showHubConsent && toolConsent(h, consentFor('hub', 'the device hub')),
     )
 
   const helperCard =
@@ -579,17 +588,7 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
                   h.span.class(styles.cardMessage).children('Android phone helper is ready.'),
                 ),
             )
-        : toolConsent(h, {
-            tool: 'androidPhoneHelper',
-            label: 'the Android phone helper',
-            plan: input.plan,
-            planFailure,
-            state: model.state,
-            awaitingInstall: model.awaitingInstall,
-            cancelling: model.cancelling,
-            actionFailure: model.actionFailure,
-            retryPlan: DeviceSetupMessage.PressedRetryPlan(),
-          })
+        : toolConsent(h, consentFor('androidPhoneHelper', 'the Android phone helper'))
       : null
 
   const stepOne = h.div
@@ -654,39 +653,50 @@ export const DeviceSetupView = (h: Html.H<DeviceSetupMessage>, input: DeviceSetu
         }),
       h.p.class(styles.note).children(input.warning),
       h.p.class(styles.note).children('Leave this off to keep manual device controls without giving agents access.'),
-      showAgentConsent &&
-        toolConsent(h, {
-          tool: 'agent',
-          label: 'agent tools',
-          plan: input.plan,
-          planFailure,
-          state: model.state,
-          awaitingInstall: model.awaitingInstall,
-          cancelling: model.cancelling,
-          actionFailure: model.actionFailure,
-          retryPlan: DeviceSetupMessage.PressedRetryPlan(),
-        }),
+      showAgentConsent && toolConsent(h, consentFor('agent', 'agent tools')),
     )
 
   const body = model.step === 0 ? stepZero : model.step === 1 ? stepOne : stepTwo
   const backLabel = model.step === 0 ? 'Cancel' : 'Back'
   const forwardLabel = model.step === 2 ? (model.saving ? 'Saving…' : 'Done') : 'Continue'
   const forwardDisabled = input.busy || !input.hubReady || input.settings === null
-
-  const footer = h.div.class(styles.footer).children(
+  const helperShown = input.phonePresent && settings.useDevices && input.hubInstalled && !input.helperInstalled
+  const pending =
+    model.step === 0
+      ? pendingOf(showHubConsent, 'hub', 'the device hub')
+      : model.step === 1
+        ? pendingOf(helperShown, 'androidPhoneHelper', 'the Android phone helper')
+        : pendingOf(showAgentConsent, 'agent', 'agent tools')
+  // A step whose download must finish first offers that download as its main button; an optional one sits beside Continue.
+  const downloadButton =
+    pending !== null &&
     h.button
       .attr('type', 'button')
+      .attr('aria-label', `Download and install ${pending.label}`)
       .attr('disabled', input.busy ? '' : undefined)
-      .class(classes(buttonClasses.secondary, styles.footerButton))
-      .on('click', model.step === 0 ? DeviceSetupMessage.PressedClose() : DeviceSetupMessage.PressedBack())
-      .children(backLabel),
-    h.button
-      .attr('type', 'button')
-      .attr('disabled', forwardDisabled ? '' : undefined)
-      .class(classes(buttonClasses.primary, styles.footerButton))
-      .on('click', model.step === 2 ? DeviceSetupMessage.PressedDone() : DeviceSetupMessage.PressedContinue())
-      .children(forwardLabel),
-  )
+      .class(classes(forwardDisabled ? buttonClasses.primary : buttonClasses.secondary, styles.footerButton))
+      .on('click', DeviceSetupMessage.PressedInstallTool({ tool: pending.tool }))
+      .children('Download and install')
+
+  const footer = h.div
+    .attr('data-device-setup-footer', '')
+    .class(styles.footer)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('disabled', input.busy ? '' : undefined)
+        .class(classes(buttonClasses.secondary, styles.footerButton))
+        .on('click', model.step === 0 ? DeviceSetupMessage.PressedClose() : DeviceSetupMessage.PressedBack())
+        .children(backLabel),
+      downloadButton,
+      (pending === null || !forwardDisabled) &&
+        h.button
+          .attr('type', 'button')
+          .attr('disabled', forwardDisabled ? '' : undefined)
+          .class(classes(buttonClasses.primary, styles.footerButton))
+          .on('click', model.step === 2 ? DeviceSetupMessage.PressedDone() : DeviceSetupMessage.PressedContinue())
+          .children(forwardLabel),
+    )
 
   return h.div
     .class(classes(styles.layer, phoneTargets))

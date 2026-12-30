@@ -20,7 +20,8 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    phone: { flexDirection: 'column', alignItems: 'stretch', gap: 1.5 },
+    // As on the other Settings pages, a phone keeps the switch at the right of its title, never on a line of its own.
+    phone: { gap: 2 },
   }),
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 0', minWidth: 0 }),
   titleLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
@@ -35,7 +36,7 @@ const styles = {
     flex: 'none',
     flexWrap: 'wrap',
     minHeight: '32px',
-    phone: { justifyContent: 'flex-start', minHeight: 0 },
+    phone: { minHeight: '44px' },
   }),
   status: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   versionButton: css.class({
@@ -87,7 +88,6 @@ const styles = {
     justifyContent: 'space-between',
     gap: 2,
     paddingBlock: 1,
-    phone: { flexDirection: 'column', alignItems: 'stretch', gap: 1 },
   }),
   projectMain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 0' }),
   projectName: css.class({ margin: 0, color: 'fg', fontSize: 'sm', fontWeight: 'medium', overflowWrap: 'anywhere' }),
