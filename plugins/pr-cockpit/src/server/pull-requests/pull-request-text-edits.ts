@@ -49,7 +49,7 @@ const makePullRequestTextEdits: Effect.Effect<PullRequestTextEditsShape, never, 
         withPullRequestLock(
           pullRequest,
           Effect.gen(function* () {
-            const strategy = registry.strategyFor(pullRequest.host)
+            const strategy = yield* registry.strategyFor(pullRequest.host)
             if (Option.isNone(strategy)) {
               return unsupportedHost(pullRequest.host)
             }

@@ -5,7 +5,7 @@ import { pullRequestReadFailureOf, unsupportedHost } from './pull-request-detail
 
 export const readWritingCompletion = Effect.fn('writing completion read')(function* (registry: ForgeRegistryShape, input: WritingCompletionInput) {
   const { pullRequest, kind, search } = input
-  const strategy = registry.strategyFor(pullRequest.host)
+  const strategy = yield* registry.strategyFor(pullRequest.host)
   if (Option.isNone(strategy)) {
     return unsupportedHost(pullRequest.host)
   }

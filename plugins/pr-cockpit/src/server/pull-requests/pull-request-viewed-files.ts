@@ -24,7 +24,7 @@ export const makePullRequestViewedFiles: Effect.Effect<PullRequestViewedFilesSha
     after,
     ...pullRequest
   }: PullRequestTarget & { readonly after?: string | null }) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }
@@ -38,7 +38,7 @@ export const makePullRequestViewedFiles: Effect.Effect<PullRequestViewedFilesSha
   })
 
   const setFileViewed = Effect.fn('pull request file viewed set')(function* ({ pullRequest, path, viewed, expectedHeadSha }: SetPullRequestFileViewedInput) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }

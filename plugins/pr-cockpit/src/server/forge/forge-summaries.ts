@@ -14,17 +14,19 @@ const viewerStatusOf = (strategy: ForgeStrategy): Effect.Effect<ForgeViewerStatu
   )
 
 export const listForgeSummaries = (registry: ForgeRegistryShape): Effect.Effect<{ readonly forges: ReadonlyArray<ForgeSummary> }> =>
-  Effect.forEach(
-    registry.strategies(),
-    strategy =>
-      Effect.map(viewerStatusOf(strategy), (viewer): ForgeSummary => ({
-        host: strategy.host,
-        forgeName: strategy.forgeName,
-        capabilities: strategy.capabilities,
-        viewer,
-      })),
-    { concurrency: 'unbounded' },
-  ).pipe(
-    Effect.map(forges => ({ forges })),
-    Effect.withSpan('forge summaries list'),
-  )
+  Effect.gen(function* () {
+    const strategies = yield* registry.strategies
+    const forges = yield* Effect.forEach(
+      strategies,
+      strategy =>
+        Effect.map(viewerStatusOf(strategy), (viewer): ForgeSummary => ({
+          host: strategy.host,
+          forgeName: strategy.forgeName,
+          capabilities: strategy.capabilities,
+          viewer,
+        })),
+      { concurrency: 'unbounded' },
+    )
+
+    return { forges }
+  }).pipe(Effect.withSpan('forge summaries list'))

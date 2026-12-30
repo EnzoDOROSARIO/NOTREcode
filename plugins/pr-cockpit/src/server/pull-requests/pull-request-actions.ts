@@ -22,7 +22,7 @@ const makePullRequestActions: Effect.Effect<PullRequestActionsShape, never, Forg
     const announceActedOn = yield* makePullRequestWriteAnnouncement
 
     const run = Effect.fn('pull request action run')(function* ({ pullRequest, action }: RunPullRequestActionInput) {
-      const strategy = registry.strategyFor(pullRequest.host)
+      const strategy = yield* registry.strategyFor(pullRequest.host)
       if (Option.isNone(strategy)) {
         return unsupportedHost(pullRequest.host)
       }

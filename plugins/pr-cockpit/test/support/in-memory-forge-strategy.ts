@@ -647,9 +647,11 @@ export const makeInMemoryForgeStrategy = (options: InMemoryForgeOptions): InMemo
       })
     })
 
-  const pullRequestTargetFromUrl = (url: URL): Option.Option<PullRequestTarget> => {
+  const pullRequestTargetFromUrl = (url: URL): Effect.Effect<Option.Option<PullRequestTarget>, ForgeError> => {
     const groups = url.hostname.toLowerCase() === host ? PULL_REQUEST_PATH.exec(url.pathname)?.groups : undefined
-    return groups === undefined ? Option.none() : decodeTarget({ host, repository: `${groups.owner}/${groups.name}`, number: Number(groups.number) })
+    return Effect.succeed(
+      groups === undefined ? Option.none() : decodeTarget({ host, repository: `${groups.owner}/${groups.name}`, number: Number(groups.number) }),
+    )
   }
 
   const actionRuns: Array<InMemoryActionRun> = []

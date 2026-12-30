@@ -165,7 +165,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   const knownBaseBranches = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
 
   const readFiles = Effect.fn('pull request details files read')(function* ({ pullRequest, page, expectedHeadSha }: FilesKey) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }
@@ -191,7 +191,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   })
 
   const readCommits = Effect.fn('pull request details commits read')(function* (target: PullRequestTarget) {
-    const strategy = registry.strategyFor(target.host)
+    const strategy = yield* registry.strategyFor(target.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(target.host)
     }
@@ -210,7 +210,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   })
 
   const readTimeline = Effect.fn('pull request details timeline read')(function* ({ pullRequest, before }: TimelineKey) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }
@@ -229,7 +229,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   })
 
   const readCommitFiles = Effect.fn('pull request details commit files read')(function* ({ pullRequest, sha, page }: CommitFilesKey) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }
@@ -254,7 +254,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
     pullRequest,
     depth,
   }: ActivityCacheKey) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return { _tag: 'Other', output: unsupportedHost(pullRequest.host), remainingMillis: 0 } satisfies ActivityCacheEntry
     }
@@ -335,7 +335,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
     })
 
   const readReactors = Effect.fn('pull request details reactors read')(function* ({ pullRequest, subjectId }: ReactorsKey) {
-    const strategy = registry.strategyFor(pullRequest.host)
+    const strategy = yield* registry.strategyFor(pullRequest.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(pullRequest.host)
     }
@@ -379,7 +379,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   })
 
   const readDetail = Effect.fn('pull request details read')(function* (target: PullRequestTarget) {
-    const strategy = registry.strategyFor(target.host)
+    const strategy = yield* registry.strategyFor(target.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(target.host)
     }
@@ -408,7 +408,7 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
   })
 
   const readChecks = Effect.fn('pull request details checks read')(function* (target: PullRequestTarget) {
-    const strategy = registry.strategyFor(target.host)
+    const strategy = yield* registry.strategyFor(target.host)
     if (Option.isNone(strategy)) {
       return unsupportedHost(target.host)
     }

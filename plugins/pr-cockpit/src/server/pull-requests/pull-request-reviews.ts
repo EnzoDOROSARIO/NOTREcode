@@ -31,7 +31,7 @@ const makePullRequestReviews: Effect.Effect<PullRequestReviewsShape, never, Forg
       return yield* runPullRequestWrite(
         Effect.gen(function* () {
           const { pullRequest } = input
-          const strategy = registry.strategyFor(pullRequest.host)
+          const strategy = yield* registry.strategyFor(pullRequest.host)
           if (Option.isNone(strategy)) {
             return unsupportedHost(pullRequest.host)
           }
@@ -45,7 +45,7 @@ const makePullRequestReviews: Effect.Effect<PullRequestReviewsShape, never, Forg
     })
 
     const threadComments = Effect.fn('pull request reviews thread comments')(function* ({ pullRequest, threadId, cursor }: ReviewThreadCommentsInput) {
-      const strategy = registry.strategyFor(pullRequest.host)
+      const strategy = yield* registry.strategyFor(pullRequest.host)
       if (Option.isNone(strategy)) {
         return unsupportedHost(pullRequest.host)
       }
@@ -57,7 +57,7 @@ const makePullRequestReviews: Effect.Effect<PullRequestReviewsShape, never, Forg
     })
 
     const reviewerCandidates = Effect.fn('pull request reviews reviewer candidates')(function* ({ pullRequest, query }: ReviewerCandidatesInput) {
-      const strategy = registry.strategyFor(pullRequest.host)
+      const strategy = yield* registry.strategyFor(pullRequest.host)
       if (Option.isNone(strategy)) {
         return unsupportedHost(pullRequest.host)
       }

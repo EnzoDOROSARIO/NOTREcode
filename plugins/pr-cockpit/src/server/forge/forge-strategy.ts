@@ -189,7 +189,7 @@ export interface ForgeStrategy {
     write: PullRequestFileViewedWrite,
   ) => Effect.Effect<PullRequestFileViewedResult, ForgeError | ForgePullRequestNotFound>
   readonly pullRequestForBranch: (request: BranchPullRequestRequest) => Effect.Effect<BranchPullRequestAnswer, ForgeError | ForgeRepositoryNotFound>
-  readonly pullRequestTargetFromUrl: (url: URL) => Option.Option<PullRequestTarget>
+  readonly pullRequestTargetFromUrl: (url: URL) => Effect.Effect<Option.Option<PullRequestTarget>, ForgeError>
   readonly runAction: (
     pullRequest: PullRequestTarget,
     action: PullRequestAction,

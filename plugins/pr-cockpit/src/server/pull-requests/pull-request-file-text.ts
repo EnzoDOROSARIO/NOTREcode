@@ -5,7 +5,7 @@ import { pullRequestReadFailureOf, unsupportedHost } from './pull-request-detail
 
 export const readPullRequestFileText = Effect.fn('pull request file text read')(function* (registry: ForgeRegistryShape, input: PullRequestFileTextInput) {
   const { pullRequest, shownDiff, path } = input
-  const strategy = registry.strategyFor(pullRequest.host)
+  const strategy = yield* registry.strategyFor(pullRequest.host)
   if (Option.isNone(strategy)) {
     return unsupportedHost(pullRequest.host)
   }

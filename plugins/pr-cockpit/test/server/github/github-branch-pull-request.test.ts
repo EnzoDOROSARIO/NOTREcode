@@ -140,12 +140,12 @@ describe('GitHubStrategy.pullRequestTargetFromUrl', () => {
     Effect.gen(function* () {
       const strategy = yield* makeGitHubStrategy(makeReplayingGitHubPort({ viewer: 'ada', answer: () => branchAnswer([]) }).port)
 
-      expect(strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/pull/7/files#diff'))).toEqual(
+      expect(yield* strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/pull/7/files#diff'))).toEqual(
         Option.some({ host, repository: 'octo-org/octo-repo', number: 7 }),
       )
-      expect(strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/issues/7'))).toEqual(Option.none())
-      expect(strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/pull/0'))).toEqual(Option.none())
-      expect(strategy.pullRequestTargetFromUrl(new URL('https://gitlab.com/octo-org/octo-repo/pull/7'))).toEqual(Option.none())
+      expect(yield* strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/issues/7'))).toEqual(Option.none())
+      expect(yield* strategy.pullRequestTargetFromUrl(new URL('https://github.com/octo-org/octo-repo/pull/0'))).toEqual(Option.none())
+      expect(yield* strategy.pullRequestTargetFromUrl(new URL('https://gitlab.com/octo-org/octo-repo/pull/7'))).toEqual(Option.none())
     }),
   )
 })

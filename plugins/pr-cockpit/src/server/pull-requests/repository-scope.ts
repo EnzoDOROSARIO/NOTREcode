@@ -2,7 +2,7 @@ import { Effect, Option } from 'effect'
 import type { PullRequestListProblem, RepositoryInScope } from '../../contracts/pull-request-list-contract.ts'
 import { repositoryKey } from '../../domain/forge-repository.ts'
 import type { ProjectRef, RepositoryRef } from '../../domain/forge-repository.ts'
-import type { ForgeRegistryShape } from '../forge/forge-registry.ts'
+import { ForgeStrategies, type ForgeRegistryShape } from '../forge/forge-registry.ts'
 import type { ForgeStrategy } from '../forge/forge-strategy.ts'
 import type { RepositoriesShape } from '../repositories/repositories.ts'
 
@@ -49,9 +49,10 @@ export const resolveRepositoryScope = Effect.fnUntraced(function* (
     }
   })
 
+  const strategies = yield* registry.strategies
   const supported: Array<{ readonly scoped: MutableRepositoryInScope; readonly strategy: ForgeStrategy }> = []
   for (const scoped of byKey.values()) {
-    Option.match(registry.strategyFor(scoped.repository.host), {
+    Option.match(ForgeStrategies.forHost(strategies, scoped.repository.host), {
       onNone: () =>
         problems.push({
           _tag: 'UnsupportedHost',
@@ -89,7 +90,7 @@ export const resolveRepositoryScope = Effect.fnUntraced(function* (
 
   const searches = new Map<string, { readonly strategy: ForgeStrategy; readonly repositories: Array<RepositoryRef> }>()
   for (const scoped of ordered) {
-    const strategy = registry.strategyFor(scoped.repository.host)
+    const strategy = ForgeStrategies.forHost(strategies, scoped.repository.host)
     if (Option.isNone(strategy) || unseen.has(repositoryKey(scoped.repository))) {
       continue
     }

@@ -8,7 +8,7 @@ export const readPullRequestChangedImage = Effect.fn('pull request changed image
   input: PullRequestChangedImageInput,
 ) {
   const { pullRequest, shownDiff, path, previousPath, status } = input
-  const strategy = registry.strategyFor(pullRequest.host)
+  const strategy = yield* registry.strategyFor(pullRequest.host)
   if (Option.isNone(strategy)) {
     return unsupportedHost(pullRequest.host)
   }

@@ -22,7 +22,7 @@ const makePullRequestLabels: Effect.Effect<PullRequestLabelsShape, never, ForgeR
     const announceAttemptedWrite = yield* makePullRequestWriteAnnouncement
 
     const labelCandidates = Effect.fn('pull request labels label candidates')(function* ({ pullRequest }: LabelCandidatesInput) {
-      const strategy = registry.strategyFor(pullRequest.host)
+      const strategy = yield* registry.strategyFor(pullRequest.host)
       if (Option.isNone(strategy)) {
         return unsupportedHost(pullRequest.host)
       }
@@ -38,7 +38,7 @@ const makePullRequestLabels: Effect.Effect<PullRequestLabelsShape, never, ForgeR
     const changeLabels = Effect.fn('pull request labels change labels')(function* ({ pullRequest, add, remove }: ChangeLabelsInput) {
       return yield* runPullRequestWrite(
         Effect.gen(function* () {
-          const strategy = registry.strategyFor(pullRequest.host)
+          const strategy = yield* registry.strategyFor(pullRequest.host)
           if (Option.isNone(strategy)) {
             return unsupportedHost(pullRequest.host)
           }

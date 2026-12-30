@@ -5,7 +5,7 @@ import { pullRequestReadFailureOf, unsupportedHost } from './pull-request-detail
 
 export const readPullRequestFileDiff = Effect.fn('pull request file diff read')(function* (registry: ForgeRegistryShape, input: PullRequestFileDiffInput) {
   const { pullRequest, shownDiff, path, previousPath, status, additions, deletions } = input
-  const strategy = registry.strategyFor(pullRequest.host)
+  const strategy = yield* registry.strategyFor(pullRequest.host)
   if (Option.isNone(strategy)) {
     return unsupportedHost(pullRequest.host)
   }
