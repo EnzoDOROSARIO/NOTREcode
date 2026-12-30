@@ -31,7 +31,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   ...over,
 })
 
-const scene = (over: Partial<TabFacts>) => HtmlScene.make(TabMenuView, { facts: facts(over), submenu: '', header: false, point: null })
+const scene = (over: Partial<TabFacts>) => HtmlScene.make(TabMenuView, { facts: facts(over), submenu: '', header: false, phone: false, point: null })
 const row = (value: string) => Locator.attr('data-tab-menu-item', value)
 
 describe("a thread's menu finds in it and jumps to a turn", () => {

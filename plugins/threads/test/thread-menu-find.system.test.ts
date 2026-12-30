@@ -93,9 +93,14 @@ describe("web: a thread's menu finds in it and jumps to a turn", () => {
             if (!phone) yield* seeVisible(page, `#select-${boats.id}`, 20_000)
             const tap = (selector: string) => Effect.promise(() => (phone ? page.locator(selector).first().tap() : page.locator(selector).first().click()))
 
+            // The row prints the key as this keyboard does: a Mac says ⌘ where the others say Ctrl.
+            const mod = yield* Effect.promise(() =>
+              page.evaluate(() => (/mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl')),
+            )
+
             for (const opening of ['first', 'second']) {
               yield* tap('#thread-menu')
-              yield* seeText(page, row('find'), 'Find in threadCtrl+F')
+              yield* seeText(page, row('find'), `Find in thread${mod}+F`)
               yield* seeText(page, row('turns'), 'Jump to a turn…G then M')
               // Every row shows its whole label beside its keys.
               const cut = yield* Effect.promise(() =>
