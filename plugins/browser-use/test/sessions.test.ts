@@ -143,6 +143,18 @@ describe('opening a page in the owner’s Chrome', () => {
       assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.stop, t1).pipe(other)), 'other-thread')
     }))
 
+  test('acts for the calling thread when the call names none, and a wrong id is told the agent’s own', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* opened()
+      const read = yield* kernel.invoke(BrowserUse.read, {}).pipe(byAgent)
+      assert.strictEqual(read.url, `${site}/cart`, 'the agent of t1 reads its own tab without naming it')
+      assert.deepStrictEqual(yield* kernel.invoke(BrowserUse.back, {}).pipe(byAgent), t1)
+
+      const told = yield* words(kernel.invoke(BrowserUse.read, { threadId: 't9' }).pipe(byAgent))
+      assert.include(told, 'That tab belongs to another thread.')
+      assert.include(told, 'or use your own: t1.')
+    }))
+
   test('tells who may not read a thread that something changed at a time, never which thread or what', () =>
     Effect.gen(function* () {
       const { kernel } = yield* opened()

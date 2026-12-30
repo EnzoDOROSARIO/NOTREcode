@@ -22,7 +22,9 @@ export class ChromeRefused extends Schema.TaggedError<ChromeRefused>()('ChromeRe
   hint: Schema.String,
 }) {}
 
-const threadId = Schema.NonEmptyString.annotate({ description: 'The thread whose tab it is. An agent uses its own.' })
+const threadId = Schema.optionalKey(Schema.NonEmptyString).annotate({
+  description: 'The thread whose tab it is. Leave it out for the calling thread; an agent may name only its own.',
+})
 const ref = Schema.String.check(Schema.isPattern(/^e\d{1,9}$/u)).annotate({ description: 'An element of the latest `chrome.read`, like `e12`.' })
 const Thread = Schema.Struct({ threadId })
 const Done = Schema.Struct({ threadId: Schema.String })

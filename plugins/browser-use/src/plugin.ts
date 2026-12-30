@@ -19,13 +19,28 @@ import { browserUseUi } from './ui-metadata.ts'
 /** The owner in person: no agent, automation, plan step or MCP client, and no guest of a shared thread. */
 const ownerInPerson = Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) => person && owner)
 
-/** An agent acts for its own thread alone; the owner may look at and stop any. */
-const ownThread = Effect.fn('browser-use own thread')(function* (threadId: string) {
-  if (yield* ownerInPerson) return
+/**
+ * The thread a call acts for: the one it names, else the calling thread. An agent acts for its own thread alone; the
+ * owner may look at and stop any. A refusal names the caller's own thread, which an agent is not told otherwise.
+ */
+const ownThread = Effect.fn('browser-use own thread')(function* (named: string | undefined) {
   const { participant, scope } = yield* CurrentInvocation
+  const threadId = named ?? scope.thread
+  if (threadId === undefined) {
+    return yield* new ChromeRefused({
+      code: 'other-thread',
+      message: 'This call names no thread and runs outside one.',
+      hint: 'Name the thread with `threadId`.',
+    })
+  }
+  if (yield* ownerInPerson) return threadId
   const guest = participant.kind === 'human' && participant.onBehalfOf === undefined
-  if (!guest && scope.thread === threadId) return
-  return yield* new ChromeRefused({ code: 'other-thread', message: 'That tab belongs to another thread.', hint: 'Use the id of your own thread.' })
+  if (!guest && scope.thread === threadId) return threadId
+  return yield* new ChromeRefused({
+    code: 'other-thread',
+    message: 'That tab belongs to another thread.',
+    hint: scope.thread === undefined || guest ? 'Only the agent of that thread uses its tab.' : `Leave \`threadId\` out, or use your own: ${scope.thread}.`,
+  })
 })
 
 /**
@@ -79,7 +94,9 @@ export const browserUsePlugin = (
         ownPage: options.ownPage ?? 'look only',
       })
       const own = { name: 'browse', strength: 'default' } as const
-      const done = <E, R>(threadId: string, act: Effect.Effect<unknown, E, R>) => Effect.as(Effect.andThen(ownThread(threadId), act), { threadId })
+      const done = <E, R>(named: string | undefined, act: (threadId: string) => Effect.Effect<unknown, E, R>) =>
+        Effect.flatMap(ownThread(named), threadId => Effect.as(act(threadId), { threadId }))
+      const acting = <A, E, R>(named: string | undefined, act: (threadId: string) => Effect.Effect<A, E, R>) => Effect.flatMap(ownThread(named), act)
 
       return [
         contribute(BrowserUse.answer).admit({ name: 'owner-alone', guard: byOwnerAlone('answer') }),
@@ -94,36 +111,28 @@ export const browserUsePlugin = (
         }),
         contribute(BrowserUse.session).impl({
           ...own,
-          run: ({ threadId }) =>
-            Effect.andThen(
-              ownThread(threadId),
-              Effect.sync(() => ({ session: sessions.session(threadId) })),
-            ),
+          run: ({ threadId }) => acting(threadId, thread => Effect.sync(() => ({ session: sessions.session(thread) }))),
         }),
         contribute(BrowserUse.watch).impl({ ...own, run: () => sessions.changes }),
-        contribute(BrowserUse.answer).impl({ ...own, run: ({ threadId, id, answer }) => done(threadId, sessions.answer(threadId, id, answer)) }),
-        contribute(BrowserUse.goOn).impl({ ...own, run: ({ threadId }) => done(threadId, sessions.goOn(threadId)) }),
+        contribute(BrowserUse.answer).impl({ ...own, run: ({ threadId, id, answer }) => done(threadId, thread => sessions.answer(thread, id, answer)) }),
+        contribute(BrowserUse.goOn).impl({ ...own, run: ({ threadId }) => done(threadId, thread => sessions.goOn(thread)) }),
         contribute(BrowserUse.open).impl({
           ...own,
-          run: ({ threadId, url }) => done(threadId, sessions.open(threadId, url, titleOf(threadId))),
+          run: ({ threadId, url }) => done(threadId, thread => sessions.open(thread, url, titleOf(thread))),
         }),
-        contribute(BrowserUse.read).impl({ ...own, run: ({ threadId, find }) => Effect.andThen(ownThread(threadId), sessions.read(threadId, find)) }),
-        contribute(BrowserUse.click).impl({ ...own, run: ({ threadId, ref }) => done(threadId, sessions.click(threadId, ref)) }),
-        contribute(BrowserUse.fill).impl({ ...own, run: ({ threadId, ref, value }) => done(threadId, sessions.fill(threadId, ref, value)) }),
-        contribute(BrowserUse.choose).impl({ ...own, run: ({ threadId, ref, value }) => done(threadId, sessions.choose(threadId, ref, value)) }),
-        contribute(BrowserUse.press).impl({ ...own, run: ({ threadId, key }) => done(threadId, sessions.press(threadId, key)) }),
-        contribute(BrowserUse.scroll).impl({ ...own, run: ({ threadId, by }) => done(threadId, sessions.scroll(threadId, by)) }),
-        contribute(BrowserUse.wait).impl({ ...own, run: ({ threadId, text }) => Effect.andThen(ownThread(threadId), sessions.wait(threadId, text)) }),
-        contribute(BrowserUse.back).impl({ ...own, run: ({ threadId }) => done(threadId, sessions.back(threadId)) }),
-        contribute(BrowserUse.picture).impl({ ...own, run: ({ threadId }) => Effect.andThen(ownThread(threadId), sessions.picture(threadId)) }),
-        contribute(BrowserUse.handOver).impl({ ...own, run: ({ threadId, reason }) => done(threadId, sessions.handOver(threadId, reason)) }),
+        contribute(BrowserUse.read).impl({ ...own, run: ({ threadId, find }) => acting(threadId, thread => sessions.read(thread, find)) }),
+        contribute(BrowserUse.click).impl({ ...own, run: ({ threadId, ref }) => done(threadId, thread => sessions.click(thread, ref)) }),
+        contribute(BrowserUse.fill).impl({ ...own, run: ({ threadId, ref, value }) => done(threadId, thread => sessions.fill(thread, ref, value)) }),
+        contribute(BrowserUse.choose).impl({ ...own, run: ({ threadId, ref, value }) => done(threadId, thread => sessions.choose(thread, ref, value)) }),
+        contribute(BrowserUse.press).impl({ ...own, run: ({ threadId, key }) => done(threadId, thread => sessions.press(thread, key)) }),
+        contribute(BrowserUse.scroll).impl({ ...own, run: ({ threadId, by }) => done(threadId, thread => sessions.scroll(thread, by)) }),
+        contribute(BrowserUse.wait).impl({ ...own, run: ({ threadId, text }) => acting(threadId, thread => sessions.wait(thread, text)) }),
+        contribute(BrowserUse.back).impl({ ...own, run: ({ threadId }) => done(threadId, thread => sessions.back(thread)) }),
+        contribute(BrowserUse.picture).impl({ ...own, run: ({ threadId }) => acting(threadId, thread => sessions.picture(thread)) }),
+        contribute(BrowserUse.handOver).impl({ ...own, run: ({ threadId, reason }) => done(threadId, thread => sessions.handOver(thread, reason)) }),
         contribute(BrowserUse.stop).impl({
           ...own,
-          run: ({ threadId }) =>
-            done(
-              threadId,
-              Effect.flatMap(ownerInPerson, person => sessions.stop(threadId, person)),
-            ),
+          run: ({ threadId }) => done(threadId, thread => Effect.flatMap(ownerInPerson, person => sessions.stop(thread, person))),
         }),
         whenLoaded(exposeTools({ name: 'browser-use', entries: chromeExposures })),
         whenLoaded(
