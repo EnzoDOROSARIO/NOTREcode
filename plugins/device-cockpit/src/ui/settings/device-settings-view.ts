@@ -36,7 +36,7 @@ const styles = {
     flex: 'none',
     flexWrap: 'wrap',
     minHeight: '32px',
-    phone: { minHeight: '44px' },
+    phone: { minHeight: 'tap' },
   }),
   status: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   versionButton: css.class({
@@ -52,6 +52,16 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    position: 'relative',
+    whiteSpace: 'nowrap',
+    // A version is a word of its sentence, so on a phone it keeps the line's height: the Settings sheet grows every
+    // button to the tap size, which broke each description into lines far apart (owner, dvcpad4x). Its touch area is
+    // the tap size around the word instead, drawn over the text and taking no room; the row's switch stays its own.
+    phone: {
+      // One attribute more than the sheet's `.sheet button` rule, so this wins it; YumCSS writes no bare `&&`.
+      '&[data-tool-version]': { minWidth: 0, minHeight: 0 },
+      '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - var(--notre-size-tap)) / 2))' },
+    },
   }),
   toolDetails: css.class({
     display: 'flex',
