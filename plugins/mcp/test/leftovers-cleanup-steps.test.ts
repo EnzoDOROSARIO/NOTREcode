@@ -6,13 +6,21 @@ import { CallerOwner, CurrentInvocation, type Invocation, withInvocation } from 
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { leftoversPlugin } from '../src/index.ts'
-import { leftoversDeclare, leftoversList, leftoversOwnerGone, leftoversPreview, leftoversReap, leftoversRemove, leftoversUndeclare } from '../src/contracts.ts'
-import { mcpPlugin } from '@notrecode/mcp/plugin'
-import { layerEnvSecrets } from '@notrecode/runtime'
+import { leftoversPlugin } from '@notrecode/leftovers'
+import {
+  leftoversDeclare,
+  leftoversList,
+  leftoversOwnerGone,
+  leftoversPreview,
+  leftoversReap,
+  leftoversRemove,
+  leftoversUndeclare,
+} from '@notrecode/leftovers/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { mcpPlugin } from '../src/plugin.ts'
 
 /**
  * Clean-up steps, the function an effect returns: a thread declares one tool call, `leftovers.list { thread }` shows it,

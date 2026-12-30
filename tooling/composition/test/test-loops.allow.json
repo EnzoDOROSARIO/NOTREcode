@@ -18,7 +18,6 @@
     "plugins/triggers → plugins/config",
     "plugins/web-auth → packages/runtime",
     "plugins/agent-runtimes → plugins/config",
-    "plugins/leftovers → plugins/mcp",
     "plugins/fleet → plugins/paired-servers"
   ]
 }

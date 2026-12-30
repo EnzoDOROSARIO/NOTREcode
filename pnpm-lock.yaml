@@ -7791,27 +7791,18 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:..
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../../packages/storage
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -7878,9 +7869,15 @@ importers:
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@notrecode/leftovers':
+        specifier: workspace:*
+        version: link:../../leftovers
       '@notrecode/memory':
         specifier: workspace:*
         version: link:../../memory
