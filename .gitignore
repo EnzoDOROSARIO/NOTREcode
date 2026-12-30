@@ -46,6 +46,12 @@ verification/bench/payload/.cache/
 *.orig
 *.rej
 .DS_Store
+# A patch or diff saved at the top of the tree is one person's scratch (keep those in .tmp/); dependency patches live in patches/.
+/*.patch
+/*.diff
+# Python's compiled cache, written next to any script it runs.
+__pycache__/
+*.pyc
 
 # Claude Code keeps a person's own permissions here; never shipped.
 .claude/settings.local.json
