@@ -14,7 +14,7 @@ import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { Context, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
 import { artifactsGet, artifactsPageErrorsTell } from '../contracts.ts'
 import { type PageStatePort, PageStatePortSchema, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
-import { openPagePort } from './page-port.ts'
+import { composable, openPagePort } from './page-port.ts'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row (`timeline.card:artifacts.put`), reimplementing
@@ -78,6 +78,14 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   Tell: {},
   /** The reports were posted, or why not. */
   Told: { error: Schema.String },
+  /** The message the page prepared, cleaned, or `null` once it was taken. */
+  Prepared: { text: Schema.NullOr(Schema.String), thread: Schema.String },
+  /** The person pressed Put in the composer. */
+  PutInComposer: {},
+  /** The person pressed Dismiss. */
+  DismissPrepared: {},
+  /** The port forgot the message. */
+  PreparedTaken: {},
 })
 
 /** What the finished call stored; none while it has no result, or failed. */
@@ -107,6 +115,9 @@ class CardPage extends Context.Service<
     readonly errors: Stream.Stream<number>
     /** Posts them as the person's message; fails with what to do next. */
     readonly tell: Effect.Effect<void, string>
+    /** The message the page prepared for the person; nothing where it keeps nothing. */
+    readonly prepared: Stream.Stream<{ readonly text: string | null; readonly thread: string }>
+    readonly takePrepared: Effect.Effect<void>
   }
 >()('artifacts/ui/CardPage') {
   static readonly layer = Layer.effect(
@@ -120,7 +131,14 @@ class CardPage extends Context.Service<
       const thread = params['threadId'] ?? ''
       const stored = storedOf(params)
       if (thread === '' || Option.isNone(stored))
-        return { port: Effect.succeed(undefined), notices: Stream.empty, errors: Stream.empty, tell: Effect.fail('This card has no thread to post in.') }
+        return {
+          port: Effect.succeed(undefined),
+          notices: Stream.empty,
+          errors: Stream.empty,
+          tell: Effect.fail('This card has no thread to post in.'),
+          prepared: Stream.empty,
+          takePrepared: Effect.void,
+        }
       // Not interruptible: a load that is replaced meanwhile would leave a half opened one in the card's scope.
       const opened = yield* openPagePort({ thread, artifact: stored.value.id }).pipe(
         Effect.provideService(KernelClient, client),
@@ -140,6 +158,8 @@ class CardPage extends Context.Service<
           Effect.asVoid,
           Effect.mapError(error => `${describeError(error)}.`),
         ),
+        prepared: Stream.unwrap(Effect.map(opened, ({ prepared }) => prepared)).pipe(Stream.map(text => ({ text, thread }))),
+        takePrepared: Effect.flatMap(opened, ({ takePrepared }) => takePrepared),
       }
     }),
   )
@@ -188,6 +208,11 @@ export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', 
   )
 }
 
+/** The port forgets the page's message once the person put it in the composer or dismissed it. */
+export class TakePrepared extends Command.Service<TakePrepared>()('artifact-card/TakePrepared', { args: {}, success: RenderCardMessage, mode: 'queue' }) {
+  static readonly layer = this.toLayer(Effect.map(CardPage, page => () => Effect.as(page.takePrepared, RenderCardMessage.PreparedTaken())))
+}
+
 /** Posts what the page reported, once the person pressed Tell the agent. */
 export class TellAgent extends Command.Service<TellAgent>()('artifact-card/TellAgent', { args: {}, success: RenderCardMessage, mode: 'queue' }) {
   static readonly layer = this.toLayer(
@@ -213,6 +238,9 @@ const styles = {
   frame: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: 0, backgroundColor: 'bg' }),
   notice: css.class({ display: 'grid', gap: 0.5, paddingBlock: 0.5, paddingInline: 1 }),
   noticeText: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  // The page's own words, kept apart from ours: its line breaks stay, a long one scrolls inside.
+  prepared: css.class({ margin: 0, fontSize: 'sm', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '160px', overflowY: 'auto' }),
+  preparedActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   diagram: css.class({ display: 'block', width: '100%' }),
   source: css.class({
     margin: 0,
@@ -263,6 +291,10 @@ const RenderCardModel = Schema.Struct({
   errors: Schema.Int,
   told: Schema.Literals(['no', 'telling', 'told', 'failed']),
   toldError: Schema.String,
+  /** The message the page prepared for the person, as it will go in the composer; null for none. */
+  prepared: Schema.NullOr(Schema.String),
+  /** The thread the card is drawn in: its composer takes the message. */
+  thread: Schema.String,
 })
 type RenderCardModel = typeof RenderCardModel.Type
 
@@ -339,9 +371,50 @@ const errorLine = RenderCardDef.fragment((h, model: RenderCardModel) =>
         ),
 )
 
+/** What goes in the composer: a line naming the page first, so the person sees whose words these are and it never starts a command. */
+export const composerText = (title: string, text: string) => `From the page "${composable(title.replace(/\s+/gu, ' ')) ?? 'untitled'}":\n${text}`
+
+/**
+ * The message the page prepared, under the card, with the button that puts it in the composer. The page cannot draw here,
+ * so only the person presses it; nothing is sent.
+ */
+const preparedLine = RenderCardDef.fragment((h, model: RenderCardModel) =>
+  model.prepared === null || model.thread === ''
+    ? []
+    : h.div
+        .attr('data-artifact-prepared', '')
+        .class(styles.notice)
+        .children(
+          h.p.attr('role', 'status').class(styles.noticeText).children('The page prepared a message for you:'),
+          h.p.attr('data-artifact-prepared-text', '').class(styles.prepared).children(model.prepared),
+          h.div.class(styles.preparedActions).children(
+            Button(h, { props: { type: 'button' }, onPress: RenderCardMessage.PutInComposer() })
+              .attr('data-artifact-put-in-composer', '')
+              .class(buttonClasses.secondarySm)
+              .children('Put in the composer'),
+            Button(h, { props: { type: 'button' }, onPress: RenderCardMessage.DismissPrepared() })
+              .attr('data-artifact-dismiss-prepared', '')
+              .class(buttonClasses.ghostSm)
+              .children('Dismiss'),
+          ),
+        ),
+)
+
 export const RenderCardNoDeps = RenderCardDef.make({
   init: $ =>
-    $.set({ card: null, loading: true, error: '', fullScreen: false, registry: 0, notice: null, errors: 0, told: 'no', toldError: '' }).run(LoadCard.make()),
+    $.set({
+      card: null,
+      loading: true,
+      error: '',
+      fullScreen: false,
+      registry: 0,
+      notice: null,
+      errors: 0,
+      told: 'no',
+      toldError: '',
+      prepared: null,
+      thread: '',
+    }).run(LoadCard.make()),
   update: {
     Loaded: ($, { card }) => $.evolve({ card, loading: false, error: '', fullScreen: false }),
     Failed: ($, { message }) => $.evolve({ loading: false, error: message }),
@@ -352,6 +425,17 @@ export const RenderCardNoDeps = RenderCardDef.make({
     ErrorsCounted: ($, { count }) => $.evolve({ errors: count, told: 'no', toldError: '' }),
     Tell: $ => $.evolve({ told: 'telling', toldError: '' }).run(TellAgent.make()),
     Told: ($, { error }) => $.evolve({ told: error === '' ? 'told' : 'failed', toldError: error }),
+    Prepared: ($, { text, thread }) => $.evolve({ prepared: text, thread }),
+    // Into this card's thread's message box, never the focused tab's, after what is written there; nothing is sent.
+    PutInComposer: $ => {
+      const { prepared, card, thread } = $.model
+      if (prepared === null || card === null || thread === '') return $.evolve({})
+      return $.evolve({ prepared: null })
+        .emit(IslandEvents.RunCommand({ command: 'composer.type', input: { text: composerText(card.title, prepared), append: true, paragraph: true, thread } }))
+        .run(TakePrepared.make())
+    },
+    DismissPrepared: $ => $.evolve({ prepared: null }).run(TakePrepared.make()),
+    PreparedTaken: $ => $.evolve({}),
   },
   subscriptions: ({ model }) => [
     model.card?.kind === 'mermaid'
@@ -369,6 +453,9 @@ export const RenderCardNoDeps = RenderCardDef.make({
           'errors',
           Stream.unwrap(Effect.map(CardPage, page => page.errors)).pipe(Stream.map(count => RenderCardMessage.ErrorsCounted({ count }))),
         ),
+    model.card?.state === undefined
+      ? false
+      : Subscription.make('prepared', Stream.unwrap(Effect.map(CardPage, page => page.prepared)).pipe(Stream.map(RenderCardMessage.Prepared))),
   ],
   view: (h, model: RenderCardModel) => {
     const card = model.card
@@ -393,6 +480,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
           model.fullScreen ? [] : body(h, card, false),
           model.fullScreen ? [] : noticeLine(h, model.notice),
           model.fullScreen ? [] : errorLine(h, model),
+          model.fullScreen ? [] : preparedLine(h, model),
         ),
       model.fullScreen
         ? h.div
@@ -413,6 +501,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
               body(h, card, true),
               noticeLine(h, model.notice),
               errorLine(h, model),
+              preparedLine(h, model),
             )
         : [],
     )
@@ -424,7 +513,7 @@ export const RenderCardEvents = IslandEvents
 
 /** Per instance: each card reads its own tool call's params (a shared layer would read the first card's for all). */
 export const ArtifactRenderCard = RenderCardNoDeps.pipe(
-  Component.provide([Layer.mergeAll(LoadCard.layer, TellAgent.layer).pipe(Layer.provideMerge(CardPage.layer))], { local: true }),
+  Component.provide([Layer.mergeAll(LoadCard.layer, TellAgent.layer, TakePrepared.layer).pipe(Layer.provideMerge(CardPage.layer))], { local: true }),
 )
 
 export default { component: ArtifactRenderCard, events: RenderCardEvents } satisfies IslandModule

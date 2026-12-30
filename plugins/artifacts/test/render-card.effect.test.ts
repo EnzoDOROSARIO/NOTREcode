@@ -7,7 +7,16 @@ import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { type PageStatePort, SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect, Option, Schema } from 'effect'
 import { renderCardSlot } from '../src/ui-metadata.ts'
-import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps, TellAgent } from '../src/ui/render-card.ts'
+import renderCardIsland, {
+  ArtifactRenderCard,
+  composerText,
+  LoadCard,
+  RenderCardEvents,
+  RenderCardMessage,
+  RenderCardNoDeps,
+  TakePrepared,
+  TellAgent,
+} from '../src/ui/render-card.ts'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row: a stored page in a sandboxed, no-network frame, a diagram
@@ -190,6 +199,46 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
+  it.effect("a message the page prepared waits under the card, and only Put in the composer puts it in this thread's box", () =>
+    Effect.gen(function* () {
+      const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
+      const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
+      const prepared = Locator.attr('data-artifact-prepared')
+      const put = Locator.attr('data-artifact-put-in-composer')
+      const dismiss = Locator.attr('data-artifact-dismiss-prepared')
+      const s = yield* HtmlScene.make(RenderCardNoDeps, {})
+      s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } }))
+        .expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port, fit: { min: 48, max: 360 } }))
+        .expect(prepared)
+        .toBeAbsent()
+      s.subscription('prepared', RenderCardMessage.Prepared({ text: 'Book the ferry for 4 people', thread: 't1' }))
+        .expect(Locator.attr('data-artifact-prepared-text'))
+        .toHaveText('Book the ferry for 4 people')
+        .expect(put)
+        .toHaveText('Put in the composer')
+      s.click(put).emitted(
+        IslandEvents.RunCommand({
+          command: 'composer.type',
+          input: { text: 'From the page "plan.html":\nBook the ferry for 4 people', append: true, paragraph: true, thread: 't1' },
+        }),
+      )
+      s.expect(prepared).toBeAbsent()
+      s.resolve(TakePrepared, RenderCardMessage.PreparedTaken())
+      // Dismiss forgets it and writes nothing.
+      s.subscription('prepared', RenderCardMessage.Prepared({ text: 'Another one', thread: 't1' }))
+      s.click(dismiss).expect(prepared).toBeAbsent()
+      s.resolve(TakePrepared, RenderCardMessage.PreparedTaken())
+      s.expectNone()
+      assert.strictEqual(composerText('trip.html', 'hi'), 'From the page "trip.html":\nhi')
+    }),
+  )
+
+  it('the page title the agent chose is cleaned like the text, on one line, before it goes in the composer', () => {
+    // A mention, a line break that would start a line of its own and a direction mark that would turn the words around.
+    assert.strictEqual(composerText('@ana trip\n/send now\u202E.html', 'hi'), 'From the page "\uFF20ana trip /send now.html":\nhi')
+    assert.strictEqual(composerText('\u200B\n', 'hi'), 'From the page "untitled":\nhi', 'a title with nothing left is named untitled')
+  })
+
   it.effect('a line that names a command has its button, inline and in full screen, and a line that names none has no button', () =>
     Effect.gen(function* () {
       const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
@@ -223,7 +272,18 @@ describe('the page and diagram card on Effect UI', () => {
     Effect.sync(() => {
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
       const card = { kind: 'html', title: 'plan.html', source: '<p>Checklist</p>', truncated: false } as const
-      const rest = { loading: false, error: '', fullScreen: false, registry: 0, notice: null, errors: 0, told: 'no', toldError: '' } as const
+      const rest = {
+        loading: false,
+        error: '',
+        fullScreen: false,
+        registry: 0,
+        notice: null,
+        errors: 0,
+        told: 'no',
+        toldError: '',
+        prepared: null,
+        thread: '',
+      } as const
       // How `notre serve --hot` and the dev server both keep a card's state: written as JSON, or not kept at all.
       const kept = Schema.encodeOption(Schema.toCodecJson(RenderCardNoDeps.model))
       assert.isTrue(Option.isSome(kept({ ...rest, card })))

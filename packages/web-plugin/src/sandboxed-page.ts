@@ -104,6 +104,17 @@ export const PageError = Schema.Struct({
 })
 export type PageError = typeof PageError.Type
 
+/**
+ * A message the page prepares for the person: `notre.compose(text)` right after a press in the frame. The host shows it
+ * under the card with its own button, and only that press puts it in the composer; nothing is sent and the page is never
+ * told. The page shares the window and could post one without a press: the host's button is what guards it.
+ */
+export const PageCompose = Schema.Struct({
+  type: Schema.Literal('notre.compose'),
+  text: Schema.String.check(Schema.isBetweenLength(1, 4000)),
+})
+export type PageCompose = typeof PageCompose.Type
+
 const errorScript = `(() => {
   let left = 20
   const textOf = value => {
@@ -264,11 +275,29 @@ const stateScript = `(() => {
     if (changed) notify()
   })
 
+  const compose = text => {
+    try {
+      if (typeof text !== 'string' || text.trim() === '' || text.length > 4000) {
+        console.error('notre.compose: text must be a string of 1 to 4000 characters')
+        return
+      }
+      const activation = typeof navigator !== 'undefined' && navigator ? navigator.userActivation : undefined
+      const pressed = activation && typeof activation.isActive === 'boolean' ? activation.isActive === true : recentPress
+      if (!pressed) {
+        console.warn('notre.compose: call it right after a press in the page')
+        return
+      }
+      parent.postMessage({ type: 'notre.compose', text: text }, '*')
+    } catch (error) {
+      console.error('notre.compose failed', error)
+    }
+  }
+
   const frozen = Object.freeze({
     on: Object.freeze(on),
     set: Object.freeze(set),
   })
-  const notre = Object.freeze({ state: frozen })
+  const notre = Object.freeze({ state: frozen, compose: Object.freeze(compose) })
   Object.defineProperty(globalThis, 'notre', { value: notre, writable: false, configurable: false, enumerable: true })
 })()`
 

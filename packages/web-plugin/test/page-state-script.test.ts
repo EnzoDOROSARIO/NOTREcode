@@ -8,7 +8,7 @@ interface ScriptStateApi {
 }
 
 interface ScriptGlobal {
-  notre?: { readonly state: ScriptStateApi }
+  notre?: { readonly state: ScriptStateApi; readonly compose: (text: unknown) => void }
 }
 
 interface Timer {
@@ -97,6 +97,26 @@ describe('the page state script', () => {
     assert.isTrue(Object.isFrozen(page.notre().state))
     assert.isTrue(Object.isFrozen(page.notre().state.on))
     assert.isTrue(Object.isFrozen(page.notre().state.set))
+  })
+
+  it('posts notre.compose only right after a press, and only a text of 1 to 4000 characters, telling the page nothing', () => {
+    const unpressed = makePage({ userActivation: false })
+    unpressed.notre().compose('Book the ferry')
+    assert.deepStrictEqual(unpressed.posted, [])
+    assert.strictEqual(unpressed.warnings.length, 1)
+
+    const fallback = makePage()
+    fallback.dispatch('pointerdown', {})
+    fallback.notre().compose('Book the ferry')
+    assert.deepStrictEqual(fallback.posted, [{ type: 'notre.compose', text: 'Book the ferry' }])
+
+    const pressed = makePage({ userActivation: true })
+    assert.isTrue(Object.isFrozen(pressed.notre().compose))
+    for (const wrong of [42, '', '   ', 'x'.repeat(4001)]) pressed.notre().compose(wrong)
+    assert.deepStrictEqual(pressed.posted, [])
+    assert.strictEqual(pressed.errors.length, 4)
+    pressed.notre().compose('fine')
+    assert.deepStrictEqual(pressed.posted, [{ type: 'notre.compose', text: 'fine' }])
   })
 
   it('posts notre.state-on once on the first on and calls a listener late when values are known', () => {

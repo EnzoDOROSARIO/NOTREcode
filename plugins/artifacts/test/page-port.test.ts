@@ -12,7 +12,7 @@ import { Effect, Exit, Option, Queue, type Schema, Scope, Stream } from 'effect'
 import { type Device, makeDevice } from '../../shared-panels/test/device.ts'
 import { readersPlugin } from '../../shared-panels/test/readers-plugin.ts'
 import { artifactsPut, type PageErrors } from '../src/contracts.ts'
-import { openPagePort } from '../src/ui/page-port.ts'
+import { composable, openPagePort } from '../src/ui/page-port.ts'
 import { alice, artifactsKernel, scratch } from './harness.ts'
 
 const page = (options: { readonly name?: string; readonly continues?: boolean; readonly body?: string } = {}) =>
@@ -35,7 +35,10 @@ const trip = Effect.gen(function* () {
 /** The port of one card on a device. */
 const open = Effect.fnUntraced(function* (device: Device, at: { readonly thread: string; readonly artifact: string }) {
   const scope = yield* Effect.acquireRelease(Scope.make(), made => Scope.close(made, Exit.void))
-  const { port, notice, errors } = yield* openPagePort(at).pipe(Effect.provideService(KernelClient, device.client), Scope.provide(scope))
+  const { port, notice, errors, prepared, takePrepared } = yield* openPagePort(at).pipe(
+    Effect.provideService(KernelClient, device.client),
+    Scope.provide(scope),
+  )
 
   return {
     port,
@@ -44,6 +47,9 @@ const open = Effect.fnUntraced(function* (device: Device, at: { readonly thread:
       Effect.map(Stream.runHead(Stream.filter(errors, (read): read is PageErrors => read !== null && test(read.count))), found => Option.getOrThrow(found)),
     /** Waits until the notice is one of these, and returns it. */
     notice: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(notice, test)), Option.getOrThrow),
+    /** Waits until the prepared message passes, and returns it. */
+    prepared: (test: (text: string | null) => boolean) => Effect.map(Stream.runHead(Stream.filter(prepared, test)), Option.getOrThrow),
+    takePrepared,
     close: Scope.close(scope, Exit.void),
   }
 })
@@ -274,6 +280,35 @@ describe('the port of a page', () => {
         const { values } = yield* frame.gets(({ seen }) => seen === 2)
         assert.deepStrictEqual(values, { a: 2 })
         assert.deepStrictEqual(yield* saved(kernel, at.thread), { trip: { a: 2 } })
+      }),
+    ),
+  )
+})
+
+describe('a message the page prepares', () => {
+  it('is plain words: hidden characters go, line breaks stay, and a mention reaches nobody', () => {
+    assert.strictEqual(composable('  Ask @bob\u202E about it\r\nand\u200B the ferry\u0007  '), 'Ask \uFF20bob about it\nand the ferry')
+    assert.strictEqual(composable('\u200B\u0000 '), null)
+  })
+
+  it.live('waits on the port until taken; a newer one replaces it, an empty one changes nothing', () =>
+    run(
+      Effect.gen(function* () {
+        const { kernel, ...at } = yield* trip
+        const card = yield* open(yield* makeDevice(kernel), at)
+        const frame = yield* openFrame(card.port)
+        frame.receive({ type: 'notre.compose', text: 'Book the ferry' })
+        assert.strictEqual(yield* card.prepared(text => text !== null), 'Book the ferry')
+        frame.receive({ type: 'notre.compose', text: '\u200B' })
+        frame.receive({ type: 'notre.compose', text: 'Book it for @ana' })
+        assert.strictEqual(yield* card.prepared(text => text !== 'Book the ferry'), 'Book it for \uFF20ana')
+        yield* card.takePrepared
+        assert.isNull(yield* card.prepared(text => text === null))
+        // Too long a text is not one: the page's own script refuses it first.
+        frame.receive({ type: 'notre.compose', text: 'x'.repeat(4001) })
+        frame.set('done/passport', true)
+        yield* frame.gets(({ values }) => values['done/passport'] === true)
+        assert.isNull(yield* card.prepared(() => true))
       }),
     ),
   )

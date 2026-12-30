@@ -1,5 +1,5 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { PageError, PageStateOn, type PageStatePort, PageStateSet, type PageStateValues } from '@notrecode/web-plugin/sandboxed-page'
+import { PageCompose, PageError, PageStateOn, type PageStatePort, PageStateSet, type PageStateValues } from '@notrecode/web-plugin/sandboxed-page'
 import { openSharedPanel } from '@notrecode/web-plugin/shared-panel'
 import { artifactsPageErrorsGet, artifactsPageErrorsReport, type PageErrors } from '../contracts.ts'
 import { type Cause, Effect, Equal, Fiber, Match, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
@@ -11,6 +11,10 @@ interface PagePort {
   readonly notice: Stream.Stream<string | null>
   /** What the page reported today, as the server counts it; null until it was read, or when it could not be. */
   readonly errors: Stream.Stream<PageErrors | null>
+  /** The message the page prepared for the person, cleaned; null when there is none or it was taken. */
+  readonly prepared: Stream.Stream<string | null>
+  /** The person put it in the composer or dismissed it. */
+  readonly takePrepared: Effect.Effect<void>
 }
 
 interface Frame {
@@ -35,6 +39,7 @@ type Job =
   | { readonly _tag: 'Changed' }
   | { readonly _tag: 'Scripts'; readonly run: boolean }
   | { readonly _tag: 'Reported'; readonly error: PageError }
+  | { readonly _tag: 'Composed'; readonly text: string | null }
 
 const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'
 const notKept = 'Changes on this page are not saved: the thread does not know it as a page that keeps them. Ask the agent to store it again.'
@@ -42,6 +47,21 @@ const notKept = 'Changes on this page are not saved: the thread does not know it
 const decodeOn = Schema.decodeUnknownOption(PageStateOn)
 const decodeSet = Schema.decodeUnknownOption(PageStateSet)
 const decodeError = Schema.decodeUnknownOption(PageError)
+const decodeCompose = Schema.decodeUnknownOption(PageCompose)
+
+/**
+ * The page's text as plain words for the composer: control and direction characters a page could hide words with are
+ * dropped (line breaks and tabs stay), and each `@` becomes a full-width one, so the text mentions nobody when sent.
+ * The line the card puts before it keeps it from starting with a command.
+ */
+export const composable = (text: string): string | null => {
+  const plain = text
+    .replace(/\r\n?/gu, '\n')
+    .replace(/[^\P{Cc}\n\t]|\p{Cf}/gu, '')
+    .replaceAll('@', '\uFF20')
+    .trim()
+  return plain === '' ? null : plain
+}
 
 /**
  * Opens the shared panel of a stored page for the frames that draw it. The panel is named by the arguments alone: what a
@@ -64,6 +84,8 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
     Effect.forkScoped,
   )
   const asked = new Set<Frame>()
+  // The newest one replaces an older one: the person sees one message to put, never a queue a page could fill.
+  const prepared = yield* SubscriptionRef.make<string | null>(null)
 
   const differences = (known: Map<string, Schema.Json | undefined>, values: Readonly<Record<string, Schema.Json>>) => {
     const keys = new Set([...known.keys(), ...Object.keys(values)])
@@ -117,6 +139,8 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
       },
       Changed: () => post(asked),
       Scripts: ({ run }) => SubscriptionRef.set(scriptsRun, run),
+      // A message with nothing left after cleaning keeps the one shown.
+      Composed: ({ text }) => (text === null ? Effect.void : SubscriptionRef.set(prepared, text)),
       // A report the server did not count is dropped: the count is a hint for the person, never a record.
       Reported: ({ error }) =>
         client.invoke(artifactsPageErrorsReport, { ...at, kind: error.kind, text: error.text }).pipe(
@@ -142,6 +166,11 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
         Queue.offerUnsafe(jobs, { _tag: 'Scripts', run: true })
         return {
           receive: data => {
+            const composed = decodeCompose(data)
+            if (Option.isSome(composed)) {
+              Queue.offerUnsafe(jobs, { _tag: 'Composed', text: composable(composed.value.text) })
+              return
+            }
             if (Option.isSome(decodeOn(data))) {
               Queue.offerUnsafe(jobs, { _tag: 'Asked', frame })
               return
@@ -173,5 +202,7 @@ export const openPagePort = Effect.fnUntraced(function* (at: {
       Stream.changesWith((one, two) => one === two),
     ),
     errors: SubscriptionRef.changes(errors),
+    prepared: SubscriptionRef.changes(prepared),
+    takePrepared: SubscriptionRef.set(prepared, null),
   }
 })
