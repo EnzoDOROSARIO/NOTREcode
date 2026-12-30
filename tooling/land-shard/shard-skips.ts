@@ -2,7 +2,7 @@ import { ShardPlan } from './shard-plan.ts'
 
 /**
  * The tests a host skipped, as a part of `shards.note`: a file whose cases need a tool or a platform the host lacks ends
- * green there, and nothing said it proved nothing (emi had no `jq`, 2026-12-23: `council-seats.test.ts` passed gates
+ * green there, and nothing said it proved nothing (eve had no `jq`, 2026-12-23: `council-seats.test.ts` passed gates
  * with every case skipped). Vitest's per-file line carries the count but not the reason, so every such file is named.
  */
 
@@ -44,7 +44,7 @@ const skippedFiles = (input: { readonly logs: ReadonlyArray<HostLog>; readonly f
   return [...found.values()].filter(({ skipped }) => skipped > 0).toSorted((a, b) => b.skipped / b.tests - a.skipped / a.tests || a.file.localeCompare(b.file))
 }
 
-/** `; skipped tests: a.test.ts 5/5 on emi, b.test.ts 2/9 on m1, +3 more`, or nothing. */
+/** `; skipped tests: a.test.ts 5/5 on eve, b.test.ts 2/9 on m1, +3 more`, or nothing. */
 const note = (input: { readonly logs: ReadonlyArray<HostLog>; readonly files: ReadonlySet<string> }) => {
   const files = skippedFiles(input)
   if (files.length === 0) return ''

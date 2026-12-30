@@ -16,7 +16,7 @@ The whole stylesheets are **not** byte-identical: 415,756 bytes on Vite, 415,747
 
 ## Numbers
 
-Two runs of 20 saves on cachyos (Ryzen 5 2600, 12 threads), main `3433e87e0f0b`, _measured_, each alone in the `fjbin` queue. The quiet run decides: load 3.9 to 7.1, 6 at the median, part of it this test's own. It was the first attempt a launcher made, accepted on its load alone.
+Two runs of 20 saves on cascade (Ryzen 5 2600, 12 threads), main `3433e87e0f0b`, _measured_, each alone in the `fjbin` queue. The quiet run decides: load 3.9 to 7.1, 6 at the median, part of it this test's own. It was the first attempt a launcher made, accepted on its load alone.
 
 | Quiet run                     | Vite p50 / p90 | Rspack p50 / p90 | Rspack faster, median pair | Smallest gap |
 | ----------------------------- | -------------- | ---------------- | -------------------------- | ------------ |

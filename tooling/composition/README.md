@@ -283,7 +283,7 @@ A change may not make a row worse on the full distribution beyond noise. The bud
 | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Cold CLI start (budget 200 ms)                        | Node 82 ms, Bun 55 ms (M1 Pro, 2026-11-25)                                   |
 | Warm CLI start (budget 50 ms)                         | Node 71.1 ms, Bun 35.5 ms (M1 Pro under load, 2026-11-30)                    |
-| `--version`, `--help`, `threads list --json`          | 60.3, 322.6, 816.8 ms; peak RSS 73, 117, 167 MB (cachyos, 2026-12-06, ±10 %) |
+| `--version`, `--help`, `threads list --json`          | 60.3, 322.6, 816.8 ms; peak RSS 73, 117, 167 MB (cascade, 2026-12-06, ±10 %) |
 | `notre tui` first frame, bare `notre` (budget 200 ms) | 177 ms, 205 ms (2026-11-30)                                                  |
 | Idle REPL footprint (budget Node 80, Bun 115 MB)      | Node 62 MB, Bun 60 MB                                                        |
 | `threads list` peak footprint                         | Node 68.2 MB, Bun 82.4 MB                                                    |

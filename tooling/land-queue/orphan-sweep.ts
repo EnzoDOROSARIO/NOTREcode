@@ -9,7 +9,7 @@ import { Config, Console, Duration, Effect, FileSystem, Option, Stdio } from 'ef
  * the gate ends what it selects (`land-git.sh` sweep_gate_children) and the periodic check reports what it selects
  * (`verification/src/checks/lander.ts`, `pnpm run verify:periodic --only lander/orphans`). A record of why: a landing
  * step ends by fail_fast or a kill, runs no finalizer, and the servers its tests started are reparented to init and
- * stay — seven `apps/web/src/dev.ts --port 0` processes under m1-perso's lander clone did that for days (2026-12-12).
+ * stay — seven `apps/web/src/dev.ts --port 0` processes under m1-prime's lander clone did that for days (2026-12-12).
  *
  * The rule: the process's parent is gone (ppid 1), its command line or cwd is under a lander root, and it is at least
  * the gate budget old. Nothing else is touched, and nothing here signals a process: the gate signals what `--pids`

@@ -14,7 +14,7 @@ writer_lives() { # FILE PID
     exit(($days * 86400 + $t[0] * 3600 + $t[1] * 60 + $t[2]) + 5 < time - $s[9])' "$1"
 }
 # The processes that have NAME=VALUE in their environment, whoever their parent is and whatever session they are in: a
-# typecheck starts one of its own, so the end of a run's process group does not reach it (cachyos, 2026-12-24: one held 3 GB
+# typecheck starts one of its own, so the end of a run's process group does not reach it (cascade, 2026-12-24: one held 3 GB
 # beside two landing gates after its job was cut). The caller must not have the variable exported itself.
 marked() {
   if [ -d /proc/self ]; then grep -lzxF -- "$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3
@@ -155,7 +155,7 @@ taken_workers() { # QUEUE JOBS [SECONDS] [RUNS]
     print "$sum\n"' "$1" "$2" "$(full_place)" "${3:-0}" ${4+"$4"}
 }
 # Short of memory, the kernel ends the program with the highest score. A user's desktop and services have 200 and what ssh
-# starts has 0, so on 2026-12-24 a gate and three runs took cachyos' memory and the kernel ended the desktop. A run and a job
+# starts has 0, so on 2026-12-24 a gate and three runs took cascade's memory and the kernel ended the desktop. A run and a job
 # say this score of themselves, a landing gate 500 (land-git.sh, land-shard/host-slice.ts): runs go first, then a gate.
 run_kill_score=800
 

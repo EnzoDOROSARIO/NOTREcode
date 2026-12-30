@@ -69,7 +69,7 @@ checks the packages that moved, mostly a large part of the repository. Measured 
 | host    | `--no-state`               | state of an earlier landing | `--incremental` from no state |
 | ------- | -------------------------- | --------------------------- | ----------------------------- |
 | m1      | 29.6 (9.0), 29.9 (9.2)     | 36.3 (26.3), 37.4 (26.5)    | 27.4 (10.3), 27.7 (10.5)      |
-| cachyos | 102.8 (34.6), 102.9 (32.5) | 106.5 (71.5), 127.0 (105.1) | 93.4 (38.2), 87.9 (32.7)      |
+| cascade | 102.8 (34.6), 102.9 (32.5) | 106.5 (71.5), 127.0 (105.1) | 93.4 (38.2), 87.9 (32.7)      |
 
 Every other run keeps its state, which pays when one file changes between two runs
 ([verification/bench/typecheck](../../verification/bench/typecheck/README.md)).
@@ -82,7 +82,7 @@ Every other run keeps its state, which pays when one file changes between two ru
    enters through imports). The mapping, if adopted: one composite project per package plus an
    `outside` unit for `tooling/` and root files, `references` along workspace dependencies, a solution config over the
    changed packages and their dependents.
-2. **`isolatedDeclarations`** is deferred (owner, 2026-12-17). Measured on cachyos with tsc 7.0.2: kernel 81 TS9xxx
+2. **`isolatedDeclarations`** is deferred (owner, 2026-12-17). Measured on cascade with tsc 7.0.2: kernel 81 TS9xxx
    errors, runtime-contracts 1151, integration-queue 422, almost all inferred types on exported Schema and Effect
    constants (about 1650 annotations for those three alone). Per-package include subsets already give the 0.5–1.1 s
    per-package check without it. Revisit when a package is published with emitted `.d.ts`.

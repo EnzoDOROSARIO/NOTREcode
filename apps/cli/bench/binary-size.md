@@ -4,7 +4,7 @@ Chunk C0b of [the CLI core split](../../../tooling/composition/README.md#the-cli
 how much of a release binary is the Bun runtime, how much is the JS, its bytecode and the embedded UI, and how much a
 core-only binary (S1 bootstrap + S15 offline set) saves against today's full set.
 
-Measured 2026-12-07 on **emi** (AMD Ryzen 7 3800X, WSL2, Node 24.22.3, **Bun 1.4.5**, rolldown as pinned), tree
+Measured 2026-12-07 on **eve** (AMD Ryzen 7 3800X, WSL2, Node 24.22.3, **Bun 1.4.5**, rolldown as pinned), tree
 `main@origin` `8a805b9364af`:
 
     node apps/cli/bench/binary-size.ts --root ~/fleet/tmp-ci/r60-c0b                              # linux-x64 (host)
@@ -61,9 +61,9 @@ Sizes are bytes on disk of the compiled file; one build per cell (sizes are dete
 
 ## Startup: what `--bytecode` buys
 
-The full · ui binaries of the linux-x64 run above, on emi (load 5.5–13.6 during the run), `hyperfine 1.19.0 -N`, scratch
+The full · ui binaries of the linux-x64 run above, on eve (load 5.5–13.6 during the run), `hyperfine 1.19.0 -N`, scratch
 working directory and scratch homes. **warm**: one primed home, 3 warm-ups, 20 runs. **cold**: a new home per run
-(`--prepare 'rm -rf <home>'`), 15 runs; the page cache is not dropped (no root on emi), so cold means a cold
+(`--prepare 'rm -rf <home>'`), 15 runs; the page cache is not dropped (no root on eve), so cold means a cold
 installation, not a cold disk. `serve-ready` is [serve-ready.sh](serve-ready.sh): `notre serve --port 0 --json` until it
 prints its endpoints, then its process group is stopped.
 

@@ -20,7 +20,7 @@ One run boots the CLI from sources (`apps/cli/src/main.ts serve --port 0`) in a 
 creates a thread and posts one message over the transport, runs `agent.run` on the scripted model (no tokens spent),
 samples again, kills that process group and samples once more.
 
-## Named-host report — cachyos-x8664-alex, 2026-11-30
+## Named-host report — cascade-x8664-alan, 2026-11-30
 
 Linux `6.18.65-1-cachyos-lts`, x86_64, Node 24.11.1, warm page cache, three consecutive runs of the recipe above, each
 with its own scratch home. `RSS` is the resident set of the selected processes summed; `PSS` splits each shared page

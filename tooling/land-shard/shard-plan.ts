@@ -30,8 +30,8 @@ const durationTable = (text: string): Readonly<Record<string, { readonly duratio
 
 /**
  * What a file costs on a host: the time it took there, else its time on another host by the median ratio of the files
- * both ran, else the reference duration by the table's speed. 2026-12-23: the table gave m1 4.8 times cachyos's speed
- * where the 1120 files both had run said 2.4, so m1 got twice its share and ended 13 to 22 minutes after cachyos.
+ * both ran, else the reference duration by the table's speed. 2026-12-23: the table gave m1 4.8 times cascade's speed
+ * where the 1120 files both had run said 2.4, so m1 got twice its share and ended 13 to 22 minutes after cascade.
  */
 const hostCost = (input: { readonly text: string; readonly ms: (file: string) => number }) => {
   const hosts = HostSpeed.parse(input.text)

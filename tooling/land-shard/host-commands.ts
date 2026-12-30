@@ -39,7 +39,7 @@ const read = (output: string): ReadonlyArray<string> | undefined =>
     .split(',')
     .filter(Boolean)
 
-/** `; missing commands: jq on emi, bun git on m1`, or nothing. */
+/** `; missing commands: jq on eve, bun git on m1`, or nothing. */
 const note = (input: { readonly missing: Readonly<Record<string, ReadonlyArray<string>>>; readonly hosts: ReadonlyArray<string> }) => {
   const named = [...new Set(input.hosts)].flatMap(host => {
     const commands = input.missing[host] ?? []

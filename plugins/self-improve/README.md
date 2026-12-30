@@ -82,7 +82,7 @@ The model half of a review spends money, so it is charged to the plugin's own pa
 
 Loaded, every mutation gains one `around` wrapper (two clock reads); queries stay on the direct path unless `collectors.queries`. Nothing is written unless a call fails or is slow. Not loaded, nothing.
 
-Measured on 2026-12-26 (emi, Node 24.22.3, Linux x64; the median of the time per call, the plugin on and off in turn):
+Measured on 2026-12-26 (eve, Node 24.22.3, Linux x64; the median of the time per call, the plugin on and off in turn):
 
 | Call                             | Off     | On     |
 | -------------------------------- | ------- | ------ |

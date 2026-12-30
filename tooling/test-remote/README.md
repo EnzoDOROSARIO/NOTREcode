@@ -117,7 +117,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   there. Heavy is a preflight, a system or an acceptance run. Typechecks and handover checks are counted apart, up to N of them beside those, and unit files
   still run beside both. Without the file only the memory and the lanes decide. The queue reads it each time it picks a run, so no restart is needed, and `rm` ends it.
   The wait a host reports leaves out runs this limit holds back, so unit files are still sent to it.
-  A file that holds no whole number from 1 counts as 1. On `emi` (20 GB, shared with Windows) it is 1 since 2026-12-24.
+  A file that holds no whole number from 1 counts as 1. On `eve` (20 GB, shared with Windows) it is 1 since 2026-12-24.
 - **At most N workers for all runs and `fj` jobs together**, on a host that gets too hot: `echo 'workers 2' > ~/.cache/notrecode/test-remote/detached/host-limits`
   there. Every kind of run counts, typechecks too. A run that asks for more starts with what is left and keeps that to its end; with nothing
   left the line waits, and `waits.tsv` gives the reason `limit`. The queue reads the file each time it picks a run and `rm` ends it; it stops
@@ -286,7 +286,7 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
 - **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
   3000 MB of memory, beside a gate in `gate.slice`. Jobs there have the idle CPU weight; beside a gate outside that slice they keep to 4 of 12 CPUs.
 - **A job counts in the host's `workers N`** with `fjbin run --workers N`, else with the largest `--maxWorkers` in its command, else as a full
-  place (4 on cachyos, 5 on m1). It starts with what is left, from one worker up, and waits while nothing is left; Vitest and the
+  place (4 on cascade, 5 on m1). It starts with what is left, from one worker up, and waits while nothing is left; Vitest and the
   typecheck are told the smaller number. After 5 minutes of waiting (`FJ_KEEP_AFTER`, in seconds) the next free worker is kept for it. Say `--workers 1` for a job that runs one process, or it takes the place of a whole test run.
   On a Linux host with a `workers N` line a job gets two cores per worker it counts and no more, whatever it starts (`CPUQuota`): a program
   with threads of its own runs slower there, so give it as many threads as it has cores, and `--max` for the longer time. A Mac has no such means.
@@ -298,7 +298,7 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
 - **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
   git worktree of one shared repository, with packages that are second names of the pnpm store's files on Linux and clones of them on a Mac. `--more` adds another. It refuses to
   move a checkout with unsaved edits, or one a job uses. An older folder joins with `echo thread:<id> > <folder>/.owner`.
-- On Linux these are hard links because cachyos runs ext4, which cannot clone files. A tool that writes into `node_modules` in place would
+- On Linux these are hard links because cascade runs ext4, which cannot clone files. A tool that writes into `node_modules` in place would
   change the store for every checkout, so nothing there is edited by hand. On a Mac they are clones: APFS makes them faster than links.
 
 ### A narrowed run

@@ -163,7 +163,7 @@ closes it (`test/hosted-shared-coordinator.test.ts`).
    folder after 12 idle hours, and all of them when the worker starts and stops. With less than 10 GB free on the
    worker's disk no new folder is made, and the command runs in a copy of its own (`test/kept-folder.test.ts`). For this
    repository one folder holds 430 MB of files, plus 2.3 GB of `node_modules` of which pnpm hard-links all but 15 MB
-   (cachyos) or 135 MB (m1) from the store the machine already has; an installer that copies pays the 2.3 GB per folder.
+   (cascade) or 135 MB (m1) from the store the machine already has; an installer that copies pays the 2.3 GB per folder.
 5. **Leases decide, not sockets.** A lease is renewed by any message. Socket close is deliberately not trusted (a frozen
    or partitioned worker keeps its socket); a silent worker's lease expires and its pending requests fail. Fencing is
    implicit: an expired request id is gone, so a late reply is rejected as stale rather than completing new work. Only
@@ -227,11 +227,11 @@ A worker that has served work keeps the blobs it downloaded and the snapshots it
 `<notrecode home>/workers/<id>`: under the installation home, where an operator sees what this machine costs, and never in
 `$TMPDIR` unless the machine has neither `NOTRECODE_HOME` nor `HOME`. That cache is bounded while the worker runs
 (`cacheMaxBytes`, `cacheMaxRuns`), but bounding is not emptying, and nothing used to remove a home whose worker was gone
-(the 2026-11-30 dogfood found 126 MB in `/tmp/notrecode-worker-emi` after a drain). `notre worker cache clear` is that step:
+(the 2026-11-30 dogfood found 126 MB in `/tmp/notrecode-worker-eve` after a drain). `notre worker cache clear` is that step:
 
 ```sh
-notre worker cache clear --id emi --confirm    # the home `<NOTRECODE_HOME>/workers/emi`
-notre worker cache clear --home /data/emi --confirm
+notre worker cache clear --id eve --confirm    # the home `<NOTRECODE_HOME>/workers/eve`
+notre worker cache clear --home /data/eve --confirm
 ```
 
 It removes `blobs/` and `runs/`, leaves the home itself for the next join, and prints one line: `cleared 126.3 MB from

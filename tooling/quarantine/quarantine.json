@@ -5,7 +5,7 @@
       "name": null,
       "owner": "main-green lead",
       "since": "2026-12-22",
-      "reason": "the file scans every UI source against a 30 s wall-clock budget (its build guards stay gating in styles.test.ts); alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cachyos 2026-12-08)",
+      "reason": "the file scans every UI source against a 30 s wall-clock budget (its build guards stay gating in styles.test.ts); alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cascade 2026-12-08)",
       "issue": "plans/17-verification-debt.md Q10"
     },
     {
@@ -13,7 +13,7 @@
       "name": "a config store whose watched directory is not there yet > picks up a fresh installation home the same way: its first config.json arrives once the home appears",
       "owner": "main-green lead",
       "since": "2026-12-22",
-      "reason": "red on macOS, green on Linux: 2 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cachyos with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
+      "reason": "red on macOS, green on Linux: 2 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cascade with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
       "issue": "plans/17-verification-debt.md Q13",
       "platform": "darwin"
     },
@@ -22,7 +22,7 @@
       "name": "a config store whose watched directory is not there yet > releases both watchers with the store scope: a save afterwards publishes nothing and no finalizer throws",
       "owner": "main-green lead",
       "since": "2026-12-23",
-      "reason": "red on macOS, green on Linux: 3 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cachyos with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
+      "reason": "red on macOS, green on Linux: 3 of 8 rounds on m1 (macOS 26.5.1) on main 3433e87e, 0 of 16 on cascade with the same store and test (2026-12-23). It waits on a real fs.watch event that macOS sometimes never delivers when the watched directory appears after the store armed (plans/17 CW1); the assertions stay",
       "issue": "plans/17-verification-debt.md Q13",
       "platform": "darwin"
     },
@@ -31,7 +31,7 @@
       "name": null,
       "owner": "main-green lead",
       "since": "2026-12-22",
-      "reason": "neither main-check of 2026-12-08 nor any of six runs here failed this file: 14:43 and 12:36 recorded it red on ff54186eb4cb, then it passed 6 runs alone on cachyos (load 15-44), and its three cases drive the shell update pure in happy-dom and wait on nothing. It leaves the gate as a whole file, not by name: a name entry does not skip the file's other cases (vitest lists them as skipped after importing and collecting the whole module, proved on vitest 5.1.2), so a sibling case's timeout still reds main. Assertions stay; re-enters after two idle-HOME=1 main-checks green",
+      "reason": "neither main-check of 2026-12-08 nor any of six runs here failed this file: 14:43 and 12:36 recorded it red on ff54186eb4cb, then it passed 6 runs alone on cascade (load 15-44), and its three cases drive the shell update pure in happy-dom and wait on nothing. It leaves the gate as a whole file, not by name: a name entry does not skip the file's other cases (vitest lists them as skipped after importing and collecting the whole module, proved on vitest 5.1.2), so a sibling case's timeout still reds main. Assertions stay; re-enters after two idle-HOME=1 main-checks green",
       "issue": "plans/17-verification-debt.md Q12"
     },
     {
@@ -79,7 +79,7 @@
       "name": "web: a working thread lists its subagents under its row > an idle parent lists its woken subagent as working and its parked one as waiting, once each, and the numbers agree",
       "owner": "to-scene lead",
       "since": "2026-12-23",
-      "reason": "red once in 4 runs alone on cachyos on 2026-12-23 and once in a fresh worker: after the press on the parent's chevron the waiting subagent's row does not show within 30 s, the parent reads \"Done, 4 subagents\" with no \"Show 2 finished\", so its row is folded; 3 more runs with a probe were green and a stored fold did not reproduce it; the assertions stay",
+      "reason": "red once in 4 runs alone on cascade on 2026-12-23 and once in a fresh worker: after the press on the parent's chevron the waiting subagent's row does not show within 30 s, the parent reads \"Done, 4 subagents\" with no \"Show 2 finished\", so its row is folded; 3 more runs with a probe were green and a stored fold did not reproduce it; the assertions stay",
       "issue": "plans/17-verification-debt.md Q23"
     },
     {
@@ -95,7 +95,7 @@
       "name": null,
       "owner": "main-green lead",
       "since": "2026-12-26",
-      "reason": "deterministic red on main, not a flake: three runs on two hosts at main 1b2ac0e7c445 (cachyos b9524fa76fb76ab8; emi 1e7a0b5a786f2d97 and 75848ddd16bd6028) fail it at CLS 0.0105-0.1175 against 0.01, warm and cold, both viewports. What moves, by size: #thread-scroll 346x112 -> 346x280 -> 346x259 on a phone (0.0587 + 0.0328), the phone bar going from two items to four (phone-nav-search and open-sidebar 195x56 -> 98x56, 0.0186), the composer bar's buttons widening (32x32 -> 70x32; 44x44 -> 92x44 -> 100x44 -> 202x44), the dock tab data-wb-group=g2 32x24 -> 58x24, and body 0,8 1280x792 -> 0,0 1280x800 (0.0063 in every desktop case). No single edit reaches the budget: taking out the body's share alone leaves 0.0146 in the desktop thread reloads, and the phone cases are carried by a thread panel, a bar and composer chrome that fill in after the first frame (apps/web/artifacts/h3-layout-store/restore.md records that the workbench paints its in-memory default and the kernel's restore lands after it), so the fix is a boot-order change and not one the test's reach or the 0.01 budget decides today. The 0.01 stays; plans/17 Q29 carries the fix",
+      "reason": "deterministic red on main, not a flake: three runs on two hosts at main 1b2ac0e7c445 (cascade b9524fa76fb76ab8; eve 1e7a0b5a786f2d97 and 75848ddd16bd6028) fail it at CLS 0.0105-0.1175 against 0.01, warm and cold, both viewports. What moves, by size: #thread-scroll 346x112 -> 346x280 -> 346x259 on a phone (0.0587 + 0.0328), the phone bar going from two items to four (phone-nav-search and open-sidebar 195x56 -> 98x56, 0.0186), the composer bar's buttons widening (32x32 -> 70x32; 44x44 -> 92x44 -> 100x44 -> 202x44), the dock tab data-wb-group=g2 32x24 -> 58x24, and body 0,8 1280x792 -> 0,0 1280x800 (0.0063 in every desktop case). No single edit reaches the budget: taking out the body's share alone leaves 0.0146 in the desktop thread reloads, and the phone cases are carried by a thread panel, a bar and composer chrome that fill in after the first frame (apps/web/artifacts/h3-layout-store/restore.md records that the workbench paints its in-memory default and the kernel's restore lands after it), so the fix is a boot-order change and not one the test's reach or the 0.01 budget decides today. The 0.01 stays; plans/17 Q29 carries the fix",
       "issue": "plans/17-verification-debt.md Q29"
     },
     {
@@ -103,7 +103,7 @@
       "name": "web: the Working card names the tool call it holds > draws the Working card with the running command while a tool call runs",
       "owner": "landing lead",
       "since": "2026-12-28",
-      "reason": "red once on main alone in run fa49a43ee2108306, green 5 of 5 on cachyos at main 369e040e04fc: a phone that loads the page while a turn runs reported its Status button as \"drawn folded\" instead of \"folded\". This may be a real fault: the button may be drawn for a moment and then fold, so a press in between is lost; the assertions stay",
+      "reason": "red once on main alone in run fa49a43ee2108306, green 5 of 5 on cascade at main 369e040e04fc: a phone that loads the page while a turn runs reported its Status button as \"drawn folded\" instead of \"folded\". This may be a real fault: the button may be drawn for a moment and then fold, so a press in between is lost; the assertions stay",
       "issue": "plans/17-verification-debt.md Q34"
     },
     {
@@ -111,7 +111,7 @@
       "name": "web: the first send of a new thread > starts the saved installation route when nothing was picked, as exactly one external run",
       "owner": "landing lead",
       "since": "2026-12-28",
-      "reason": "red once on main alone in run fa49a43ee2108306 (180 s timeout), green 2 of 2 on cachyos at main 369e040e04fc in 22-28 s. The cause is not found. Read from the code, not proven: the test waits without a limit of its own for a socket frame that holds the agent list after a reload, so a frame it misses hangs it to the end; the assertions stay",
+      "reason": "red once on main alone in run fa49a43ee2108306 (180 s timeout), green 2 of 2 on cascade at main 369e040e04fc in 22-28 s. The cause is not found. Read from the code, not proven: the test waits without a limit of its own for a socket frame that holds the agent list after a reload, so a frame it misses hangs it to the end; the assertions stay",
       "issue": "plans/17-verification-debt.md Q35"
     }
   ]

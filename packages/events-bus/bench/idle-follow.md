@@ -32,7 +32,7 @@ counters before the numbers are quoted.
 
 ## Linux baseline
 
-Host emi-fixe: AMD Ryzen 7 3800X (16 threads), WSL2 on ext4, Linux 6.18.58.1, Node 24.22.3, cores 0-3 pinned. The box
+Host eve-fixe: AMD Ryzen 7 3800X (16 threads), WSL2 on ext4, Linux 6.18.58.1, Node 24.22.3, cores 0-3 pinned. The box
 carried another session's load (load average 10.0 at the start of the pass), so the CPU column moves between passes; the
 counter columns are exact. Three passes, one number per pass where it varied.
 

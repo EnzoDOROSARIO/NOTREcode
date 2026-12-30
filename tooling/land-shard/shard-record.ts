@@ -20,7 +20,7 @@ import { HostSpeed } from './host-speed.ts'
  * `results.json` is those held times by the host's measured speed: how many times longer the reference host, the table's
  * first with speed 1, takes for the files of the host's share. Under 20 files the
  * reference has run too, the table's speed counts. 2026-12-23:
- * the table gave emi 1.0 where it is as fast as m1, so one run recorded 7,703 s of tests as 3,241 s: the next gates took
+ * the table gave eve 1.0 where it is as fast as m1, so one run recorded 7,703 s of tests as 3,241 s: the next gates took
  * twice the files and none was split over the hosts.
  */
 

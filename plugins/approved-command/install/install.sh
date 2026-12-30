@@ -3,7 +3,7 @@
 #
 # Run it as root, from the private folder it came in, the way `notre approved-command prepare` printed the command:
 #
-#   sudo sh install.sh --machine box --user alex --uid 1000 --unit nginx.service
+#   sudo sh install.sh --machine box --user alan --uid 1000 --unit nginx.service
 #
 # It refuses when anything it would write is already there, and undoes everything it did when any step fails. It touches
 # no other file: no sudo, no PAM, no password, no group.

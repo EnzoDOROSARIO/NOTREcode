@@ -170,7 +170,7 @@ export const fromSelection = (input: { readonly request: TestRequest; readonly f
 /**
  * A run ends at the host's 10-minute limit; this much recorded time stays under it on one worker beside a gate, and a batch
  * under it is one run, whatever its file count: a second one would wait for the first. A file with no recorded time counts
- * 8 s, so 50 of them are one run. Measured on 2026-12-23 (cachyos, load 19): such a worker got through 63 unit files of a
+ * 8 s, so 50 of them are one run. Measured on 2026-12-23 (cascade, load 19): such a worker got through 63 unit files of a
  * tooling change in 577 s. A system file takes 36 s on average (757 recorded files, median 20 s), so twelve are about 7 minutes.
  */
 const secondsPerRun = 400

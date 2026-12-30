@@ -98,7 +98,7 @@ const balanced = (text: string, open: number) => {
   return text.slice(open + 1)
 }
 
-/** `sharded 3m35s: m1 4w 1117f i0s 3m31s; emi 8w 591f i5s 3m01s; cachyos skipped (…)` → its shards. */
+/** `sharded 3m35s: m1 4w 1117f i0s 3m31s; eve 8w 591f i5s 3m01s; cascade skipped (…)` → its shards. */
 const parseShards = (note: string) => {
   const shards: Array<Shard> = []
   for (const match of note.matchAll(/(?:^|[:;] )([\w.-]+) (\d+)w (\d+)f i(\d+)s (\d+m\d+s)/gu)) {

@@ -13,7 +13,7 @@ taskset -c 0-3 node packages/events-bus/bench/append-breakdown.ts   # which laye
 
 `append-breakdown.ts` times one layer at a time — the bare `INSERT`, the same with the row decoded, with the `Clock`
 read, the transport's `append`, and a whole `publish` through the bus — plus one subscriber pull after 100 publishes.
-Measured on emi-wsl (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3), cores 0-3, 3 000 events per layer after 500 warm-up
+Measured on eve-wsl (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3), cores 0-3, 3 000 events per layer after 500 warm-up
 events, medians; the box carried another session's load at 8-12 during the pass.
 
 | Layer                                 | µs per event |

@@ -132,7 +132,7 @@ the program's own run is the launch minus that.
 row, `execute` → outcome, median (p95) in milliseconds. `trivial` is `return 1`; `agent` is one program making ten
 sequential `files.read` calls. `cold` is `prestart: false`; `on` is the default, with a 1 s gap standing in for the
 model's turn; `burst` is programs back to back, so the refill is still booting. Mac: Apple M4, 24 GB, macOS 27.2,
-Node 24.11.1, load ≈7. Linux: cachyos, 12 cores, 15 GB, Node 24.21.0, load ≈5–6.
+Node 24.11.1, load ≈7. Linux: cascade, 12 cores, 15 GB, Node 24.21.0, load ≈5–6.
 
 | host  | backend      | workload | cold          | on          | burst         |
 | ----- | ------------ | -------- | ------------- | ----------- | ------------- |

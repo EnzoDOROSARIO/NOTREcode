@@ -952,7 +952,7 @@ A command beside a running `notre serve` or `notre daemon` that is too busy to a
 after 5 s it says so on stderr, and after `server.busyWaitMs` (2 min by default) it stops with exit 1 and code `timeout`.
 The limit covers reaching the server only; an operation the server runs takes as long as it takes.
 
-Proof: [two bundles and a systemd unit on cachyos](artifacts/serve-takeover.txt), `plugins/web-auth/test/serve-once.system.test.ts`
+Proof: [two bundles and a systemd unit on cascade](artifacts/serve-takeover.txt), `plugins/web-auth/test/serve-once.system.test.ts`
 (sources), `test/serve-running.system.test.ts` (the bundle: same build,
 `--restart`, an older and a newer build) and [`serve-takeover.system.test.ts`](test/serve-takeover.system.test.ts) (a
 checkout at another commit, a turn in flight, rollback after a successor is killed at boot or just after it binds).

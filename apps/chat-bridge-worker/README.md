@@ -99,7 +99,7 @@ Remove it: clear the Interactions Endpoint URL (below), then `pnpm exec alchemy 
 Discord's REST API from notre-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. While the Interactions
 Endpoint URL is set, Discord sends slash commands only to the Worker, never over the Gateway: that is why the URL is
 empty until notre-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already stored on notre-live (2026-12-06). On notre-live
-(`ssh cachyos`, `cd ~/.notrecode`, `NOTRECODE_HOME=~/.notrecode`):
+(`ssh cascade`, `cd ~/.notrecode`, `NOTRECODE_HOME=~/.notrecode`):
 
 1. `notre config set chat-bridge.relayUrl https://notrecode-chat-bridge.astahmer.workers.dev`
 2. `notre config set chat-bridge.transport relay`, then `systemctl --user restart notrecode-serve`.

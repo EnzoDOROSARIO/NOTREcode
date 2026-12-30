@@ -34,7 +34,7 @@ The seventh miss of our wrapper is the target of a link. The selector follows tr
 
 ## Numbers
 
-Median wall time of one whole Vitest start on cachyos (12 cores), one run at a time ([every run](results/timings.jsonl)). The host was not
+Median wall time of one whole Vitest start on cascade (12 cores), one run at a time ([every run](results/timings.jsonl)). The host was not
 quiet: load 6 to 11 from other work. Measured.
 
 | Test file                   | Programs started | Plain  | Recorded | Factor | Repeats |
@@ -57,7 +57,7 @@ quiet: load 6 to 11 from other work. Measured.
 
 ## What is proven
 
-Vitest 5.1.2, Node 24.22.3, strace 7.3, checkout `fb76131f`, on cachyos (12 cores, Linux 6.18).
+Vitest 5.1.2, Node 24.22.3, strace 7.3, checkout `fb76131f`, on cascade (12 cores, Linux 6.18).
 
 - **33 planted changes under Vitest, 0 wrong skips** ([list](results/33-changes-under-vitest.txt)). 31 broke their test and the
   record said `run` for all 31. The other two were harmless and also ran. They cover code, data, configuration, a new file in a

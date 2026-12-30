@@ -67,7 +67,7 @@ started again.
 
 ## Numbers
 
-Local workerd on the fleet host `emi` (WSL, shared with other jobs), 2026-12-27, one run (`56a55d8b855a2914`).
+Local workerd on the fleet host `eve` (WSL, shared with other jobs), 2026-12-27, one run (`56a55d8b855a2914`).
 
 | What                                         |  Median |     p95 |     Most |
 | -------------------------------------------- | ------: | ------: | -------: |
@@ -91,7 +91,7 @@ it: the copy is made inside the one object that also passes the calls on.
 The last three rows use a tiny module without our kernel, so they show the copy alone. Whether the other plugins of the same
 host wait too was not measured; nothing in this design protects them.
 
-A second run on a quieter host (`cachyos`, `7dc0be00b0aaab21`) took about half as long with the same shape: a read 8.3 ms, a write
+A second run on a quieter host (`cascade`, `7dc0be00b0aaab21`) took about half as long with the same shape: a read 8.3 ms, a write
 7.5 ms, and the slowest call during a check 156 ms at 50 MB and 514 ms at 200 MB.
 
 A bundle is 407 to 606 kB, because each one carries its own Effect and kernel.

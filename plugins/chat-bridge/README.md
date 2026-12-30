@@ -148,9 +148,9 @@ chat-bridge.lockChannel <quiet channel id>` keeps it out of a busy mirror channe
 The lock needs Read Message History in its channel (without it the bridge does not listen and its status names the
 permission) and Pin Messages (without it the lock still works, unpinned, and the server logs the missing permission).
 
-### On notre-live (cachyos)
+### On notre-live (cascade)
 
-The owner's live install (`notre serve :7351`, `~/fleet/notre-live`), on cachyos:
+The owner's live install (`notre serve :7351`, `~/fleet/notre-live`), on cascade:
 
 ```sh
 notre-live secrets set DISCORD_BOT_TOKEN
@@ -166,7 +166,7 @@ notre-live chat-bridge bind --thread <thread id> --remote
 
 1. **Approve from the chat, in one press.** After GitHub's and CircleCI's Slack approvals: Approve and Deny buttons
    under the run's own approval sentence; only someone `chat-bridge.prompters` allows may press (anyone else gets a
-   private line and the run keeps waiting); the same message is rewritten in place to `✅ Approved by @alex` and loses
+   private line and the run keeps waiting); the same message is rewritten in place to `✅ Approved by @alan` and loses
    its buttons. A button is bound to one approval wait (`notre:run:<run>:approve:<wait key>`), so a stale press never
    approves a later call of the same run; it rewrites the message as answered instead (slack-approval's timeout).
 2. **Several servers on one bot need no lock on the relay transport.** The relay's Durable Object can keep

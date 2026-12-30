@@ -221,7 +221,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const cwd = input.context.cwd
   // A machine with no store it could read back (no signer, no remote) keeps what the check did before this cache: its own
   // gate cache over the affected packages. Enumerating the units would only run a whole-repository tsrs for nothing
-  // (measured: 237 s on cachyos against the affected run it replaces).
+  // (measured: 237 s on cascade against the affected run it replaces).
   const readable = input.context.signer !== undefined || input.context.stores.length > 1
   if (!readable && input.plan !== true) {
     const result = yield* Gates.runCommand({ command: 'node', args: ['tooling/typecheck/main.ts'], cwd, timeout: '1800 seconds' })
@@ -242,7 +242,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const outcomes: Array<TypecheckUnitOutcome> = []
   const misses: Array<{ readonly unit: TypecheckUnit; readonly key: string }> = []
   // A lookup verifies an Ed25519 signature per entry, and 231 units are 231 verifications: 25 s in sequence, under 1 s
-  // at this width (measured on cachyos, 2026-12-08). The report is sorted back into unit order below.
+  // at this width (measured on cascade, 2026-12-08). The report is sorted back into unit order below.
   const checked = yield* Effect.forEach(
     units,
     unit =>

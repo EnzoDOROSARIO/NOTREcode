@@ -4,7 +4,7 @@ Asks whether an engine from localfirst.fm should replace ours, on the cases we c
 provisional answer are in [research/sync-engine-compare-2026-12-23.md](../../research/sync-engine-compare-2026-12-23.md).
 
 **Result: on the wire Syncular and ours cost about the same. Syncular adds an offline edit that is sent later, and 535 kB
-gzipped to the page.** Run once on the fleet host `emi` (WSL, shared with other jobs), 2026-12-24.
+gzipped to the page.** Run once on the fleet host `eve` (WSL, shared with other jobs), 2026-12-24.
 
 ## Run
 
@@ -32,7 +32,7 @@ The offline edit reached a second device through the server in every round.
 
 ## Size in the page
 
-`size.ts` on the fleet host `cachyos`, 2026-12-24: one minified module per entry.
+`size.ts` on the fleet host `cascade`, 2026-12-24: one minified module per entry.
 
 | Entry                                     |         Bytes |     Gzipped |
 | ----------------------------------------- | ------------: | ----------: |

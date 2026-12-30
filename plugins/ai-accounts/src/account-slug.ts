@@ -26,7 +26,7 @@ const slugify = (text: string) =>
 const labelFor = (account: { readonly kind: AccountKind; readonly provider: string | null }) =>
   account.kind === 'copilot' ? [AccountNames.provider(account), 'GitHub Copilot'] : [AccountNames.provider(account)]
 
-/** `label` without the provider's own leading words: "Claude A" → "a", "GitHub Copilot 1" → "1", "CodexEmiAlex" → "EmiAlex". */
+/** `label` without the provider's own leading words: "Claude A" → "a", "GitHub Copilot 1" → "1", "CodexEveAlan" → "EveAlan". */
 const withoutProvider = (label: string, providerLabels: ReadonlyArray<string>) => {
   for (const providerLabel of providerLabels) {
     const words = providerLabel

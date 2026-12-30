@@ -15,7 +15,7 @@ export type DeferredKind = (typeof kinds)[number]
 /** The queue configuration lines that leave a host out of the after-push run, as the configuration writes them. */
 export type RestingSetting = 'never=' | 'main_check_deferred_never=' | 'spare='
 
-/** A name list names a host when it holds the name or the host's prefix (`emi` covers `emi-wsl`). */
+/** A name list names a host when it holds the name or the host's prefix (`eve` covers `eve-wsl`). */
 const listsHost = (list: string, name: string) =>
   list
     .split(/[\s,]+/u)

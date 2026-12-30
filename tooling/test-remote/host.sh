@@ -75,7 +75,7 @@ beside_mb=${NOTRECODE_TEST_DETACHED_BESIDE_MB:-3000}
 # The same for a typecheck: one checker takes up to 3.1 GB, and with 3,000 MB some were killed or crawled (2026-12-25).
 beside_typecheck_mb=${NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB:-4000}
 # Such a run is ended once it read back this many pages PER SECOND, over SECONDS: just below what it needs, the kernel drops
-# the program's own file pages and reads them again, and nothing fails. Measured on cachyos: 90,000 a second at 2,950 MB,
+# the program's own file pages and reads them again, and nothing fails. Measured on cascade: 90,000 a second at 2,950 MB,
 # under 42,000 in a whole run with room. The kernel's memory pressure stayed at 1.35 % meanwhile, so it is no sign of this.
 crawl_pages=${NOTRECODE_TEST_DETACHED_CRAWL_PAGES:-10000}
 crawl_seconds=${NOTRECODE_TEST_DETACHED_CRAWL_SECONDS:-30}
@@ -101,7 +101,7 @@ self=$root/$(basename "$0")
 main_at=${NOTRECODE_TEST_DETACHED_MAIN:-}
 
 # The one line of a small file in `got`, or DEFAULT. A `$(cat …)` starts a process, and a status call reads five files of every run
-# that waits: 354 starts on a host with 26 waiting (cachyos, 2026-12-24). The functions that say they answer in `got` do it for the same reason.
+# that waits: 354 starts on a host with 26 waiting (cascade, 2026-12-24). The functions that say they answer in `got` do it for the same reason.
 line_of() { got=; { IFS= read -r got <"$1"; } 2>/dev/null; got=${got:-${2:-}}; } # FILE [DEFAULT]
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time*1000'; }
 mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
@@ -287,7 +287,7 @@ within_limit() { # WORKERS; prints how many of them may start
 }
 # Held by the fleet's hold.sh (its heat watch, or a landing that wants the machine): it keeps drain.lock, so nothing starts, and
 # writes `hold` as "PID NAME since HH:MM:SS …" while it lives. Unread, a held host said it had room for an hour while runs waited
-# there (cachyos, 2026-12-29).
+# there (cascade, 2026-12-29).
 held_by() { local pid name since; read -r pid name _ since _ 2>/dev/null <"$root/hold" && alive "$pid" && echo "held by $name since $since"; }
 # Closed by a hold, a restart, its hours or a short disk (disk.sh)? Prints which.
 closed() { held_by || { [[ -e $root/host-limits ]] && closed_by "$root" "$boot_file"; }; }
@@ -643,7 +643,7 @@ prune() {
 }
 
 # A host that went down without closing its files leaves some of the last written ones empty: packages of a lane, which its
-# fingerprint still calls installed, and refs of repo.git (emi, 2026-12-24: 209 files of one package). After a restart, clean
+# fingerprint still calls installed, and refs of repo.git (eve, 2026-12-24: 209 files of one package). After a restart, clean
 # or not, every lane is therefore made anew by its next run. No run of before the restart is alive then.
 lanes_after_restart() {
   local now lane; now=$(boot_id "$boot_file")
@@ -719,7 +719,7 @@ drain() {
   local behind= seat_run= seat_ended=0 other
   prune; lanes_after_restart 8>&- 9>&- >>"$root/drain.log" 2>&1; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
-  # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
+  # is the same: a machine that went down with the write not on its disk (eve, 2026-12-24).
   for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   local walked
   note_start
@@ -851,7 +851,7 @@ claim_newest() {
 # Whether main had this script at some time: the name of each one that took `newest` is kept.
 was_of_main() { local name; while read -r name; do [[ $name = "${self##*/}" ]] && return 0; done 2>/dev/null <"$root/of-main"; return 1; }
 # A checkout that has not rebased for a day asks with the script of that day, so what is made cheaper here would reach the hosts
-# only as fast as threads rebase: on 2026-12-24 such calls started 45 % of the processes on cachyos. A verb that only asks
+# only as fast as threads rebase: on 2026-12-24 such calls started 45 % of the processes on cascade. A verb that only asks
 # goes on in main's newest script. That one must therefore go on taking the words, and giving the lines, of the older ones.
 # A script main never had, of a branch or a test, answers for itself.
 go_on_in_newest() { # VERB ARGS

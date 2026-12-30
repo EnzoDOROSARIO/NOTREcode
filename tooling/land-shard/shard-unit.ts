@@ -99,7 +99,7 @@ const probeCommand = (remotePath: string) =>
   `$(${HostCommands.probe(remotePath)}) ` +
   `${HostCommands.disk}`
 
-/** A helper installs and writes its results: cachyos ran full during gate 3283 (2026-12-24) and gave no result. */
+/** A helper installs and writes its results: cascade ran full during gate 3283 (2026-12-24) and gave no result. */
 const minDiskGiB = 10
 
 const readsDirectory = 'node_modules/.vitest/reads'
@@ -422,7 +422,7 @@ const program = Effect.gen(function* () {
       if (loadRaw === undefined || loadRaw === '') return { workers: 0, why: 'unreachable' }
       const memRaw = fields[1] ?? '0'
       const idleRaw = fields[2] ?? '0'
-      // 2026-12-22: m1's shards on cachyos while cachyos gated its own batch put its floor at 218 s and timed it out.
+      // 2026-12-22: m1's shards on cascade while cascade gated its own batch put its floor at 218 s and timed it out.
       if (fields[3] === '1') return { workers: 0, why: 'landing' }
       const free = HostCommands.readDisk(result.stdout)
       if (free !== undefined && free < minDiskGiB) return { workers: 0, why: `disk-${String(free)}G` }
@@ -644,8 +644,8 @@ const program = Effect.gen(function* () {
       skipNote = skipNote.replace(` ${entry.name} skipped`, ` ${entry.name} taken back at ${String(workers[entry.name])}w`)
     }
   }
-  // A host gating its own landing stays out even under the minimum (2026-12-22: m1's run took cachyos back at 2w while
-  // cachyos gated its own batch): the run goes smaller on what is left, or waits for that gate to end when nothing is.
+  // A host gating its own landing stays out even under the minimum (2026-12-22: m1's run took cascade back at 2w while
+  // cascade gated its own batch): the run goes smaller on what is left, or waits for that gate to end when nothing is.
   const landing = skipped.filter(entry => entry.why === 'landing')
   for (const entry of landing)
     skipNote = skipNote.replace(` ${entry.name} skipped (landing);`, ` ${entry.name} left alone (landing, ${String(capacity)}w left);`)

@@ -62,7 +62,7 @@ export LANDER_CONFIG SHARD_HOSTS_FILE=$LANDER_SHARD_HOSTS SHARD_DURATIONS=$LANDE
 [ -n "${LANDER_SHARD_REMOTE_ROOT:-}" ] && export SHARD_REMOTE_ROOT=$LANDER_SHARD_REMOTE_ROOT
 [ -n "${LANDER_SHARD_REMOTE_PATH:-}" ] && export SHARD_REMOTE_PATH=$LANDER_SHARD_REMOTE_PATH
 [ -n "${LANDER_SHARD_REMOTE_TMP:-}" ] && export SHARD_REMOTE_TMP=$LANDER_SHARD_REMOTE_TMP
-# A local run's scratch space: on a host whose /tmp is a tmpfs under fleet's own free-disk floor (cachyos: 7.8 GB against
+# A local run's scratch space: on a host whose /tmp is a tmpfs under fleet's own free-disk floor (cascade: 7.8 GB against
 # fleet.minFreeDiskMb's 8 GB) every local vitest run fails the fleet placement tests, and a gate that fills /tmp cannot
 # write its reruns or its leak check (2026-12-08: 30 reds on main that pass on the gate volume, two refused lines).
 # LANDER_LOCAL_TMP names a directory on that volume; unset keeps the host's own temp root.
@@ -227,7 +227,7 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
   line=$( cd "$W" && timeout 60 node "$h" ${common[@]+"${common[@]}"} --line 2>/dev/null ) || line=""
   [ -n "$line" ] && NOTESNOTE="; $line"
 }
-# lost_note → `; helper lost: emi after 0 files (<why>)` per shard host this gate lost, or nothing. 2026-12-24: every
+# lost_note → `; helper lost: eve after 0 files (<why>)` per shard host this gate lost, or nothing. 2026-12-24: every
 # helper of two gates ended before its first test and the verdicts read like any other's.
 lost_note() { [ ! -s "$G/shards/lost.note" ] || printf '; %s' "$(paste -sd'|' - <"$G/shards/lost.note" | sed 's/|helper lost/; helper lost/g')"; }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
@@ -250,9 +250,9 @@ FLAKES=$LANDER_FLAKES
 # The 3-minute gate (owner, 2026-12-06: "CI or local project checks before landing shouldn't take more than 3 minutes").
 # Unit tests = test-select over the stack's diff against origin/main (Vitest's dependency map) plus the tree guards it
 # always adds; the static checks and the unit files ask the signed result cache first. The map comes from main-check.sh
-# (the full unit project on cachyos after every push) and is restored before each selection, because any vitest run in
+# (the full unit project on cascade after every push) and is restored before each selection, because any vitest run in
 # the lander worktree rewrites it with only the files it ran. When the selector refuses, the whole unit project runs on
-# cachyos (12 cores) and the verdict says why. The full gate of the afternoon is land-git.sh.bak-3min.
+# cascade (12 cores) and the verdict says why. The full gate of the afternoon is land-git.sh.bak-3min.
 MAP=$LANDER_TEST_MAP/dependencies.json
 # 2026-12-07 (previous version: land-git.sh.bak-r67): main-check's traced run keeps reads.json beside the map (what each
 # unit file read, listed and probed); the selector answers added, deleted and unrecorded paths from it, and names every
@@ -349,7 +349,7 @@ run_script() {
 REGATE_CLI=plugins/integration-queue/src/landing-regate-main.ts
 REGATE_DIR=${LAND_REGATE_DIR:-${LANDER_GATES%/}-regate}
 # The lint scope follows the line and main, never the run (2026-12-22: 2907 on main 6ff06c9d linted its changed files on
-# cachyos and all 7833 files on m1, where main's own cast refused it). A regate, or a planner that failed or timed out,
+# cascade and all 7833 files on m1, where main's own cast refused it). A regate, or a planner that failed or timed out,
 # used to fall back to the whole lint; now a regate takes only the planner's lint scope, and a failed planner lints the
 # changed code files with every whole-tree step. Only a toolchain root (or the oxlint config) lints everything, whichever
 # way the plan was made. LINT_SCOPE says which scope ran and why, for the gate note.
@@ -447,7 +447,7 @@ FULL_BUDGET=${LAND_FULL_BUDGET:-180}; FULL_MAX=${LAND_FULL_MAX:-60}
 #
 # A file the record does not name has no seconds to spend from the budget (2026-12-13). Before, an absent or stale
 # results.json — a lander whose test map was not written yet, or one from another sha — costed EVERY file 0 s, the 1 s
-# overhead let ~900 of them through, and a gate promised a cut ran the whole project: ~25 min on m1-perso, past the
+# overhead let ~900 of them through, and a gate promised a cut ran the whole project: ~25 min on m1-prime, past the
 # queue's 1 500 s full budget, killed, requeued and killed again (17 batches, 71 line-attempts over 2026-12-11..12). Now
 # a file the record does not name costs LAND_UNKNOWN_FILE_COST seconds (25), and a record that names nothing at all runs
 # the line's own test files and the tree guards only, deferring the rest to main-check with one clause in the verdict.
@@ -467,7 +467,7 @@ served() { # served <count>: every file a plan asked for has a pass; the gate pa
 
 # The floor (2026-12-13): the tree guards and the line's own
 # test files run first and always to completion; LAND_GATE_DEADLINE cuts only the rest of the selection (`untested N`).
-# Before, the deadline ended the whole test step: a batch of 6 landed on cachyos at load ~30 with zero tests run and turned
+# Before, the deadline ended the whole test step: a batch of 6 landed on cascade at load ~30 with zero tests run and turned
 # main red on apps/cli/test/core-commands.test.ts, which a 2-min gate had caught a minute earlier.
 # The guards are the gated tree's own list. A host's copy beside it, of 2026-12-06 and written by nothing since, kept seven
 # files in every floor that the list had dropped (2026-12-23: 50 of the floor's 116 recorded seconds). A dropped file
@@ -501,7 +501,7 @@ red_first() {
 direct_first() { LAND_RED_FIRST="${LAND_RED_FIRST:-} $(tr '\n' ' ' <"$G/direct.files" 2>/dev/null)"; export LAND_RED_FIRST; }
 
 # late_to_rest (2026-12-24): a likely-red file the early floor does not hold starts the rest instead of a Vitest run of its
-# own between the two. That third run held 0 to 16 short files and cost a median of 8 s a gate, 13 on cachyos (13 gates,
+# own between the two. That third run held 0 to 16 short files and cost a median of 8 s a gate, 13 on cascade (13 gates,
 # calculated). A tree guard and the line's own test file stay in the floor, which the deadline never cuts; a moved file may
 # be cut like the rest it leads, and its red waits for the rest: of 134 kept gates none had a new red in such a file. What
 # moved → $G/floor.moved: a known flake there still reruns. Nothing moves without an early floor or without a rest.
@@ -842,7 +842,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   # 2026-12-13): the line's own test files and the tree guards always run, then the shortest fill up to LAND_FULL_BUDGET
   # recorded seconds and LAND_FULL_MAX files (budget_full), and the rest are `untested N`, main-check's. The list runs here,
   # unsharded: ≤60 files at ≤180 recorded seconds is a local run, and sharding it across hosts cost the minutes a small
-  # list does not save (2026-12-13: shard 5m11s for a 224-file selection on cachyos). Before, this branch filled 900 s
+  # list does not save (2026-12-13: shard 5m11s for a 224-file selection on cascade). Before, this branch filled 900 s
   # (~700 files) or, at 0 s each when the record was missing, ~900 files — a 25-min gate killed by the queue's 1 500 s
   # full budget and requeued into the same run.
   local misses budgetnote="" floor_only=0
@@ -1615,7 +1615,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The files the line only reaches have LAND_SYSTEM_REACHED seconds of their own inside that, from their own start
   # (orchestrator, 2026-12-26: landing 3947 left out all 29 system files that import what it changed).
   SYSTEM_REACHED_LIMIT=${LAND_SYSTEM_REACHED:-180}
-  # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
+  # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cascade had a land-git
   # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool f missing=""
   for tool in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do
@@ -1666,7 +1666,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   gs() { STEP_NICE=${LAND_STATIC_NICE:-10} gm "$@"; }
   # What this gate started and lost (golden rule 13): a test step ended by fail_fast, or a vitest run killed outright,
   # runs no finalizer, so the servers its tests started are reparented to init and stay — seven `apps/web/src/dev.ts
-  # --port 0` processes under m1-perso's `~/wt/_lander` did that for days (2026-12-12). Only a process this gate orphaned
+  # --port 0` processes under m1-prime's `~/wt/_lander` did that for days (2026-12-12). Only a process this gate orphaned
   # is swept: it names this gate's own tree, and its parent is gone (reparented to init). A detached leader's pid is its
   # group id, so its whole group goes with it (Vite, a supervisor); anything else gets its own pid and nothing else.
   # The selection is `orphan-sweep.ts`, shared with the periodic check (`lander/orphans`) so both answer the same

@@ -24,7 +24,7 @@ const stackBase = 'fork_point(@ | main@origin)'
 const gateBudget = { budgetSeconds: 900, maxFileSeconds: 90, fileOverheadSeconds: 1 }
 /**
  * The same for a run an agent waits for: what the tests that are no guard may take together, and what one file may take.
- * `render-parity` alone took 55 of the 162 s of a one-line change on cachyos (2026-12-23), and the gate always runs it.
+ * `render-parity` alone took 55 of the 162 s of a one-line change on cascade (2026-12-23), and the gate always runs it.
  */
 const agentBudget = { ...gateBudget, budgetSeconds: 60, maxFileSeconds: 30 }
 /** What a file without a recorded time counts, as `test:select` counts it. */

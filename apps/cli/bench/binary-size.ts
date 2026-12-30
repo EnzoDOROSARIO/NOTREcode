@@ -12,7 +12,7 @@
  *     node apps/cli/bench/binary-size.ts --root ~/fleet/tmp-ci/c0b [--set full,core] [--no-ui-variants]
  *
  * `--root` is a new scratch directory; the markdown table goes to stdout and `<root>/binary-size.json` keeps every cell.
- * Measured on emi; the numbers live in `apps/cli/bench/binary-size.md`.
+ * Measured on eve; the numbers live in `apps/cli/bench/binary-size.md`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'

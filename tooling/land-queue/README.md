@@ -39,7 +39,7 @@ verdict or sat in its own wait.
    gone or its host does not answer, and after 5 min without a heartbeat. However a consumer takes the lock, takeover or
    a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. Every gate has one budget, 10 min (`LANDQ_MAX_SELECTED`, 600 s), alone or
    in a batch, sharded or not: there is no full-gate fallback (owner, 2026-12-17, after 1518, 1525 and 1526 failed the
-   host at 900 s on cachyos). Past it the consumer ends the land-git process group it started (the pid the lander's lock
+   host at 900 s on cascade). Past it the consumer ends the land-git process group it started (the pid the lander's lock
    names, never a pattern; a local lander runs in its own group, so the consumer never ends itself) and every line of
    the batch is `host-failed` with the step it ran out of time at (`ran out of time at step tests 540s`, read from the lander's
    step files).
@@ -69,7 +69,7 @@ verdict or sat in its own wait.
    in `<queue>/batch-cost.json`), joins the record to the lander that ran it through the ledger's `batch of N on <host>`
    rows, and writes `<queue>/gate-fit.json`, which the composer reads once per batch. Measured 2026-12-14 04:43 over 435
    records (406 with a changed count, 2-335 changed files): all lines `186.0 + 0.000 x files` (mean error 96.9 s),
-   m1-perso `144.2 + 0.000 x files` (316 samples, mean error 55.1 s) - the slope is zero, so today lines are priced by
+   m1-prime `144.2 + 0.000 x files` (316 samples, mean error 55.1 s) - the slope is zero, so today lines are priced by
    their size and the fit takes over only once the records carry a size effect. The same numbers say gate time is flat
    in changed files (slope 0, ~144-186 s): what actually pushes a gate over its budget is how many lines ride together,
    so the batch size is what the budget limits. One line always goes, so a line over the whole budget still lands alone.
@@ -601,7 +601,7 @@ selects and plans beside it; the other hosts' shards start as soon as the plan i
 for the floor (`SHARD_LOCAL_AFTER`). A file the early floor could not know (a tree guard or a test file of the
 line over `--max-file`) runs right after it, uncut and beside those shards; one it already ran does not run twice. The deadline may end the rest only after the floor passed and the selection answered. A cut reads what the
 rest had printed by then, the round or run still going included (`rest_logs`), so a red it had shown refuses the landing; `test/gate-cut.test.ts` proves it. In two gates
-read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cachyos). `LAND_FLOOR_EARLY=0` restores the
+read by their file times (2026-12-23) the floor had waited 69 s (m1) and 74 s (cascade). `LAND_FLOOR_EARLY=0` restores the
 old order. `phases.tsv` in the gate's kept logs has one `<epoch>\t<phase>` row per phase: start, floor, floor-end,
 selected, planned, floor-late, shards, shards-end, rest, then steps-end, triaged and gates-end for the time after the
 slowest step. The selection and the cache plan read a copy of the record (`node_modules/.land-record`, named by
@@ -640,15 +640,15 @@ host, one rerun on main at a time, and fixed workers (one for the rerun alone, t
 ### A red that is true on one host only
 
 The rerun alone tries this host, then another one with what stayed red. A test that fails alone here and passes there is not
-a flake: the verdict names it (`HOST RED 1 fails alone on m1, passes on cachyos`), it does not refuse an unrelated line, and it
+a flake: the verdict names it (`HOST RED 1 fails alone on m1, passes on cascade`), it does not refuse an unrelated line, and it
 never enters `flakes.txt`, so every gate that meets it reruns and names it until it is fixed. When the line changed that test
 file, or the `X-stub.sh` beside an `X.test.ts`, the other host's pass does not clear it; a change to any other file the test
 runs is not seen. The last run that held the file is the pass, so a host that skipped the red case is never named as the one
 it passes on. The gate prints one `HOST_RED <red on> <passes on> <id>` line per test; the queue puts it in the pushed
-ledger row and, once per test and day, in the `main_check_notify` log as `MAIN-RED (host m1) <id> passes on cachyos, <day>`.
+ledger row and, once per test and day, in the `main_check_notify` log as `MAIN-RED (host m1) <id> passes on cascade, <day>`.
 A rerun the deadline stops decides nothing here, and neither does the system gate's, which runs on one host only. A flake `flakes.txt` excuses without a rerun is written there as
 `line=known:<line>`: only a rerun that passed starts a new window of `LAND_FLAKE_DAYS`. Landing 3249 (2026-12-23) had three such rows for
-10 s time limits on the cachyos shard, which would have renewed their own excuse.
+10 s time limits on the cascade shard, which would have renewed their own excuse.
 
 ## A line's files are formatted before the steps start
 
@@ -801,7 +801,7 @@ step, even when triage excuses the reds it had named: the other files have no an
 green in the second passes and is named in the select note as flaky. `test/unit-run.test.ts` proves both, and that
 the triage of a cut-off step still books its seconds against `LAND_TRIAGE_MAX`.
 
-A gate that lost a shard helper says so first in its brackets, landed or refused: `helper lost: emi after 0 files (<why>)`.
+A gate that lost a shard helper says so first in its brackets, landed or refused: `helper lost: eve after 0 files (<why>)`.
 
 ## A static step refuses only on a new diagnostic (M3)
 
