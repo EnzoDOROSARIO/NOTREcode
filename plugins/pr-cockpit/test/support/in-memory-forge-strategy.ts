@@ -1,6 +1,7 @@
 import { DateTime, Effect, Option, Schema } from 'effect'
 import { preferredBranchPullRequest } from '../../src/domain/branch-pull-request.ts'
 import type { ForgeCapabilities } from '../../src/domain/forge-capabilities.ts'
+import type { ForgeLinks } from '../../src/domain/forge-links.ts'
 import type { ForgeRateLimit } from '../../src/domain/forge-rate-limit.ts'
 import { ForgeHost, repositoryKey, repositorySlug } from '../../src/domain/forge-repository.ts'
 import type { RepositoryRef } from '../../src/domain/forge-repository.ts'
@@ -60,7 +61,6 @@ import type {
   BranchPullRequestAnswer,
   BranchPullRequestRequest,
   ForgeError,
-  ForgeLinks,
   ForgeStrategy,
   PullRequestActivityRead,
   PullRequestActivityRequest,
@@ -71,6 +71,7 @@ import type {
   PullRequestSearchRequest,
   RepositoryLookup,
 } from '../../src/forge/forge.ts'
+import { githubForgeLinks } from './forge-links-fixtures.ts'
 import { noInMemoryPullRequestCommits, readInMemoryPullRequestCommitFiles, readInMemoryPullRequestCommits } from './in-memory-pull-request-commits.ts'
 import type { InMemoryCommit, InMemoryPullRequestCommits } from './in-memory-pull-request-commits.ts'
 import { applyInMemoryReviewWrite } from './in-memory-review-writes.ts'
@@ -284,20 +285,6 @@ const cutRepositories = (repositories: ReadonlyArray<RepositoryRef>, size: numbe
 
 const PULL_REQUEST_PATH = /^\/(?<owner>[^/]+)\/(?<name>[^/]+)\/pull\/(?<number>\d{1,9})(?:\/.*)?$/u
 const decodeTarget = Schema.decodeUnknownOption(PullRequestTargetSchema)
-
-const inMemoryLinks: ForgeLinks = {
-  pullRequestAddress: { pattern: PULL_REQUEST_PATH.source, flags: PULL_REQUEST_PATH.flags },
-  pullRequestFilesAddress: {
-    pattern: '^\\/(?<owner>[^/]+)\\/(?<name>[^/]+)\\/pull\\/(?<number>\\d{1,9})\\/files(?:\\/.*)?$',
-    flags: 'u',
-  },
-  remarkAnchors: [
-    { pattern: '^issuecomment-([1-9]\\d*)$', flags: 'iu', prefix: 'issuecomment-', use: 'anchor' },
-    { pattern: '^pullrequestreview-([1-9]\\d*)$', flags: 'iu', prefix: 'pullrequestreview-', use: 'anchor' },
-    { pattern: '^discussion_r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'anchor' },
-    { pattern: '^r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'line' },
-  ],
-}
 
 const emptyActivity: PullRequestActivity = {
   headSha: '',
@@ -1312,7 +1299,7 @@ export const makeInMemoryForgeStrategy = (options: InMemoryForgeOptions): InMemo
     forgeName,
     capabilities: options.capabilities ?? { actions: ['merge', 'ready'], mergeMethods: ['squash'] },
     fileListLimit: options.fileListLimit ?? PULL_REQUEST_FILES_LIMIT,
-    links: options.links ?? inMemoryLinks,
+    links: options.links ?? githubForgeLinks,
     viewer,
     lookUpRepository,
     listPullRequests,

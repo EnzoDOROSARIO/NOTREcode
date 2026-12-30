@@ -1,5 +1,6 @@
 import { Cache, Clock, Duration, Effect, Exit, Match, Option, Schema } from 'effect'
 import type { ForgeCapabilities } from '@notrecode/pr-cockpit/domain/forge-capabilities'
+import type { ForgeLinks } from '@notrecode/pr-cockpit/domain/forge-links'
 import type { ForgeRateLimit } from '@notrecode/pr-cockpit/domain/forge-rate-limit'
 import { preferredBranchPullRequest } from '@notrecode/pr-cockpit/domain/branch-pull-request'
 import type { PullRequestAction, PullRequestActionResult } from '@notrecode/pr-cockpit/domain/pull-request-action'
@@ -30,7 +31,6 @@ import type {
   BranchPullRequestAnswer,
   BranchPullRequestRequest,
   ForgeError,
-  ForgeLinks,
   ForgeStrategy,
   PullRequestActivityCursors,
   PullRequestActivityRead,
@@ -186,21 +186,22 @@ const gitHubCapabilities: ForgeCapabilities = {
 const GITHUB_PULL_REQUEST_ADDRESS = /^\/([^/\s]+)\/([^/\s]+)\/pull\/([1-9]\d*)\/?$/u
 const GITHUB_PULL_REQUEST_FILES_ADDRESS = /^\/([^/\s]+)\/([^/\s]+)\/pull\/([1-9]\d*)\/(files|changes)\/?$/u
 
-const gitHubRemarkAnchor = (pattern: RegExp, prefix: string, use: 'anchor' | 'line') => ({
+const gitHubRemarkAnchor = (pattern: RegExp, prefix: string, use: 'anchor' | 'line', remark: 'comment' | 'review' | 'line') => ({
   pattern: pattern.source,
   flags: pattern.flags,
   prefix,
   use,
+  remark,
 })
 
 const gitHubLinks: ForgeLinks = {
   pullRequestAddress: { pattern: GITHUB_PULL_REQUEST_ADDRESS.source, flags: GITHUB_PULL_REQUEST_ADDRESS.flags },
   pullRequestFilesAddress: { pattern: GITHUB_PULL_REQUEST_FILES_ADDRESS.source, flags: GITHUB_PULL_REQUEST_FILES_ADDRESS.flags },
   remarkAnchors: [
-    gitHubRemarkAnchor(/^issuecomment-([1-9]\d*)$/iu, 'issuecomment-', 'anchor'),
-    gitHubRemarkAnchor(/^pullrequestreview-([1-9]\d*)$/iu, 'pullrequestreview-', 'anchor'),
-    gitHubRemarkAnchor(/^discussion_r([1-9]\d*)$/iu, 'discussion_r', 'anchor'),
-    gitHubRemarkAnchor(/^r([1-9]\d*)$/iu, 'discussion_r', 'line'),
+    gitHubRemarkAnchor(/^issuecomment-([1-9]\d*)$/iu, 'issuecomment-', 'anchor', 'comment'),
+    gitHubRemarkAnchor(/^pullrequestreview-([1-9]\d*)$/iu, 'pullrequestreview-', 'anchor', 'review'),
+    gitHubRemarkAnchor(/^discussion_r([1-9]\d*)$/iu, 'discussion_r', 'anchor', 'line'),
+    gitHubRemarkAnchor(/^r([1-9]\d*)$/iu, 'discussion_r', 'line', 'line'),
   ],
 }
 

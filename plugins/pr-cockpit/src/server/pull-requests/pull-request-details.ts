@@ -416,6 +416,8 @@ export const makePullRequestDetails: Effect.Effect<PullRequestDetailsShape, neve
       detail: read.success,
       forgeName: strategy.value.forgeName,
       capabilities: strategy.value.capabilities,
+      fileListLimit: strategy.value.fileListLimit,
+      links: strategy.value.links,
       fetchedAt: yield* DateTime.now,
     }
 

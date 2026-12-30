@@ -5,6 +5,7 @@ import { TestClock } from 'effect/testing'
 import { ForgeHost } from '../../../src/domain/forge-repository.ts'
 import type { ProjectRef } from '../../../src/domain/forge-repository.ts'
 import { PullRequestTarget } from '../../../src/domain/pull-request-target.ts'
+import { githubForgeLinks } from '../../support/forge-links-fixtures.ts'
 import { makeInMemoryForgeStrategy } from '../../support/in-memory-forge-strategy.ts'
 import {
   makePullRequestActivity,
@@ -80,6 +81,8 @@ describe('PullRequestDetails.detail', () => {
         detail: openDetail,
         forgeName: 'Example forge',
         capabilities: { actions: ['merge'], mergeMethods: ['rebase'] },
+        fileListLimit: 3000,
+        links: githubForgeLinks,
         fetchedAt: expect.objectContaining({ epochMilliseconds: Date.UTC(2026, 11, 13, 12, 0, 0) }),
       })
       expect(forge.detailReads()).toEqual([target])

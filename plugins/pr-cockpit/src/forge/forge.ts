@@ -6,6 +6,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Match, Option, Schema } from 'effect'
 import { BranchPullRequest } from '../domain/branch-pull-request.ts'
 import { ForgeCapabilities } from '../domain/forge-capabilities.ts'
+import { ForgeLinks } from '../domain/forge-links.ts'
 import { ForgeRateLimit } from '../domain/forge-rate-limit.ts'
 import { ForgeHost, RepositoryRef } from '../domain/forge-repository.ts'
 import { ForgeSignInReason } from '../domain/forge-sign-in.ts'
@@ -168,32 +169,6 @@ export const PullRequestActivityRead = Schema.Struct({
   continued: Schema.Boolean,
 })
 export type PullRequestActivityRead = typeof PullRequestActivityRead.Type
-
-/** One regular expression source and its flags, as plain data a forge descriptor carries. */
-export const ForgeLinkPattern = Schema.Struct({
-  pattern: Schema.String,
-  flags: Schema.String,
-})
-export type ForgeLinkPattern = typeof ForgeLinkPattern.Type
-
-/** One form of a remark anchor: its pattern, canonical prefix and whether it is a normal anchor or a line anchor. */
-export const ForgeRemarkAnchorForm = Schema.Struct({
-  pattern: Schema.String,
-  flags: Schema.String,
-  prefix: Schema.String,
-  use: Schema.Literals(['anchor', 'line']),
-})
-export type ForgeRemarkAnchorForm = typeof ForgeRemarkAnchorForm.Type
-
-export const ForgeLinks = Schema.Struct({
-  /** Matched against a URL pathname; groups 1, 2 and 3 are owner, name and pull request number. */
-  pullRequestAddress: ForgeLinkPattern,
-  /** Matched against a URL pathname for a pull request files address; groups 1, 2 and 3 are owner, name and number. */
-  pullRequestFilesAddress: ForgeLinkPattern,
-  /** Matched in order against a decoded URL fragment, each answering the prefix the anchor canonicalizes to. */
-  remarkAnchors: Schema.Array(ForgeRemarkAnchorForm),
-})
-export type ForgeLinks = typeof ForgeLinks.Type
 
 export const ForgeDescriptor = Schema.Struct({
   host: ForgeHost,
