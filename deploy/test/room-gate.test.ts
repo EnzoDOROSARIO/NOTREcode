@@ -106,4 +106,55 @@ describe('the room gate in front of a relay room', () => {
       assert.deepStrictEqual(threads.asked, ['default'])
     }),
   )
+
+  it.effect('the worker counts every other route per address before an installation object is woken', () =>
+    Effect.promise(async () => {
+      const threads = namespaceOf('threads')
+      const env = { THREADS: threads, NOTRECODE_TOKEN: 'token', REQUEST_THROTTLE: limiterOf(0) }
+
+      const response = await worker.fetch(requestFrom('203.0.113.7', 'https://relay.example/health'), env)
+
+      assert.strictEqual(response.status, 429)
+      assert.deepStrictEqual(threads.asked, [], 'the object is never woken')
+    }),
+  )
+})
+
+describe('the installations a deployment serves', () => {
+  const named = (installation: string | undefined) =>
+    new Request('https://worker.example/health', { headers: installation === undefined ? {} : { 'x-notrecode-installation': installation } })
+
+  it.effect('answers 404 for an installation it does not serve, before any object exists', () =>
+    Effect.promise(async () => {
+      const threads = namespaceOf('threads')
+
+      const response = await worker.fetch(named('made-up'), { THREADS: threads, NOTRECODE_TOKEN: 'token' })
+
+      assert.strictEqual(response.status, 404)
+      assert.deepStrictEqual(threads.asked, [], 'no object is created for a made-up name')
+    }),
+  )
+
+  it.effect('serves the listed installations, and only those', () =>
+    Effect.promise(async () => {
+      const threads = namespaceOf('threads')
+      const env = { THREADS: threads, NOTRECODE_TOKEN: 'token', NOTRECODE_INSTALLATIONS: ' work, home ' }
+
+      assert.strictEqual((await worker.fetch(named('home'), env)).status, 200)
+      assert.strictEqual((await worker.fetch(named(undefined), env)).status, 404, 'the unlabelled default is not in the list')
+      assert.deepStrictEqual(threads.asked, ['home'])
+    }),
+  )
+
+  it.effect('serves the configured default when no list is set', () =>
+    Effect.promise(async () => {
+      const threads = namespaceOf('threads')
+      const env = { THREADS: threads, NOTRECODE_TOKEN: 'token', NOTRECODE_INSTALLATION: 'mine' }
+
+      assert.strictEqual((await worker.fetch(named(undefined), env)).status, 200)
+      assert.strictEqual((await worker.fetch(named('mine'), env)).status, 200)
+      assert.strictEqual((await worker.fetch(named('default'), env)).status, 404)
+      assert.deepStrictEqual(threads.asked, ['mine', 'mine'])
+    }),
+  )
 })

@@ -11,6 +11,7 @@ import type { SqlClient } from 'effect/sql'
 import { agentUsagePlugin } from './agent-usage.ts'
 import { pairingEnabled, pairingExposedOperations, type PairingProfileEnv, workerPairingPlugins } from './pairing-profile.ts'
 import type { RelayBinding } from './relay-socket.ts'
+import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { makeWorkerApp, workerExposedOperations } from './worker-app.ts'
 
 /**
@@ -115,8 +116,8 @@ const PricesSetting = Schema.Record(
   Schema.String,
   Schema.Struct({
     /** Dollars per million tokens. */
-    input: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-    output: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    input: Schema.Finite.check(Schema.isGreaterThan(0)),
+    output: Schema.Finite.check(Schema.isGreaterThan(0)),
   }),
 )
 
@@ -298,7 +299,7 @@ export const makeProfileApp = (options: ProfileAppOptions): ProfileApp => {
     const body = JSON.stringify({ _tag: 'AgentProfileRefused', message: profile.message })
     return {
       handler: request =>
-        options.token !== '' && bearerOf(request) === options.token
+        sameToken(bearerOf(request) ?? '', options.token)
           ? Promise.resolve(new Response(body, { status: 503, headers: { 'content-type': 'application/json' } }))
           : threads.handler(request),
     }

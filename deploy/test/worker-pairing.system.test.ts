@@ -91,6 +91,12 @@ describe('Cloudflare profile: pairing in the deployed Worker', () => {
       () =>
         Effect.gen(function* () {
           const { worker, relay } = yield* boot
+          const tooLong = yield* call(worker, pairingOffer.id, { method: 'code', grant: { expose: [] }, ttlSeconds: 7_200 }, owner)
+          assert.notStrictEqual(tooLong.status, 200, 'an offer over an hour is refused')
+          const stranger = yield* Effect.promise(() =>
+            worker.fetch('http://worker.local/health', { headers: new Headers({ 'x-notrecode-installation': 'made-up' }) }),
+          )
+          assert.strictEqual(stranger.status, 404, 'an installation the deployment does not serve is never created')
           const offer = yield* invoke(worker, pairingOffer.id, { method: 'code', grant: { expose: ['threads.create'] } }, pairingOffer.output)
           const code = offer.present.find(each => each.kind === 'code')?.value ?? ''
           const door = Option.getOrThrow(PairingDoors.parse(code))

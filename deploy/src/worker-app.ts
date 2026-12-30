@@ -4,12 +4,12 @@ import { type EventBus, EventBuses } from '@notrecode/events-bus'
 import { hostedKernel } from '@notrecode/runtime/hosted'
 import { durableObject } from '@notrecode/storage/durable-object'
 import { makePortableThreadsPlugin } from '@notrecode/threads/portable'
-import { type Authenticated, layerStaticTokens, makeTransportApp } from '@notrecode/transport/server'
+import { type Authenticated, makeTransportApp } from '@notrecode/transport/server'
 import { Effect, Layer } from 'effect'
 import { Digest } from 'effect/crypto'
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
-import { layerDeviceTokens } from './device-auth.ts'
+import { WorkerAuth } from './device-auth.ts'
 import { runKernelProbe } from './kernel-probe.ts'
 import { makeUploadsHandler, type UploadsOptions, uploadsCryptoLayer } from './uploads.ts'
 
@@ -75,8 +75,8 @@ export const makeWorkerApp = (options: WorkerAppOptions) => {
   // Built after the kernel, so the plugins have migrated the device store before the first lookup reads it.
   const authenticate =
     options.devices === undefined
-      ? layerStaticTokens(tokens)
-      : layerDeviceTokens({ owner: tokens, exposure: options.devices.exposure }).pipe(Layer.provide(Layer.merge(storage, Digest.layerWebCrypto)))
+      ? WorkerAuth.ownerToken(tokens)
+      : WorkerAuth.deviceTokens({ owner: tokens, exposure: options.devices.exposure }).pipe(Layer.provide(Layer.merge(storage, Digest.layerWebCrypto)))
   // The transport app is built per request from the services in the route's context; building it costs two lookups.
   // `GET /health` is the transport's own (`health: true`), so the Worker and the VPS answer it identically.
   const transportRoute = HttpRouter.add('*', '/*', () => Effect.flatMap(makeTransportApp({ expose, health: true }), handler => handler))

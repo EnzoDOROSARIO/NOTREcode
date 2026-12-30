@@ -2,7 +2,7 @@ import type { DurableObjectState, RateLimit } from '@cloudflare/workers-types'
 import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
 import { type AgentProfileEnv, makeProfileApp, type ProfileApp } from './agent-profile.ts'
 import type { PairingProfileEnv } from './pairing-profile.ts'
-import { roomGate } from './room-gate.ts'
+import { requestGate, roomGate } from './room-gate.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface ThreadsNamespace {
@@ -20,12 +20,19 @@ export interface WorkerEnv extends AgentProfileEnv, PairingProfileEnv {
   readonly RELAY?: ThreadsNamespace | undefined
   /** Per caller's address, counted before a relay room is reached (`alchemy.cloudflare.ts`). Absent in a local workerd run. */
   readonly ROOM_THROTTLE?: Pick<RateLimit, 'limit'> | undefined
+  /** Per caller's address, counted before an installation's object is reached, on every other route. */
+  readonly REQUEST_THROTTLE?: Pick<RateLimit, 'limit'> | undefined
   /** Bearer token every HTTP caller must present. Bind it as a secret (`secret_text`) at deploy time. */
   readonly NOTRECODE_TOKEN: string
   /** Participant id stamped into writes. Default `cloudflare-worker`. */
   readonly NOTRECODE_PARTICIPANT?: string | undefined
   /** Installation an unlabelled request belongs to. Default `default`. */
   readonly NOTRECODE_INSTALLATION?: string | undefined
+  /**
+   * Comma-separated installations this deployment serves; a request naming any other one is answered 404 before an
+   * object is created. Empty or unset: `NOTRECODE_INSTALLATION` alone.
+   */
+  readonly NOTRECODE_INSTALLATIONS?: string | undefined
   /** `1` mounts the kernel probe at `GET /probe` for rollout checks. Anything else (the default) leaves it out. */
   readonly NOTRECODE_PROBE?: string | undefined
 }
@@ -108,7 +115,27 @@ export class ThreadsObject {
   }
 }
 
-const installationOf = (request: Request, env: WorkerEnv): string => request.headers.get('x-notrecode-installation') ?? env.NOTRECODE_INSTALLATION ?? 'default'
+/** The installation a request names, or `undefined` when it names one this deployment does not serve. */
+const installationOf = (request: Request, env: WorkerEnv): string | undefined => {
+  const fallback = env.NOTRECODE_INSTALLATION ?? 'default'
+  const listed = (env.NOTRECODE_INSTALLATIONS ?? '')
+    .split(',')
+    .map(name => name.trim())
+    .filter(name => name !== '')
+  const served = listed.length === 0 ? [fallback] : listed
+  const named = request.headers.get('x-notrecode-installation') ?? fallback
+  return served.includes(named) ? named : undefined
+}
+
+const noSuchInstallation = () =>
+  new Response(
+    JSON.stringify({
+      _tag: 'NotFound',
+      message: 'This deployment serves no such installation.',
+      hint: 'Leave out the x-notrecode-installation header, or ask the owner for the installation name.',
+    }),
+    { status: 404, headers: { 'content-type': 'application/json' } },
+  )
 
 export { RelayRoom } from './relay-object.ts'
 
@@ -116,7 +143,8 @@ const rendezvousOf = (request: Request) => /^\/v1\/rendezvous\/([A-Za-z0-9_-]{16
 
 /**
  * Routes `/v1/rendezvous/<id>` to that rendezvous' relay room (when the `RELAY` binding exists), and every other request
- * to its installation's Durable Object; auth happens inside, per request.
+ * to its installation's Durable Object; auth happens inside, per request. Each route is counted per address first, and
+ * only a served installation's object is ever created or woken.
  */
 export default {
   fetch: async (request: Request, env: WorkerEnv): Promise<Response> => {
@@ -126,6 +154,10 @@ export default {
       if (refused !== undefined) return refused
       return env.RELAY.getByName(rendezvous).fetch(request)
     }
-    return env.THREADS.getByName(installationOf(request, env)).fetch(request)
+    const refused = await requestGate(request, env.REQUEST_THROTTLE)
+    if (refused !== undefined) return refused
+    const installation = installationOf(request, env)
+    if (installation === undefined) return noSuchInstallation()
+    return env.THREADS.getByName(installation).fetch(request)
   },
 }
