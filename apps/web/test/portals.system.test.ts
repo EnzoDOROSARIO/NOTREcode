@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, openMenu, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The Portals panel and the status-bar count on the real app: a thread opens a portal on a listening port through the
@@ -100,7 +100,8 @@ describe('web: portals', () => {
       () =>
         Effect.gen(function* () {
           const { port } = yield* fixtureServer
-          const { paths, open, pageErrors } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'portals,processes' } })
+          // Relay requires the pairing built-in (off by default): without it Enable relay is refused before Settings opens.
+          const { paths, open, pageErrors } = yield* openSession(script, { env: { NOTRECODE_WEB_ENABLE: 'portals,processes,pairing' } })
           const data = { thread: '', server: '', token: '' }
 
           for (const viewport of viewports) {
@@ -170,15 +171,14 @@ describe('web: portals', () => {
             yield* clickSelector(page, '[data-confirm="extend"] [data-action="confirm"]')
             yield* seeText(page, '[data-portals-notice]', `127.0.0.1:${port} now expires`)
 
-            // The status bar counts the open portal of the focused thread: a wide screen docks the thread list, a phone
-            // shows it from the switcher and comes back to the panel it left.
-            yield* phone(viewport) ? openThreads(page, viewport) : Effect.void
+            // The status bar counts the open portal of the focused thread: a wide screen draws it along the bottom, a phone
+            // on its More sheet, and comes back to the panel it left.
+            yield* openMenu(page, viewport)
             yield* seeText(page, '[data-statusbar] [data-portals-status]', '1 portal')
             yield* shoot('portals-05-status')
             if (phone(viewport)) {
               yield* seeTouchTarget(page, '[data-statusbar] [data-portals-status] button')
-              // A phone shows one panel: the palette brings the Portals panel back from the thread list, on the thread
-              // the list replaced (the palette offers a view that follows a thread while that thread is off screen).
+              // The palette closes the sheet and brings the Portals panel back, on the thread it follows.
               yield* openFromPalette(page, 'Open Portals')
             }
             yield* seeAttached(page, '[data-portal][data-status="open"]')
