@@ -9,7 +9,7 @@ import { Effect, Schema, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { Base64 } from 'effect/encoding'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
-import { imageSizeOf } from '../src/image-size.ts'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { alice, artifactsKernel, pngBytes, scratch } from './harness.ts'
 
 /** `count` distinct PNGs: the same pixel with a different trailing byte, so content addressing keeps them apart. */

@@ -57,7 +57,7 @@ import {
 } from './contracts.ts'
 import { readDelivery } from './deliver.ts'
 import { makeHandles } from './handles.ts'
-import { imageSizeOf } from './image-size.ts'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { makeThumbnails, previewCopy, thumbnailCopy } from './thumbnails.ts'
 import { storeLossNotice } from './store-loss.ts'
 import { Pictures } from '@notrecode/leftovers/pictures'

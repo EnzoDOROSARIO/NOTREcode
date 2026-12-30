@@ -1,5 +1,5 @@
 import { Effect, FileSystem, Path, Record, Schema } from 'effect'
-import { imageSizeOf } from '../../../plugins/artifacts/src/image-size.ts'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { FeatureMap } from '../scratch/feature-map.ts'
 import {
   type Caps,

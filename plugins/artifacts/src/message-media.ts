@@ -9,7 +9,7 @@ import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { Config, Effect, FileSystem, Option, Path, Result, Schema, Stream, Struct } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type Artifact, ArtifactNamedUnread, type ArtifactRejected, type ArtifactStorageFailure } from './contracts.ts'
-import { imageSizeOf } from './image-size.ts'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { sniffMediaType } from './sniff.ts'
 
 /**

@@ -5,7 +5,7 @@ import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type Us
 import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type Artifact, artifactIdOf, type ArtifactIdInvalid, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'
-import { type ImageSize, imageSizeOf } from './image-size.ts'
+import { type ImageSize, imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { isTextual } from './sniff.ts'
 
 /** `ArtifactIdInvalid` is unreachable here (an attachment carries the full artifact id) but part of what `artifacts.get` fails with. */

@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import type { Artifact } from './contracts.ts'
 import { thumbnailOf } from './image.ts'
-import { imageSizeOf } from './image-size.ts'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 
 /** What one kind of small copy is: its longest side, the stored size it is not worth making for, and how many are kept. */
 interface SmallCopy {

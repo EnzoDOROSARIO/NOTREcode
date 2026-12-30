@@ -1,7 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write plugin-dependencies",
   "offenders": {
-    "plugins/agent-loop": 9,
+    "plugins/agent-loop": 8,
     "plugins/agent-runtimes": 9,
     "plugins/artifacts": 6,
     "plugins/backlog": 10,

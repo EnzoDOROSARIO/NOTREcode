@@ -42,7 +42,7 @@ import {
   questionTimelineCard,
 } from './ui-metadata.ts'
 import { answerTitles } from './answer-titles.ts'
-import { imageSizeOf } from '@notrecode/artifacts/image-size'
+import { imageSizeOf } from '@notrecode/runtime-contracts/image-size'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { Refusal } from './refusal.ts'

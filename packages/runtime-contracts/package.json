@@ -38,6 +38,7 @@
     "./git-remote": "./src/git-remote.ts",
     "./guests": "./src/guests.ts",
     "./heard": "./src/heard.ts",
+    "./image-size": "./src/image-size.ts",
     "./health": "./src/health.ts",
     "./held-runs": "./src/held-runs.ts",
     "./host-http-client": "./src/host-http-client.ts",
