@@ -24,6 +24,7 @@ production.
 | `whiteboard.export`  | query    | SVG text or base64 PNG (`scale` 1–4), rendered on the server                                  |
 | `whiteboard.remove`  | mutation | Move to Recently deleted; `confirm: true`                                                     |
 | `whiteboard.restore` | mutation | Bring a deleted board back with its scene                                                     |
+| `whiteboard.open`    | mutation | Ready a board to be drawn on together: copies an older board into its shared panel, once      |
 
 Configuration: `plugins.builtin.whiteboard.config.maxSceneBytes` (default 900 KiB, upstream's limit), read when the
 plugin loads.
@@ -33,8 +34,13 @@ plugin loads.
 **Whiteboards** in the new-tab launcher: the boards with their scope (thread, project or all threads), shape count and
 last edit; **New board** creates one in the focused thread; **Delete** asks first. Opening a board loads Excalidraw
 0.18.0-6917251 and React 18.3.1 as one lazy chunk with its own stylesheet, so the page carries neither;
-the drawing is fitted to the pane and autosaves 800 ms after the last edit at the revision it read. When someone else
-saved first, the bar says **Changed elsewhere** and **Load newer version** reopens the stored scene.
+the drawing is fitted to the pane. A board is drawn together: its shapes, pictures, background and grid are the values
+of one shared panel (kind `whiteboard`, a key per shape). A shape is sent when it is let go, from the revision it was
+made on; when somebody else changed it first, the parts only this person changed go on top of theirs
+(`src/merge.ts`), and the panel says when both changed the same part. What others change comes in at once, outside
+this person's undo, and never replaces a shape in their hand. A board made before is copied into its panel the first
+time it is opened (`whiteboard.open`), checked against the original, which its row keeps. Without the shared-panels
+plugin, or with pictures while the file store is off, a board opens to look at only and says what to turn on.
 
 The Excalidraw version is a pinned build of its `master` (npm tag `next`, 2026-12-17), what excalidraw.com runs: the last
 stable release, 0.18.1, still has the old export dialog. Its number sorts below 0.18.1 but its code is newer; move to the

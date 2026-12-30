@@ -1,17 +1,22 @@
-import { Excalidraw, loadFromBlob, serializeAsJSON } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, loadFromBlob, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw'
 import editorStyles from '@excalidraw/excalidraw/index.css?inline'
-import type { KernelClient } from '@notrecode/web-plugin/client'
+import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
-import { createElement } from 'react'
+import { openSharedPanel, type SharedPanel } from '@notrecode/web-plugin/shared-panel'
+import { Duration, Effect, Equal, Queue, Schema, Stream } from 'effect'
+import { type ComponentProps, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Scene, whiteboardRead, whiteboardUpdate } from '../contracts.ts'
+import { boardPanelKind, whiteboardOpen, whiteboardRead } from '../contracts.ts'
+import { mergeShape } from '../merge.ts'
 
 /**
  * The Excalidraw editor bound to one board: its own chunk with React, loaded the first time a board opens, so the page
- * and the boards list never carry it. Ported from `@dshfiles/whiteboard` `src/editor/entry.tsx` and the autosave of
- * `src/board-sync-machine.ts` (MIT): a drawing edit saves 800 ms after the last change, at the revision this canvas
- * read; selection, scroll and zoom are not edits, and leaving the board saves what is still pending.
+ * and the boards list never carry it. Ported from `@dshfiles/whiteboard` `src/editor/entry.tsx` (MIT). The board is the
+ * values of one shared panel, a shape each (plans/work/pages-that-remember.md, "Slice 2 in detail"): a shape this person
+ * changed is sent when it is let go, the changes of one edit together; what is stored is put into the editor outside
+ * this person's undo, and Excalidraw's version numbers decide nothing (the store does, "Which change stays"). Selection,
+ * scroll and zoom are not changes. A board that cannot be drawn on together opens to look at only.
  */
 
 export type CanvasEvent =
@@ -21,18 +26,21 @@ export type CanvasEvent =
   | { readonly _tag: 'Conflict'; readonly revision: number }
   | { readonly _tag: 'Failed'; readonly message: string }
 
-const saveDelay = Duration.millis(800)
+const sendDelay = Duration.millis(150)
+const shapePrefix = 'shape:'
+const filePrefix = 'file:'
+const backgroundKey = 'view:background'
 
-/** Excalidraw's own serializer is the boundary: its JSON decodes into the stored shape once, here. */
-const decodeSerialized = Schema.decodeUnknownOption(Schema.fromJsonString(Scene))
+const Element = Schema.Record(Schema.String, Schema.Json)
+type Element = typeof Element.Type
+const isElement = Schema.is(Element)
+/** An editor element is plain data; it decodes into a value of the panel once, here. */
+const decodeElement = Schema.decodeUnknownOption(Schema.fromJsonString(Element))
+const FileValue = Schema.Struct({ artifact: Schema.NonEmptyString, mimeType: Schema.NonEmptyString })
+const isFile = Schema.is(FileValue)
 
-/** What counts as an edit: element versions, the images used and the background, never selection or scroll. */
-const signatureOf = (scene: Scene) =>
-  [
-    scene.elements.map(element => `${String(element['id'])}:${String(element['version'])}:${String(element['isDeleted'])}`).join(','),
-    Object.keys(scene.files).toSorted().join(','),
-    scene.appState.viewBackgroundColor ?? '',
-  ].join('|')
+/** The editor's own element, state and file types, as its serializer takes them. */
+type Serialized = Parameters<typeof serializeAsJSON>
 
 /** What `loadFromBlob` resolves to: Excalidraw's restored scene, handed back to the editor untouched. */
 interface RestoredScene {
@@ -41,10 +49,7 @@ interface RestoredScene {
   readonly files: Serialized[2]
 }
 
-/** The editor's own element, state and file types, as its serializer takes them. */
-type Serialized = Parameters<typeof serializeAsJSON>
-
-/** The one editor call this canvas makes. */
+/** The editor calls this canvas makes. */
 interface EditorApi {
   readonly setViewport: (options: {
     readonly target: Serialized[0]
@@ -52,7 +57,39 @@ interface EditorApi {
     readonly offsets: { readonly ui: true }
     readonly animation: false
   }) => void
+  readonly updateScene: (scene: {
+    readonly elements?: Serialized[0]
+    readonly appState?: { readonly viewBackgroundColor: string }
+    readonly captureUpdate: (typeof CaptureUpdateAction)['NEVER']
+  }) => void
+  readonly getSceneElementsIncludingDeleted: () => Serialized[0]
+  readonly getAppState: () => Serialized[1]
+  readonly getFiles: () => Serialized[2]
+  readonly addFiles: (files: ReadonlyArray<{ readonly id: string; readonly mimeType: string; readonly dataURL: string; readonly created: number }>) => void
 }
+
+/**
+ * The shapes in this person's hand: dragged, resized, turned, being drawn or their text open. Excalidraw's own guard
+ * knows only two of these, so the canvas notes them itself.
+ */
+const inHand = (state: Serialized[1]) => {
+  const moving = state.selectedElementsAreBeingDragged || state.isResizing || state.isRotating
+  const ids = new Set(moving ? Object.keys(state.selectedElementIds) : [])
+  for (const element of [state.newElement, state.editingTextElement, state.resizingElement]) if (element !== null) ids.add(element.id)
+
+  return ids
+}
+
+const versionOf = (version: Schema.Json | number | undefined, nonce: Schema.Json | number | undefined) => `${String(version)}:${String(nonce)}`
+const dataUrl = /^data:([\w.+-]+\/[\w.+-]+);base64,(.+)$/su
+
+/** The shapes of the panel by their place in the drawing order, as the editor draws them. */
+const shapesOf = (values: Readonly<Record<string, Schema.Json>>) =>
+  Object.entries(values)
+    .flatMap(([key, value]) => (key.startsWith(shapePrefix) && isElement(value) ? [value] : []))
+    .toSorted((a, b) =>
+      String(a['index']) === String(b['index']) ? (String(a['id']) < String(b['id']) ? -1 : 1) : String(a['index']) < String(b['index']) ? -1 : 1,
+    )
 
 /**
  * The page's bare form controls (`packages/design/src/preset.ts`) draw their own box, tick and dot, and Excalidraw lays
@@ -66,98 +103,231 @@ const pageControlsReset = ['', '::before']
 
 const themeOf = (): 'light' | 'dark' => (globalThis.document?.documentElement.getAttribute('data-scheme') === 'dark' ? 'dark' : 'light')
 
-export const bindCanvas = Effect.fnUntraced(function* (input: {
-  readonly client: KernelClient['Service']
-  readonly boardId: string
-  readonly element: Element
-  readonly emit: (event: CanvasEvent) => void
-}) {
-  const board = yield* input.client.invoke(whiteboardRead, { boardId: input.boardId })
-  let revision = board.board.revision
-  let signature = signatureOf(board.scene)
-  /** The newest edit not saved yet; a save takes it, so an edit made while saving waits for the next one. */
-  let pending = Option.none<Scene>()
-  input.emit({ _tag: 'Loaded', title: board.board.title, revision })
-
-  const save = Effect.suspend(() => {
-    if (Option.isNone(pending)) return Effect.void
-    const scene = pending.value
-    pending = Option.none()
-    input.emit({ _tag: 'Saving' })
-    return input.client.invoke(whiteboardUpdate, { boardId: input.boardId, expectedRevision: revision, ...scene }).pipe(
-      Effect.match({
-        onSuccess: summary => {
-          revision = summary.revision
-          input.emit({ _tag: 'Saved', revision })
-        },
-        onFailure: error =>
-          error._tag === 'StaleBoardRevision'
-            ? input.emit({ _tag: 'Conflict', revision: error.currentRevision })
-            : input.emit({ _tag: 'Failed', message: `${describeError(error)}; your drawing is kept here and saves with the next edit` }),
-      }),
-    )
-  })
-
-  let editor: EditorApi | undefined
-  let fitted = false
-  const edits = yield* Queue.unbounded<void>()
-  yield* Stream.fromQueue(edits).pipe(
-    Stream.debounce(saveDelay),
-    Stream.runForEach(() => save),
-    Effect.forkScoped,
-  )
-
+/** The editor's style element, while a board is open. */
+const editorStyle = Effect.acquireRelease(
   // The page keeps one atomic stylesheet (`cssCodeSplit: false`, `test/styles.test.ts`), so the editor's own CSS rides in
   // this lazy chunk as text and is a style element only while a board is open, never a second stylesheet of the page's.
-  yield* Effect.acquireRelease(
+  Effect.sync(() => {
+    const style = document.createElement('style')
+    style.dataset['whiteboardEditor'] = ''
+    style.textContent = `${pageControlsReset}\n${editorStyles}`
+    document.head.append(style)
+    return style
+  }),
+  style => Effect.sync(() => style.remove()),
+)
+
+/** Excalidraw's own `restore()` fills any field an agent's JSON left out. */
+const restored = (scene: { readonly elements: ReadonlyArray<Element>; readonly appState: object; readonly files: object }) =>
+  loadFromBlob(new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'notrecode', ...scene })], { type: 'application/json' }), null, null)
+
+const mount = (element: globalThis.Element, props: ComponentProps<typeof Excalidraw>, leave: Effect.Effect<void>) =>
+  Effect.acquireRelease(
     Effect.sync(() => {
-      const style = document.createElement('style')
-      style.dataset['whiteboardEditor'] = ''
-      style.textContent = `${pageControlsReset}\n${editorStyles}`
-      document.head.append(style)
-      return style
-    }),
-    style => Effect.sync(() => style.remove()),
-  )
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const root = createRoot(input.element)
-      root.render(
-        createElement(Excalidraw, {
-          // The stored scene goes through Excalidraw's own `restore()`, which fills any field an agent's JSON left out.
-          initialData: loadFromBlob(
-            new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'notrecode', ...board.scene })], { type: 'application/json' }),
-            null,
-            null,
-          ).then((restored: RestoredScene) => ({ elements: restored.elements, appState: restored.appState, files: restored.files, scrollToContent: true })),
-          // The file name an export starts from.
-          name: board.board.title,
-          theme: themeOf(),
-          onExcalidrawAPI: (api: EditorApi | null) => {
-            editor = api ?? undefined
-          },
-          onChange: (elements: Serialized[0], appState: Serialized[1], files: Serialized[2]) => {
-            // The first change is the restored scene arriving: fit the whole drawing, a phone's 390 px included, clear of the toolbars.
-            if (!fitted && editor !== undefined && elements.length > 0) {
-              fitted = true
-              editor.setViewport({ target: elements, fit: 'contain', offsets: { ui: true }, animation: false })
-            }
-            const scene = decodeSerialized(serializeAsJSON(elements, appState, files, 'local'))
-            if (Option.isNone(scene)) return
-            const next = signatureOf(scene.value)
-            if (next === signature) return
-            signature = next
-            pending = scene
-            Queue.offerUnsafe(edits, undefined)
-          },
-        }),
-      )
+      const root = createRoot(element)
+      root.render(createElement(Excalidraw, props))
       return root
     }),
     root =>
       Effect.andThen(
-        save,
+        leave,
         Effect.sync(() => root.unmount()),
       ),
+  )
+
+export const bindCanvas = Effect.fnUntraced(function* (input: {
+  readonly client: KernelClient['Service']
+  readonly boardId: string
+  readonly element: globalThis.Element
+  readonly emit: (event: CanvasEvent) => void
+}) {
+  const opened = yield* input.client.invoke(whiteboardOpen, { boardId: input.boardId })
+  yield* editorStyle
+  if (!opened.shared) {
+    const board = yield* input.client.invoke(whiteboardRead, { boardId: input.boardId })
+    input.emit({ _tag: 'Loaded', title: board.board.title, revision: board.board.revision })
+    input.emit({ _tag: 'Failed', message: opened.notice ?? 'This board opens to look at only.' })
+    const initialData = restored(board.scene).then((scene: RestoredScene) => ({ ...scene, scrollToContent: true }))
+    yield* mount(input.element, { initialData, name: board.board.title, theme: themeOf(), viewModeEnabled: true }, Effect.void)
+    return
+  }
+
+  const panel: SharedPanel = yield* openSharedPanel({
+    ...(opened.thread === undefined ? {} : { thread: opened.thread }),
+    ...(opened.project === undefined ? {} : { project: opened.project }),
+    kind: boardPanelKind,
+    id: input.boardId,
+    startsFrom: shapePrefix,
+    merge: ({ mine, was, kept }) => mergeShape({ mine, was, kept }),
+  }).pipe(Effect.provideService(KernelClient, input.client))
+
+  /** What the editor and the panel agree on, per shape and picture: a change is sent only when it differs from it. */
+  const known = new Map<string, string>()
+  const knownFiles = new Set<string>()
+  let background: string | undefined
+  /** The shapes changed here and not sent yet; an edit made while sending waits for the next one. */
+  let pending = new Map<string, Schema.Json>()
+  let editor: EditorApi | undefined
+  let latest: Readonly<Record<string, Schema.Json>> | undefined
+
+  const fail = (error: unknown, what: string) => Effect.sync(() => input.emit({ _tag: 'Failed', message: `${what}: ${describeError(error)}` }))
+
+  /** Pictures of the panel the editor does not have yet, from the file store. */
+  const fetchFiles = (values: Readonly<Record<string, Schema.Json>>) =>
+    Effect.forEach(
+      Object.entries(values).flatMap(([key, value]) =>
+        key.startsWith(filePrefix) && isFile(value) && !knownFiles.has(key.slice(filePrefix.length)) ? [[key.slice(filePrefix.length), value] as const] : [],
+      ),
+      ([id, picture]) => {
+        knownFiles.add(id)
+        return input.client.invoke(artifactsGet, { id: picture.artifact, include: 'base64' }).pipe(
+          Effect.map(stored =>
+            stored.base64 === null ? [] : [{ id, mimeType: picture.mimeType, dataURL: `data:${picture.mimeType};base64,${stored.base64}`, created: 0 }],
+          ),
+          // A picture that is not in the store any more shows as Excalidraw's placeholder, as one still on its way does.
+          Effect.orElseSucceed(() => []),
+        )
+      },
+      { concurrency: 4 },
+    ).pipe(Effect.map(found => found.flat()))
+
+  /**
+   * What is stored, with this person's unsent changes on top (what the panel shows), into the editor, never into this
+   * person's undo. A shape in the hand stays as it is until it is let go; a shape only drawn here and not sent yet stays.
+   */
+  const apply = Effect.fnUntraced(function* (values: Readonly<Record<string, Schema.Json>>) {
+    if (editor === undefined) return
+    const hand = inHand(editor.getAppState())
+    const local = new Map(editor.getSceneElementsIncludingDeleted().map(element => [element.id, element]))
+    // SAFETY: the panel holds editor elements as JSON (`valueOf` on the server checks their id and place), and
+    // `restoreElements` fills any field a stored shape lacks, as it does for a file.
+    const stored = restoreElements(shapesOf(values) as unknown as Parameters<typeof restoreElements>[0], null)
+    const elements = stored.map(shape => {
+      const own = local.get(shape.id)
+      local.delete(shape.id)
+      if (own !== undefined && (hand.has(shape.id) || versionOf(own.version, own.versionNonce) === versionOf(shape.version, shape.versionNonce))) return own
+      // The repairs `restoreElements` made are not a change of this person's: they are not sent back.
+      known.set(shape.id, versionOf(shape.version, shape.versionNonce))
+      return shape
+    })
+    const color = values[backgroundKey]
+    background = typeof color === 'string' ? color : background
+    editor.updateScene({
+      elements: [...elements, ...local.values()],
+      ...(typeof color === 'string' ? { appState: { viewBackgroundColor: color } } : {}),
+      captureUpdate: CaptureUpdateAction.NEVER,
+    })
+    const files = yield* fetchFiles(values)
+    if (files.length > 0) editor.addFiles(files)
+  })
+
+  const send = Effect.suspend(() => {
+    if (pending.size === 0) return Effect.void
+    const changes = [...pending]
+    pending = new Map()
+    return changes.length === 1 && changes[0] !== undefined ? panel.set(changes[0][0], changes[0][1]) : panel.setTogether(changes)
+  })
+
+  /** A new picture goes into the file store, held for as long as the board is there, then into the panel. */
+  const keepFile = Effect.fnUntraced(function* (id: string, file: { readonly mimeType: string; readonly dataURL: string }) {
+    const found = dataUrl.exec(file.dataURL)
+    if (found === null) return
+    const stored = yield* input.client.invoke(artifactsPut, {
+      base64: found[2] ?? '',
+      mediaType: file.mimeType,
+      name: `whiteboard-${id}`,
+      holder: `whiteboard:${input.boardId}`,
+      ...(opened.thread === undefined ? {} : { thread: opened.thread }),
+    })
+
+    yield* panel.set(`${filePrefix}${id}`, { artifact: stored.id, mimeType: file.mimeType })
+  })
+
+  const edits = yield* Queue.unbounded<void>()
+  const files = yield* Queue.unbounded<readonly [string, { readonly mimeType: string; readonly dataURL: string }]>()
+  yield* Stream.fromQueue(edits).pipe(
+    Stream.debounce(sendDelay),
+    Stream.runForEach(() => send),
+    Effect.forkScoped,
+  )
+  yield* Stream.fromQueue(files).pipe(
+    Stream.runForEach(([id, file]) => keepFile(id, file).pipe(Effect.catch(error => fail(error, 'A picture is not kept')))),
+    Effect.forkScoped,
+  )
+
+  // The first values make the editor's first scene; each later change is put into it.
+  const first = yield* panel.values.pipe(
+    Stream.filter(each => each.loaded),
+    Stream.runHead,
+  )
+  const values = first._tag === 'Some' ? first.value.values : {}
+  for (const shape of shapesOf(values)) known.set(String(shape['id']), versionOf(shape['version'], shape['versionNonce']))
+  const color = values[backgroundKey]
+  background = typeof color === 'string' ? color : undefined
+  const pictures = yield* fetchFiles(values)
+  input.emit({ _tag: 'Loaded', title: opened.board.title, revision: opened.board.revision })
+  yield* panel.values.pipe(
+    Stream.filter(each => each.loaded && !Equal.equals(each.values, latest)),
+    Stream.runForEach(each => {
+      latest = each.values
+      return apply(each.values)
+    }),
+    Effect.forkScoped,
+  )
+  yield* panel.notice.pipe(
+    Stream.runForEach(notice =>
+      Effect.sync(() => input.emit(notice === null ? { _tag: 'Saved', revision: opened.board.revision } : { _tag: 'Failed', message: notice.text })),
+    ),
+    Effect.forkScoped,
+  )
+
+  let fitted = false
+  const initialData = restored({
+    elements: shapesOf(values),
+    appState: background === undefined ? {} : { viewBackgroundColor: background },
+    files: Object.fromEntries(pictures.map(each => [each.id, each])),
+  }).then((scene: RestoredScene) => ({ elements: scene.elements, appState: scene.appState, files: scene.files, scrollToContent: true }))
+  yield* mount(
+    input.element,
+    {
+      initialData,
+      // The file name an export starts from.
+      name: opened.board.title,
+      theme: themeOf(),
+      onExcalidrawAPI: (api: EditorApi | null) => {
+        editor = api ?? undefined
+      },
+      onChange: (elements: Serialized[0], appState: Serialized[1], editorFiles: Serialized[2]) => {
+        // The first change is the restored scene arriving: fit the whole drawing, a phone's 390 px included, clear of the toolbars.
+        if (!fitted && editor !== undefined && elements.length > 0) {
+          fitted = true
+          editor.setViewport({ target: elements, fit: 'contain', offsets: { ui: true }, animation: false })
+          // The repairs Excalidraw made while loading are not a change of this person's: they are not sent.
+          for (const element of elements) known.set(element.id, versionOf(element.version, element.versionNonce))
+        }
+        const hand = inHand(appState)
+        for (const element of elements) {
+          const id = String(element.id)
+          const version = versionOf(element.version, element.versionNonce)
+          if (known.get(id) === version || hand.has(id)) continue
+          const value = decodeElement(JSON.stringify(element))
+          if (value._tag === 'None') continue
+          known.set(id, version)
+          pending.set(`${shapePrefix}${id}`, value.value)
+        }
+        if (appState.viewBackgroundColor !== background) {
+          background = appState.viewBackgroundColor
+          pending.set(backgroundKey, background)
+        }
+        for (const [id, file] of Object.entries(editorFiles)) {
+          if (knownFiles.has(id)) continue
+          knownFiles.add(id)
+          Queue.offerUnsafe(files, [id, { mimeType: file.mimeType, dataURL: file.dataURL }])
+        }
+        if (pending.size > 0) Queue.offerUnsafe(edits, undefined)
+      },
+    },
+    // Leaving the board sends what is still waiting; the panel's session saves it.
+    send,
   )
 })

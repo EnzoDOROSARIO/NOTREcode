@@ -6,11 +6,16 @@ import { desktop, liveTimeout, openSession, phone, platform, seeAttached, seeGon
 /**
  * Excalidraw's own controls inside the page: the page's preset styles every bare checkbox and radio, and Excalidraw lays
  * invisible native ones over the switches it draws, so its export dialog showed both. In a real browser because the claim
- * is what the two stylesheets add up to. Screenshots under `plugins/whiteboard/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
+ * is what the two stylesheets add up to. Two browsers then draw on one board together: a shape drawn in one is in the other
+ * at once, without a reload, which the other proves by removing it. Screenshots under `plugins/whiteboard/artifacts/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const Created = Schema.Struct({ id: Schema.String })
-const Read = Schema.Struct({ scene: Schema.Struct({ elements: Schema.Array(Schema.Struct({ type: Schema.String })) }) })
+const Read = Schema.Struct({
+  scene: Schema.Struct({ elements: Schema.Array(Schema.Struct({ type: Schema.String, isDeleted: Schema.optionalKey(Schema.Boolean) })) }),
+})
+type Read = typeof Read.Type
+const rectangles = (read: Read) => read.scene.elements.filter(element => element.type === 'rectangle')
 
 const dialog = '.excalidraw-modal-container'
 
@@ -30,12 +35,13 @@ const click = (page: Page, selector: string) => Effect.promise(() => page.locato
 describe('web: a whiteboard in the Excalidraw editor', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the export dialog with the editor’s controls alone, names the file after the board, and saves a drawn shape',
+      'draws the export dialog with the editor’s controls alone, names the file after the board, and shares a drawn shape with a second browser',
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           const { paths, invoke, openAt, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
           yield* invoke('plugins.enable', { id: 'whiteboard' })
+          yield* invoke('plugins.enable', { id: 'shared-panels' })
           const board = yield* invoke('whiteboard.create', {
             title: 'Login flow',
             shapes: [
@@ -44,6 +50,26 @@ describe('web: a whiteboard in the Excalidraw editor', () => {
               { kind: 'arrow', from: 'client', to: 'server' },
             ],
           }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Created)))
+
+          const stored = (until: (read: Read) => boolean) =>
+            invoke('whiteboard.read', { boardId: board.id }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Read)),
+              Effect.repeat({ until, schedule: Schedule.spaced('100 millis') }),
+              Effect.timeout('15 seconds'),
+            )
+          const drawBox = (page: Page, at: number) =>
+            Effect.gen(function* () {
+              yield* click(page, '[data-board-canvas] [data-testid="toolbar-rectangle"]')
+              const box = yield* Effect.promise(() => page.locator('[data-board-canvas]').boundingBox())
+              assert.isNotNull(box)
+              const [x, y] = [box.x + box.width * at, box.y + box.height * 0.8]
+              yield* Effect.promise(async () => {
+                await page.mouse.move(x, y)
+                await page.mouse.down()
+                await page.mouse.move(x + 90, y + 40, { steps: 4 })
+                await page.mouse.up()
+              })
+            })
 
           for (const viewport of [desktop, phone]) {
             const page = yield* openAt(viewport, '/?view=whiteboard')
@@ -78,27 +104,32 @@ describe('web: a whiteboard in the Excalidraw editor', () => {
               yield* Effect.promise(() => page.locator(`${dialog} .Modal__content`).press('Escape'))
               yield* seeGone(page, dialog)
 
-              yield* click(page, '[data-board-canvas] [data-testid="toolbar-rectangle"]')
-              const box = yield* Effect.promise(() => page.locator('[data-board-canvas]').boundingBox())
-              assert.isNotNull(box)
-              const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.8]
-              yield* Effect.promise(async () => {
-                await page.mouse.move(x, y)
-                await page.mouse.down()
-                await page.mouse.move(x + 90, y + 40, { steps: 4 })
-                await page.mouse.up()
-              })
+              yield* drawBox(page, 0.5)
               // The board's own "Saving…" can be over before it is painted: the stored scene is the claim.
-              yield* invoke('whiteboard.read', { boardId: board.id }).pipe(
-                Effect.flatMap(Schema.decodeUnknownEffect(Read)),
-                Effect.repeat({
-                  until: saved => saved.scene.elements.filter(element => element.type === 'rectangle').length === 3,
-                  schedule: Schedule.spaced('100 millis'),
-                }),
-                Effect.timeout('15 seconds'),
-              )
+              yield* stored(saved => rectangles(saved).length === 3)
             }
           }
+
+          // Two browsers on the board at once: the shape one draws reaches the other while it is open.
+          const [one, two] = [yield* openAt(desktop, '/?view=whiteboard'), yield* openAt(desktop, '/?view=whiteboard')]
+          for (const page of [one, two]) {
+            yield* click(page, '[data-board-action="open"]')
+            yield* seeVisible(page, '[data-board-canvas] canvas.interactive', 60_000)
+            yield* seeText(page, '[data-board-status]', 'Saved')
+          }
+          yield* drawBox(one, 0.3)
+          yield* stored(saved => rectangles(saved).length === 4)
+          yield* paths.shoot(one, 'wb-together-one-desktop.png')
+          yield* paths.shoot(two, 'wb-together-two-desktop.png')
+          // The second removes everything it shows: the new shape goes too only when it was drawn there.
+          yield* Effect.promise(async () => {
+            await two.locator('[data-board-canvas] [data-testid="toolbar-selection"]').first().click()
+            await two.locator('[data-board-canvas] canvas.interactive').click({ position: { x: 8, y: 8 } })
+            await two.keyboard.press('ControlOrMeta+a')
+            await two.keyboard.press('Delete')
+          })
+          const after = yield* stored(saved => rectangles(saved).every(shape => shape.isDeleted === true))
+          assert.lengthOf(rectangles(after), 4)
           assert.deepStrictEqual([...pageErrors], [])
         }),
       liveTimeout,
