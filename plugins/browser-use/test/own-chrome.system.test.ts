@@ -91,6 +91,9 @@ describe('web: Browser use', () => {
           yield* fs.writeFileString(folderFile, root)
           yield* stub('npm', `  --version) echo 10.9.2 ;;\n  'prefix -g') cat '${folderFile}' ;;\n  *) exit 0 ;;`)
           yield* stub('pnpm', `  --version) echo 12.23.0 ;;\n  'bin -g') echo '${bin}' ;;\n  *) exit 0 ;;`)
+          // A host may have the real Browse: this one, first on the PATH, answers as a missing program until it is installed.
+          const installed = path.join(bin, 'browse')
+          yield* stub('browse', `  *) echo 'browse: not found' >&2; exit 127 ;;`)
           const artifacts = path.join(import.meta.dirname, '..', 'artifacts')
           const { invoke, open, pageErrors, paths } = yield* openSession(replies, {
             // The question, the answer and a lifted stop are the owner's: the page speaks as this scratch home's owner.
@@ -140,7 +143,8 @@ describe('web: Browser use', () => {
             }),
           )
           // Back from the terminal, the same page looks again when asked to.
-          yield* fs.symlink(browse.command, path.join(bin, 'browse'))
+          yield* fs.remove(installed)
+          yield* fs.symlink(browse.command, installed)
           yield* click(first, '[data-part="setup-check"]')
           yield* seeVisible(first, step('extension', 'current'), 20_000)
           // The last step says what an agent can do from then on.
