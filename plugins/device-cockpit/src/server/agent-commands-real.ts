@@ -105,11 +105,13 @@ const DaemonRegistration = Schema.Struct({
 })
 
 const OwnerRegistration = Schema.Struct({ generationId: Schema.String, pid: Schema.optionalKey(Schema.Finite) })
+const ClaimRegistration = Schema.Struct({ pid: Schema.Finite })
 
 const HealthAnswer = Schema.Struct({ version: Schema.String })
 const decodeHealthAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(HealthAnswer))
 const decodeDaemonRegistration = Schema.decodeUnknownOption(Schema.fromJsonString(DaemonRegistration))
 const decodeOwnerRegistration = Schema.decodeUnknownOption(Schema.fromJsonString(OwnerRegistration))
+const decodeClaimRegistration = Schema.decodeUnknownOption(Schema.fromJsonString(ClaimRegistration))
 
 const parseDaemon = (text: string | null): DaemonInfo | null => {
   if (text === null) {
@@ -146,6 +148,18 @@ const parseOwner = (text: string | null): { readonly generationId: string; reado
   }
 }
 
+const parseClaimPid = (text: string | null): number | null => {
+  if (text === null) {
+    return null
+  }
+  const decoded = decodeClaimRegistration(text)
+  if (Option.isNone(decoded)) {
+    return null
+  }
+  const pid = decoded.value.pid
+  return Number.isInteger(pid) && pid > 0 ? pid : null
+}
+
 export const makeAgentCommands = Effect.fn('agent commands make')(function* (
   host: AgentCommandHost,
   options: AgentCommandsOptions,
@@ -160,6 +174,7 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
   const receiptPath = host.join(agentRoot, 'ios-helper-received.json')
   const refusalPath = host.join(agentRoot, 'ios-helper-refused.txt')
   const ownerPath = host.join(agentRoot, 'owner.json')
+  const claimPath = host.join(agentRoot, 'owner.claim')
   const daemonJsonPath = host.join(stateDir, 'daemon.json')
   const identityPath = host.join(agentRoot, 'listener.sha256')
   const generationId = host.randomId()
@@ -451,14 +466,19 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
       return ended
     })
 
-  const existingOwner = parseOwner(yield* host.readFile(ownerPath))
-  const foreignOwner =
-    existingOwner !== null &&
-    existingOwner.generationId !== generationId &&
-    existingOwner.pid !== null &&
-    existingOwner.pid !== host.pid &&
-    host.isProcessAlive(existingOwner.pid)
-  if (!foreignOwner) {
+  const readOwner = Effect.map(host.readFile(ownerPath), parseOwner)
+
+  const mayReplaceOwner = (owner: ReturnType<typeof parseOwner>, atStart: boolean): boolean => {
+    if (owner === null || owner.pid === null) {
+      return true
+    }
+    if (atStart && owner.pid === host.pid) {
+      return true
+    }
+    return owner.pid !== host.pid && !host.isProcessAlive(owner.pid)
+  }
+
+  const claimBlock = Effect.gen(function* () {
     yield* ensureDirectory(agentRoot)
     yield* ensureDirectory(stateDir)
     yield* ensureDirectory(claimsDir)
@@ -483,7 +503,58 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
         yield* host.remove(daemonJsonPath, false)
       }
     }
-  }
+  })
+
+  const createClaim = (atStart: boolean) =>
+    Effect.gen(function* () {
+      const claim = JSON.stringify({ pid: host.pid })
+      if (yield* host.createExclusive(claimPath, claim, 0o600)) {
+        return true
+      }
+      const text = yield* host.readFile(claimPath)
+      if (text === null) {
+        return yield* host.createExclusive(claimPath, claim, 0o600)
+      }
+      const holder = parseClaimPid(text)
+      if (holder === null) {
+        yield* host.remove(claimPath, false)
+
+        return yield* host.createExclusive(claimPath, claim, 0o600)
+      }
+      if (holder === host.pid && !atStart) {
+        return false
+      }
+      if (holder !== host.pid && host.isProcessAlive(holder)) {
+        return false
+      }
+      yield* host.remove(claimPath, false)
+      return yield* host.createExclusive(claimPath, claim, 0o600)
+    })
+
+  const claimOwnership = (atStart: boolean): Effect.Effect<boolean, DeviceCockpitOperationError> =>
+    Effect.gen(function* () {
+      if (!mayReplaceOwner(yield* readOwner, atStart)) {
+        return false
+      }
+      yield* ensureDirectory(agentRoot)
+      return yield* Effect.acquireUseRelease(
+        createClaim(atStart),
+        acquired =>
+          acquired
+            ? Effect.gen(function* () {
+                if (!mayReplaceOwner(yield* readOwner, atStart)) {
+                  return false
+                }
+                yield* claimBlock
+
+                return true
+              })
+            : Effect.succeed(false),
+        acquired => (acquired ? host.remove(claimPath, false) : Effect.void),
+      )
+    })
+
+  yield* claimOwnership(true)
 
   const recoverTargets = Effect.gen(function* () {
     const leftovers = yield* host.listDirectory(targetsDir)
@@ -506,9 +577,13 @@ export const makeAgentCommands = Effect.fn('agent commands make')(function* (
   ): Effect.Effect<AgentCommandBinding, DeviceCockpitOperationError> =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const owner = parseOwner(yield* host.readFile(ownerPath))
-        if (owner?.generationId !== generationId)
-          return yield* new DeviceOperationFailed({ message: 'Another device service owns this session. Reopen the Device panel and try again.' })
+        const owner = yield* readOwner
+        if (owner?.generationId !== generationId && !(yield* claimOwnership(false))) {
+          return yield* new DeviceOperationFailed({
+            message:
+              'Another running NOTREcode process still controls the devices, often the previous server finishing its work after a restart. Wait until it stops, then call device_open again.',
+          })
+        }
         yield* authorize
         if (!(yield* Ref.get(recovered))) {
           yield* recoverTargets

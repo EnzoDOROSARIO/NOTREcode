@@ -4,6 +4,7 @@ import {
   dirname,
   existsSync,
   join,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -51,6 +52,32 @@ export const makeNodeCommandHost = (options: {
         chmodSync(file, mode)
       },
       catch: error => new DeviceOperationFailed({ message: `Could not write ${file}: ${String(error)}` }),
+    }),
+  createExclusive: (file, content, mode) =>
+    Effect.try({
+      try: () => {
+        const temporary = `${file}.tmp-${globalThis.crypto.randomUUID()}`
+        try {
+          writeFileSync(temporary, content, { mode })
+          chmodSync(temporary, mode)
+          try {
+            linkSync(temporary, file)
+            return true
+          } catch (error) {
+            if (errorCode(error) === 'EEXIST') {
+              return false
+            }
+            throw error
+          }
+        } finally {
+          try {
+            rmSync(temporary, { force: true })
+          } catch {
+            void 0
+          }
+        }
+      },
+      catch: error => new DeviceOperationFailed({ message: `Could not create ${file}: ${String(error)}` }),
     }),
   makeDirectory: (dir, mode) =>
     Effect.try({

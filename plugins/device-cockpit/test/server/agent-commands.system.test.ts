@@ -1,6 +1,17 @@
 import { spawn, spawnSync } from '../support/node-sync.ts'
 import { createHash } from '../support/node-sync.ts'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from '../support/node-sync.ts'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from '../support/node-sync.ts'
 import { tmpdir } from '../support/node-sync.ts'
 import { dirname, join } from '../support/node-sync.ts'
 import { fileURLToPath } from '../support/node-sync.ts'
@@ -201,6 +212,62 @@ const withDir = <A, E>(body: (dir: string, logPath: string, daemon: FakeDaemon) 
       }),
     ),
   )
+}
+
+const ownerRefusalMessage =
+  'Another running NOTREcode process still controls the devices, often the previous server finishing its work after a restart. Wait until it stops, then call device_open again.'
+
+const OwnerFileSchema = Schema.Struct({ generationId: Schema.String, pid: Schema.optionalKey(Schema.Finite) })
+const readOwnerRecord = (path: string) => Schema.decodeUnknownSync(Schema.fromJsonString(OwnerFileSchema))(readFileSync(path, 'utf8'))
+
+const liveProcess = Effect.acquireRelease(
+  Effect.sync(() => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60_000)'], { stdio: 'ignore' })
+    const pid = child.pid
+    if (pid === undefined) {
+      throw new Error('Could not start a helper process.')
+    }
+    let stopped = false
+    const stop = Effect.callback<void>(resume => {
+      if (stopped) {
+        resume(Effect.void)
+        return
+      }
+      stopped = true
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resume(Effect.void)
+        return
+      }
+      const exited = () => resume(Effect.void)
+      child.once('exit', exited)
+      if (!child.kill()) {
+        child.off('exit', exited)
+        resume(Effect.void)
+      }
+    })
+    return { pid, stop }
+  }),
+  running => running.stop,
+)
+
+const snapshotFiles = (root: string): ReadonlyArray<readonly [string, string]> => {
+  if (!existsSync(root)) {
+    return []
+  }
+  const files: Array<readonly [string, string]> = []
+  const walk = (directory: string, prefix: string) => {
+    for (const name of readdirSync(directory).toSorted()) {
+      const full = join(directory, name)
+      const relative = prefix === '' ? name : `${prefix}/${name}`
+      if (statSync(full).isDirectory()) {
+        walk(full, relative)
+      } else {
+        files.push([relative, readFileSync(full, 'utf8')])
+      }
+    }
+  }
+  walk(root, '')
+  return files
 }
 
 describe('real AgentCommands', () => {
@@ -728,6 +795,283 @@ describe('real AgentCommands', () => {
         expect(readFileSync(ownerPath, 'utf8')).toBe(ownerBefore)
         expect(readLog(logPath).filter(entry => entry.kind === 'daemon-stop')).toHaveLength(0)
         yield* first.endAll
+      }),
+    ),
+  )
+
+  it.effect('takes over after another live process owner ends, rewriting the guard and clearing its targets', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const options = optionsFor({ dir, logPath, daemon })
+          const ownerProcess = yield* liveProcess
+          const first = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env, pid: ownerProcess.pid }), options)
+          const firstBinding = yield* first.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+          const ownerPath = join(dir, 'agent', 'owner.json')
+          const firstOwner = readOwnerRecord(ownerPath)
+          expect(firstOwner.pid).toBe(ownerProcess.pid)
+
+          const secondHost = makeNodeCommandHost({ env: options.env })
+          const second = yield* makeAgentCommands(secondHost, options)
+          const refused = yield* Effect.flip(second.create({ threadId: 'thread-b', deviceId: asDeviceId('sim-b'), platform: 'ios' }))
+          expect(refused.message).toBe(ownerRefusalMessage)
+          expect(existsSync(join(dir, 'agent', 'owner.claim'))).toBe(false)
+
+          yield* ownerProcess.stop
+          expect(existsSync(firstBinding.command)).toBe(true)
+          const guardPath = join(dir, 'agent', 'ios-helper-guard.mjs')
+          writeFileSync(guardPath, 'damaged')
+          const binding = yield* second.create({ threadId: 'thread-b', deviceId: asDeviceId('sim-b'), platform: 'ios' })
+
+          const ownerAfter = readOwnerRecord(ownerPath)
+          expect(ownerAfter.pid).toBe(secondHost.pid)
+          expect(ownerAfter.generationId).not.toBe(firstOwner.generationId)
+          expect(readFileSync(guardPath, 'utf8')).toContain(fixtureSha256)
+          expect(existsSync(dirname(firstBinding.command))).toBe(false)
+          expect(existsSync(dirname(binding.command))).toBe(true)
+          expect(existsSync(join(dir, 'agent', 'owner.claim'))).toBe(false)
+        }),
+      ),
+    ),
+  )
+
+  it.effect('leaves a live owner, its targets, daemon and guard untouched and refuses before authorize', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const options = optionsFor({ dir, logPath, daemon })
+          const ownerProcess = yield* liveProcess
+          const first = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env, pid: ownerProcess.pid }), options)
+          yield* first.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+          const second = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env }), options)
+
+          const ownerPath = join(dir, 'agent', 'owner.json')
+          const targetsDir = join(dir, 'agent', 'targets')
+          const daemonPath = join(dir, 'agent', 'agent-device', 'daemon.json')
+          const guardPath = join(dir, 'agent', 'ios-helper-guard.mjs')
+          const ownerBefore = readFileSync(ownerPath, 'utf8')
+          const targetsBefore = snapshotFiles(targetsDir)
+          const daemonBefore = readFileSync(daemonPath, 'utf8')
+          const guardBefore = readFileSync(guardPath, 'utf8')
+          const authorizeRan = yield* Ref.make(false)
+
+          const refused = yield* Effect.flip(
+            second.create({ threadId: 'thread-b', deviceId: asDeviceId('sim-b'), platform: 'ios' }, Ref.set(authorizeRan, true)),
+          )
+          expect(refused.message).toBe(ownerRefusalMessage)
+          expect(yield* Ref.get(authorizeRan)).toBe(false)
+          expect(readFileSync(ownerPath, 'utf8')).toBe(ownerBefore)
+          expect(snapshotFiles(targetsDir)).toEqual(targetsBefore)
+          expect(readFileSync(daemonPath, 'utf8')).toBe(daemonBefore)
+          expect(readFileSync(guardPath, 'utf8')).toBe(guardBefore)
+          expect(existsSync(join(dir, 'agent', 'owner.claim'))).toBe(false)
+          expect(readLog(logPath).filter(entry => entry.kind === 'daemon-stop')).toHaveLength(0)
+        }),
+      ),
+    ),
+  )
+
+  it.effect('lets exactly one of several services take a dead owner at the same moment', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const options = optionsFor({ dir, logPath, daemon })
+          const ownerPath = join(dir, 'agent', 'owner.json')
+          const claimPath = join(dir, 'agent', 'owner.claim')
+          const ownerProcess = yield* liveProcess
+          const owner = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env, pid: ownerProcess.pid }), options)
+          yield* owner.create({ threadId: 'owner', deviceId: asDeviceId('sim-owner'), platform: 'ios' })
+          const ownerBefore = readOwnerRecord(ownerPath)
+          expect(ownerBefore.pid).toBe(ownerProcess.pid)
+
+          const otherProcess = yield* liveProcess
+          const firstReads = yield* Ref.make(0)
+          const secondReads = yield* Ref.make(0)
+          const lockReads = yield* Ref.make(0)
+          const allFirstReads = yield* Deferred.make<void>()
+          const allSecondReads = yield* Deferred.make<void>()
+          const releaseLockReads = yield* Deferred.make<void>()
+          const claims = yield* Ref.make({ attempts: 0, successes: 0 })
+          let gate = false
+
+          const arrive = (count: Ref.Ref<number>, ready: Deferred.Deferred<void>, expected: number) =>
+            Effect.gen(function* () {
+              const arrived = yield* Ref.updateAndGet(count, current => current + 1)
+              if (arrived === expected) {
+                yield* Deferred.succeed(ready, undefined)
+              }
+              yield* Deferred.await(ready)
+            })
+          const maybeReleaseLockReads = Effect.gen(function* () {
+            const current = yield* Ref.get(claims)
+            const reads = yield* Ref.get(lockReads)
+            if (current.attempts === 2 && reads >= current.successes) {
+              yield* Deferred.succeed(releaseLockReads, undefined)
+            }
+          })
+          const makeRacingHost = (pid: number) => {
+            const base = makeNodeCommandHost({ env: options.env, pid })
+            let ownerReads = 0
+            return {
+              ...base,
+              readFile: (file: string) =>
+                Effect.gen(function* () {
+                  const text = yield* base.readFile(file)
+                  if (!gate || file !== ownerPath) {
+                    return text
+                  }
+                  ownerReads += 1
+                  if (ownerReads === 1) {
+                    yield* arrive(firstReads, allFirstReads, 2)
+                  } else if (ownerReads === 2) {
+                    yield* arrive(secondReads, allSecondReads, 2)
+                  } else {
+                    yield* Ref.update(lockReads, current => current + 1)
+                    yield* maybeReleaseLockReads
+                    yield* Deferred.await(releaseLockReads)
+                  }
+
+                  return text
+                }),
+              createExclusive: (file: string, content: string, mode: number) =>
+                Effect.gen(function* () {
+                  const created = yield* base.createExclusive(file, content, mode)
+                  yield* Ref.update(claims, current => ({
+                    attempts: current.attempts + 1,
+                    successes: current.successes + (created ? 1 : 0),
+                  }))
+                  yield* maybeReleaseLockReads
+
+                  return created
+                }),
+            }
+          }
+          const racing = [
+            { pid: process.pid, commands: yield* makeAgentCommands(makeRacingHost(process.pid), options) },
+            { pid: otherProcess.pid, commands: yield* makeAgentCommands(makeRacingHost(otherProcess.pid), options) },
+          ]
+          expect(readOwnerRecord(ownerPath).generationId).toBe(ownerBefore.generationId)
+
+          yield* ownerProcess.stop
+          gate = true
+          const results = yield* Effect.all(
+            racing.map(service =>
+              Effect.result(service.commands.create({ threadId: `race-${service.pid}`, deviceId: asDeviceId(`sim-${service.pid}`), platform: 'ios' })),
+            ),
+            { concurrency: 'unbounded' },
+          )
+          const succeeded = results.filter(result => result._tag === 'Success')
+          const refused = results.filter(result => result._tag === 'Failure')
+          expect(succeeded).toHaveLength(1)
+          expect(refused).toHaveLength(1)
+          for (const result of refused) {
+            if (result._tag === 'Failure') {
+              expect(result.failure.message).toBe(ownerRefusalMessage)
+            }
+          }
+          const winner = racing.find((_, index) => results[index]?._tag === 'Success')
+          const ownerAfter = readOwnerRecord(ownerPath)
+          expect(ownerAfter.pid).toBe(winner?.pid)
+          expect(ownerAfter.generationId).not.toBe(ownerBefore.generationId)
+          expect(existsSync(claimPath)).toBe(false)
+        }),
+      ),
+    ),
+  )
+
+  it.effect('honors a live owner.claim, leaves it alone, and clears a dead one', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const options = optionsFor({ dir, logPath, daemon })
+          const claimProcess = yield* liveProcess
+          const agentDir = join(dir, 'agent')
+          const claimPath = join(agentDir, 'owner.claim')
+          mkdirSync(agentDir, { recursive: true, mode: 0o700 })
+          const liveClaim = JSON.stringify({ pid: claimProcess.pid })
+          writeFileSync(claimPath, liveClaim, { mode: 0o600 })
+          const serviceHost = makeNodeCommandHost({ env: options.env })
+          const commands = yield* makeAgentCommands(serviceHost, options)
+          const ownerPath = join(agentDir, 'owner.json')
+
+          expect(existsSync(ownerPath)).toBe(false)
+          expect(readFileSync(claimPath, 'utf8')).toBe(liveClaim)
+          const refused = yield* Effect.flip(commands.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' }))
+          expect(refused.message).toBe(ownerRefusalMessage)
+          expect(readFileSync(claimPath, 'utf8')).toBe(liveClaim)
+          expect(existsSync(ownerPath)).toBe(false)
+          expect(readdirSync(agentDir).filter(name => name.includes('.tmp-'))).toEqual([])
+
+          yield* claimProcess.stop
+          const binding = yield* commands.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+          expect(existsSync(binding.command)).toBe(true)
+          expect(existsSync(claimPath)).toBe(false)
+          expect(readOwnerRecord(ownerPath).pid).toBe(serviceHost.pid)
+          expect(readdirSync(agentDir).filter(name => name.includes('.tmp-'))).toEqual([])
+        }),
+      ),
+    ),
+  )
+
+  it.effect('clears an empty owner.claim on start and leaves no temporary claim files', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({ dir, logPath, daemon })
+        const agentDir = join(dir, 'agent')
+        const claimPath = join(agentDir, 'owner.claim')
+        mkdirSync(agentDir, { recursive: true, mode: 0o700 })
+        writeFileSync(claimPath, '', { mode: 0o600 })
+        const serviceHost = makeNodeCommandHost({ env: options.env })
+        const commands = yield* makeAgentCommands(serviceHost, options)
+        expect(existsSync(claimPath)).toBe(false)
+        expect(readOwnerRecord(join(agentDir, 'owner.json')).pid).toBe(serviceHost.pid)
+        expect(readdirSync(agentDir).filter(name => name.includes('.tmp-'))).toEqual([])
+        const binding = yield* commands.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+        expect(existsSync(binding.command)).toBe(true)
+      }),
+    ),
+  )
+
+  it.effect("replaces this process's own owner.claim when the service starts and leaves no temporary claim files", () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({ dir, logPath, daemon })
+        const agentDir = join(dir, 'agent')
+        const claimPath = join(agentDir, 'owner.claim')
+        mkdirSync(agentDir, { recursive: true, mode: 0o700 })
+        writeFileSync(claimPath, JSON.stringify({ pid: process.pid }), { mode: 0o600 })
+        const serviceHost = makeNodeCommandHost({ env: options.env })
+        const commands = yield* makeAgentCommands(serviceHost, options)
+        expect(existsSync(claimPath)).toBe(false)
+        expect(readOwnerRecord(join(agentDir, 'owner.json')).pid).toBe(serviceHost.pid)
+        expect(readdirSync(agentDir).filter(name => name.includes('.tmp-'))).toEqual([])
+        const binding = yield* commands.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+        expect(existsSync(binding.command)).toBe(true)
+      }),
+    ),
+  )
+
+  it.effect('keeps the newer service after a hot reload in one process', () =>
+    withDir((dir, logPath, daemon) =>
+      Effect.gen(function* () {
+        const options = optionsFor({ dir, logPath, daemon })
+        const ownerPath = join(dir, 'agent', 'owner.json')
+        const older = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env, pid: process.pid }), options)
+        const olderOwner = readOwnerRecord(ownerPath)
+        const newer = yield* makeAgentCommands(makeNodeCommandHost({ env: options.env, pid: process.pid }), options)
+        const newerOwnerText = readFileSync(ownerPath, 'utf8')
+        const newerOwner = readOwnerRecord(ownerPath)
+        expect(newerOwner.generationId).not.toBe(olderOwner.generationId)
+
+        const refused = yield* Effect.flip(older.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' }))
+        expect(refused.message).toBe(ownerRefusalMessage)
+        expect(readFileSync(ownerPath, 'utf8')).toBe(newerOwnerText)
+        expect(readOwnerRecord(ownerPath).generationId).toBe(newerOwner.generationId)
+        expect(existsSync(join(dir, 'agent', 'owner.claim'))).toBe(false)
+
+        const binding = yield* newer.create({ threadId: 'thread-a', deviceId: asDeviceId('sim-a'), platform: 'ios' })
+        expect(existsSync(binding.command)).toBe(true)
+        yield* newer.endAll
       }),
     ),
   )
