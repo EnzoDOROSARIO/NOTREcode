@@ -209,7 +209,7 @@ const choiceOf = (pick: AccountPick): AccountChoice | null => {
   return pick.rest === 'any' ? { ids, rest: 'any' } : { ids }
 }
 
-/** What a route's account chip reads: "Any account", "Mathias only", "Mathias → Alex", "Mathias or Alex, then any". */
+/** What a route's account chip reads: "Any account", "Lena only", "Lena → Ben", "Lena or Ben, then any". */
 const accountLabel = (choice: AccountChoice | null, nameOf: (id: string) => string): string => {
   const pick = pickOf(choice)
   if (pick.ids.length === 0) return 'Any account'
@@ -220,8 +220,8 @@ const accountLabel = (choice: AccountChoice | null, nameOf: (id: string) => stri
 }
 
 /**
- * The words that tell a provider's accounts apart: "OpenCode Go Mathias" and "OpenCode Go Alex" read "Mathias" and
- * "Alex" on a chip that sits beside their model already (Linear's short team keys). One account keeps its full name.
+ * The words that tell a provider's accounts apart: "OpenCode Go Lena" and "OpenCode Go Ben" read "Lena" and
+ * "Ben" on a chip that sits beside their model already (Linear's short team keys). One account keeps its full name.
  */
 const distinctNames = (accounts: ReadonlyArray<{ readonly id: string; readonly name: string }>) => {
   const words = accounts.map(account => account.name.split(/\s+/u))
@@ -1852,14 +1852,14 @@ const ownModel = (models: ReadonlyArray<ModelChoice>, id: string) =>
 const providerName = (model: AgentsModel, provider: string) =>
   kindOfCli.has(provider) ? harnessName(model, provider) : AccountNames.provider({ kind: 'api', provider })
 
-/** The accounts of a route, the first in full and the others by what differs: "OpenCode Go Mathias → Alex". */
+/** The accounts of a route, the first in full and the others by what differs: "OpenCode Go Lena → Ben". */
 const accountsText = (model: AgentsModel, route: Route) => {
   const short = distinctNames(model.accounts.filter(account => account.provider === providerOf(route.model)))
   const lead = pickOf(route.account).ids[0]
   return accountLabel(route.account, id => (id === lead ? undefined : short.get(id)) ?? accountNameOf(model)(id))
 }
 
-/** Who pays for a route and, when it is not NOTREcode, what runs it: "OpenCode Go Mathias → Alex", "Mistral plan" in "Mistral Vibe". */
+/** Who pays for a route and, when it is not NOTREcode, what runs it: "OpenCode Go Lena → Ben", "Mistral plan" in "Mistral Vibe". */
 const payerOf = (model: AgentsModel, route: Route) => {
   const provider = providerOf(route.model)
   const maker = providerName(model, provider)

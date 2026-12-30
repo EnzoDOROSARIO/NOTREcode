@@ -25,7 +25,7 @@ const row = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagent => 
   current: 'Run pnpm test',
   steps: [],
   model: 'claude-code/claude-opus-5-5',
-  account: 'Claude Alex',
+  account: 'Claude Ben',
   startedAt: 1_000,
   stateSince: 1_000,
   finishedAt: null,

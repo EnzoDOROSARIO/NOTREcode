@@ -7261,7 +7261,7 @@
                     "priority": "medium",
                     "tags": ["board"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -7318,7 +7318,7 @@
                     "priority": "high",
                     "tags": ["peek"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -7966,7 +7966,7 @@
                     "priority": "medium",
                     "tags": ["board"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -8023,7 +8023,7 @@
                     "priority": "high",
                     "tags": ["peek"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -8474,7 +8474,7 @@
                     "priority": "medium",
                     "tags": ["board"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -8531,7 +8531,7 @@
                     "priority": "high",
                     "tags": ["peek"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -9330,7 +9330,7 @@
                     "priority": "medium",
                     "tags": ["board"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -9387,7 +9387,7 @@
                     "priority": "high",
                     "tags": ["peek"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -10035,7 +10035,7 @@
                     "priority": "medium",
                     "tags": ["board"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -10092,7 +10092,7 @@
                     "priority": "high",
                     "tags": ["peek"],
                     "assignee": {
-                      "id": "astahmer",
+                      "id": "ada",
                       "kind": "human"
                     },
                     "parent": null,
@@ -28003,7 +28003,7 @@
                 "participant": "local",
                 "installation": null,
                 "kind": "human",
-                "name": "Alexandre Stahmer",
+                "name": "Ada Sorel",
                 "defaultName": "local",
                 "source": "custom",
                 "nickname": null,
@@ -28028,7 +28028,7 @@
                     "participant": "local",
                     "installation": null,
                     "kind": "human",
-                    "name": "Alexandre Stahmer",
+                    "name": "Ada Sorel",
                     "defaultName": "local",
                     "source": "custom",
                     "nickname": null,
@@ -28101,7 +28101,7 @@
                     "participant": "device:phone",
                     "installation": null,
                     "kind": "device",
-                    "name": "Alexandre’s iPhone",
+                    "name": "Ada’s iPhone",
                     "defaultName": "phone",
                     "source": "custom",
                     "nickname": null,
@@ -28141,7 +28141,7 @@
                 "participant": "local",
                 "installation": null,
                 "kind": "human",
-                "name": "Alexandre Stahmer",
+                "name": "Ada Sorel",
                 "defaultName": "local",
                 "source": "custom",
                 "nickname": null,
@@ -28166,7 +28166,7 @@
                     "participant": "local",
                     "installation": null,
                     "kind": "human",
-                    "name": "Alexandre Stahmer",
+                    "name": "Ada Sorel",
                     "defaultName": "local",
                     "source": "custom",
                     "nickname": null,
@@ -28239,7 +28239,7 @@
                     "participant": "device:phone",
                     "installation": null,
                     "kind": "device",
-                    "name": "Alexandre’s iPhone",
+                    "name": "Ada’s iPhone",
                     "defaultName": "phone",
                     "source": "custom",
                     "nickname": null,
@@ -41482,7 +41482,7 @@
                       "name": "NOTREcode web",
                       "platform": "iPhone"
                     },
-                    "name": "Alex’s iPhone",
+                    "name": "Ada’s iPhone",
                     "remoteAddress": "100.64.0.12",
                     "remote": true,
                     "openedAt": 1766000000000,
@@ -41611,7 +41611,7 @@
                       "name": "NOTREcode web",
                       "platform": "iPhone"
                     },
-                    "name": "Alex’s iPhone",
+                    "name": "Ada’s iPhone",
                     "remoteAddress": "100.64.0.12",
                     "remote": true,
                     "openedAt": 1766000000000,

@@ -668,12 +668,12 @@ describe('the Agents panel', () => {
   )
 
   it('labels and edits an account choice: one id is a pin, nothing checked is any, the defaults stay out of the file', () => {
-    const nameOf = (id: string) => ({ a: 'Mathias', b: 'Mine' })[id] ?? id
+    const nameOf = (id: string) => ({ a: 'Lena', b: 'Mine' })[id] ?? id
     assert.strictEqual(accountLabel(null, nameOf), 'Any account')
-    assert.strictEqual(accountLabel('a', nameOf), 'Mathias')
-    assert.strictEqual(accountLabel({ ids: ['a'], rest: 'any' }, nameOf), 'Mathias, then any')
-    assert.strictEqual(accountLabel({ ids: ['a', 'b'] }, nameOf), 'Mathias → Mine')
-    assert.strictEqual(accountLabel({ ids: ['a', 'b'], order: 'best' }, nameOf), 'Mathias or Mine')
+    assert.strictEqual(accountLabel('a', nameOf), 'Lena')
+    assert.strictEqual(accountLabel({ ids: ['a'], rest: 'any' }, nameOf), 'Lena, then any')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'] }, nameOf), 'Lena → Mine')
+    assert.strictEqual(accountLabel({ ids: ['a', 'b'], order: 'best' }, nameOf), 'Lena or Mine')
     assert.deepStrictEqual(editedChoice(null, 'toggle', 'a'), 'a')
     assert.deepStrictEqual(editedChoice('a', 'rest', ''), { ids: ['a'], rest: 'any' })
     assert.deepStrictEqual(editedChoice({ ids: ['a'], rest: 'any' }, 'toggle', 'a'), null)
@@ -681,16 +681,16 @@ describe('the Agents panel', () => {
     assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'], order: 'best' }, 'toggle', 'b'), 'a')
     assert.deepStrictEqual(editedChoice({ ids: ['a', 'b'] }, 'any', ''), null)
     const short = distinctNames([
-      { id: 'm', name: 'OpenCode Go Mathias' },
+      { id: 'm', name: 'OpenCode Go Lena' },
       { id: 'a', name: 'OpenCode Go Mine' },
     ])
-    assert.deepStrictEqual([short.get('m'), short.get('a')], ['Mathias', 'Mine'])
-    assert.strictEqual(distinctNames([{ id: 'm', name: 'OpenCode Go Mathias' }]).get('m'), 'OpenCode Go Mathias')
+    assert.deepStrictEqual([short.get('m'), short.get('a')], ['Lena', 'Mine'])
+    assert.strictEqual(distinctNames([{ id: 'm', name: 'OpenCode Go Lena' }]).get('m'), 'OpenCode Go Lena')
   })
 
   // Owner round 51: "+ Add a fallback" offered six Mistral ids in one flat list. Every model of every enabled account,
   // grouped by the account that pays (in the main picker's provider order), searchable, and the same model under two
-  // accounts is two routes: OpenCode Go Mathias first, Mine second.
+  // accounts is two routes: OpenCode Go Lena first, Mine second.
   it('the fallback menu groups every model by the account that pays for it, searchable, one route per account', () => {
     const models = [
       { id: 'opencode-go/kimi-k3', provider: 'opencode-go' },
@@ -700,14 +700,14 @@ describe('the Agents panel', () => {
     ]
     const accounts = [
       { id: 'mistral-1', name: 'Mistral 1', provider: 'mistral' },
-      { id: 'go-mathias', name: 'OpenCode Go Mathias', provider: 'opencode-go' },
+      { id: 'go-lena', name: 'OpenCode Go Lena', provider: 'opencode-go' },
       { id: 'go-mine', name: 'OpenCode Go Mine', provider: 'opencode-go' },
     ]
     const shape = (groups: ReturnType<typeof fallbackGroups>) => groups.map(group => [group.title, group.rows.map(row => row.value)])
     const runtimes = [{ id: 'claude-code', choices: claudeChoices }]
     const native = fallbackGroups({ models, accounts, runtimes: [], routes: [], query: '' })
     assert.deepStrictEqual(shape(native), [
-      ['OpenCode Go Mathias', ['go-mathias|opencode-go/kimi-k3', 'go-mathias|opencode-go/glm-5.3']],
+      ['OpenCode Go Lena', ['go-lena|opencode-go/kimi-k3', 'go-lena|opencode-go/glm-5.3']],
       ['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3', 'go-mine|opencode-go/glm-5.3']],
       ['Mistral 1', ['mistral-1|mistral/mistral-large-latest']],
       ['scripted', ['|scripted/default']],
@@ -778,7 +778,7 @@ describe('the Agents panel', () => {
       ['Any Claude Code account', ['|claude-code/opus']],
       ['Claude Work', ['claude-work|claude-code/opus', 'claude-work|claude-code/haiku']],
     ])
-    const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-mathias', enabled: true, harness: '' }]
+    const routes = [{ model: 'opencode-go/kimi-k3', account: 'go-lena', enabled: true, harness: '' }]
     assert.deepStrictEqual(shape(fallbackGroups({ models, accounts, runtimes: [], routes, query: 'KIMI' })), [
       ['OpenCode Go Mine', ['go-mine|opencode-go/kimi-k3']],
     ])

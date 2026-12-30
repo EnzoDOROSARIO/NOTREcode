@@ -65,7 +65,7 @@ Pick the surface by the proposal's `target`:
 | `test`       | `plugins/<name>/test/*.test.ts`                  | fails before the fix, passes after           |
 | `plugin-fix` | `plugins/<name>/src` (operation, contribution)   | regression test + its test file green        |
 
-On the M4 orchestrator, run a vitest proof through the fleet (`node --run test:remote -- unit <files>`, AGENTS.md
+On a machine that only orchestrates, run a vitest proof through the fleet (`node --run test:remote -- unit <files>`, AGENTS.md
 §Toolchain 12), never a local vitest batch; a single scoped test file is the only local exception.
 
 `notre ops run improve.apply '{"id":"<id>","confirm":true}'` writes a patch proposal (through `fs.applyPatch`, so approvals apply) or

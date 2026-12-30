@@ -30,7 +30,7 @@ const pictureBase64 =
   'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAFEElEQVR42rXUUYqzaBqG4V5OL2DWoIiILWKQICGIIiLx4zNaiiQkVFFUkSJBEUVRZin3MmYVs4gWcjDTB01Xz/w/3MfPdfS+vygpikCRKBlKjlKglCgVSo1yQjmjXFCuKK8obyjvKB8onyg3lC+UO8oDpUFpUTqUHmVAGVEmlBllQfknv6gpqkCVqBlqjlqglqgVao16Qj2jXlCvqK+ob6jvqB+on6g31C/UO+oDtUFtUTvUHnVAHVEn1Bl1QV0BLUUTaBItQ8vRCrQSrUKr0U5oZ7QL2hXtFe0N7R3tA+0T7Yb2hXZHe6A1aC1ah9ajDWgj2oQ2oy1oK6Cn6AJdomfoOXqBXqJX6DX6Cf2MfkG/or+iv6G/o3+gf6Lf0L/Q7+gP9Aa9Re/Qe/QBfUSf0Gf0BX0FjBRDYEiMDCPHKDBKjAqjxjhhnDEuGFeMV4w3jHeMD4xPjBvGF8Yd44HRYLQYHUaPMWCMGBPGjLFgrICZYgpMiZlh5pgFZolZYdaYJ8wz5gXzivnKv//1n8wb5hfmHfOB2WC2mB1mjzlgjpgT5oy5YK6AlWIJLImVYeVYBVaJVWHVWCesM9blD9P/nXXHemA1WC1Wh9VjDVgj1oQ1Yy1YK2Cn2AJbYmfYOXaBXWJX2DX2Cfv8p+vP7Ad2g91id9g99oA9Yk/YM/aCvQJOiiNwJE6Gk+MUOCVOhVPjnP5i/ZnT4LQ4HU6PM+CMOBPOjLPgrMAmZSPYSDYZm5xNwaZkU7Gp2XwP2DRsWjYdm57NwGZkM7GZ2SxsVsBNcQWuxM1wc9wCt8StcGvc7wFug9vidrg97oA74k64M+6CuwLblK1gK9lmbHO2BduSbcW2Zvs9YNuwbdl2bHu2A9uR7cR2ZruwXQEvxRN4Ei/Dy/EKvBKvwqvxvgd4DV6L1+H1eAPeiDfhzXgL3grsUnaCnWSXscvZFexKdhW7mt33gF3DrmXXsevZDexGdhO7md3CbgX2KXvBXrLP2OfsC/Yl+4p9zf57wL5h37Lv2PfsB/Yj+4n9zH5hvwJ+ii/wJX6Gn+MX+CV+hV/jn/D/6g78B36D3+J3+D3+gD/iT/gz/oK/AkFKIAgkQUaQExQEJUFFUBOcCM4Ef37JwZ3gQdAQtAQdQU8wEIwEE8FMsBCsQJgSCkJJmBHmhAVhSVgR1oQnwjPhhfBK+MdfFN4IvwjvhA/ChrAl7Ah7woFwJJwIZ8KFcAWilEgQSaKMKCcqiEqiiqgmOhGdiS5EV6JXojeid6IPok+iG9EX0Z3oQdQQtUQdUU80EI1EE9FMtBCtQJwSC2JJnBHnxAVxSVwR18Qn4jPxhfhK/Er8RvxO/EH8SXwj/iK+Ez+IG+KWuCPuiQfikXginokX4hVIUhJBIkkykpykIClJKpKa5ERyJrmQXEleSd5I3kk+SD5JbiRfJHeSB0lD0pJ0JD3JQDKSTCQzyUKyAoeUg+AgOWQccg4Fh5JDxaHm13/89s0OLYeOQ89h4DBymDjMHBYOKyBShEBIRIbIEQWiRFR/Y/2Z6BA9YkCMiAkxIxbECsgUKZASmSFzZIEs//b6M9kjB+SInJAzckGuwDHlKDhKjhnHnGPxP64/Ow4cR44Tx5njwnEF8pRckEvyjDz/v9af5SP5RD6TL+Qr8JLyIniRvGQ/YP3Zy8TLzMvCywpUKZWgkj9s/Vk1Uy1UK1Cn1OIHrz+rF+oVOKU/Zf3ZaQV+3vqznw78DrLy9NTqIXgpAAAAAElFTkSuQmCC'
 
 const me = profile('local', {
-  name: 'Alexandre Stahmer',
+  name: 'Ada Sorel',
   source: 'custom',
   initials: 'AS',
   color: 'cobalt',
@@ -52,7 +52,7 @@ const people = [
   profile('agent:default', { kind: 'agent', name: 'default', initials: 'DE', color: 'ink' }),
   profile('token:ci', { kind: 'service', name: 'CI token', defaultName: 'ci', source: 'custom', initials: 'CI', color: 'ink' }),
   profile('guest:inv_7k2:2', { name: 'Guest 2', defaultName: 'Guest 2', initials: 'G2', color: 'green' }),
-  profile('device:phone', { kind: 'device', name: 'Alexandre’s iPhone', defaultName: 'phone', source: 'custom', initials: 'AI', color: 'cobalt' }),
+  profile('device:phone', { kind: 'device', name: 'Ada’s iPhone', defaultName: 'phone', source: 'custom', initials: 'AI', color: 'cobalt' }),
 ]
 
 const get = (output: Profile) => ({ operation: 'participants.get', reply: { ok: true as const, output } })

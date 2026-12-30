@@ -22,7 +22,7 @@ const row = (over: Partial<Row>): Row => ({
   current: 'Run pnpm typecheck',
   steps: [],
   model: 'claude-code/claude-opus-5-5',
-  account: 'Claude Alex',
+  account: 'Claude Ben',
   startedAt: 1_000,
   finishedAt: null,
   threadId: null,
@@ -91,7 +91,7 @@ describe("the context column's Subagents card", () => {
       assert.strictEqual(card?.summary, '1 running · 1 finished')
       const [cli, delegated] = card?.rows ?? []
       assert.strictEqual(cli?.label, 'Split agent turns')
-      assert.strictEqual(cli?.detail, 'claude-opus-5-5 · Claude Alex · Run pnpm typecheck')
+      assert.strictEqual(cli?.detail, 'claude-opus-5-5 · Claude Ben · Run pnpm typecheck')
       assert.deepStrictEqual(cli?.open, {
         command: 'page.panel.open',
         input: { kind: 'thread', params: { threadId: 'sub-thread-1' } },

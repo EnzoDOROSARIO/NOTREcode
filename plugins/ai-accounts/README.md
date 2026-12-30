@@ -490,7 +490,7 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     short-lived token vending (the CLIs refresh themselves) and a credential agent no CLI speaks. A peer or guest never
     routes through the owner's plan.
 13. **A route's `account` is omitted, an id, or `{ ids, order: listed | best, rest: stop | any }`.** Omitted means any
-    usable account, best first; an id means that one only; the object covers "Mathias or Alex, then any", which four
+    usable account, best first; an id means that one only; the object covers "Lena or Ben, then any", which four
     named modes missed. `models.routes` expands each route into one attempt per paying account and lists every skipped
     account with its reason and reset; a refused account is not asked again in that call. No string grammar
     (`a>b|c>*`): shell quoting and id delimiters. Settings › Harnesses stays the one home of a CLI, each row naming its

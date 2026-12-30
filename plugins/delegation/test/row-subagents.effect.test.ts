@@ -86,7 +86,7 @@ describe('the running subagents under a thread row', () => {
         task: 'Map every route',
         current: 'Run rg route',
         model: 'haiku',
-        account: 'Claude Alex',
+        account: 'Claude Ben',
       })
       const s = yield* loaded({ working: true, rows: [mapping] })
       const said = {
@@ -97,7 +97,7 @@ describe('the running subagents under a thread row', () => {
         doing: 'Run rg route',
         waitsFor: '',
         model: 'haiku',
-        account: 'Claude Alex',
+        account: 'Claude Ben',
         startedAt: 1_000,
         since: 1_000,
       }

@@ -51,7 +51,7 @@ const longMachine = Layer.effect(
   Effect.gen(function* () {
     const host = yield* Host
 
-    return { ...host, hostname: Effect.succeed<string | undefined>('Alexandres-MacBook-Pro.local') }
+    return { ...host, hostname: Effect.succeed<string | undefined>('Adas-MacBook-Pro.local') }
   }),
 )
 

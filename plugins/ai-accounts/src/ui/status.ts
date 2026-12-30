@@ -939,7 +939,7 @@ const extraUsed = (extra: ExtraUsage) => {
 }
 
 /**
- * `CA` for "Claude Alex", `MV1` for "Mistral Vibe 1", `CR2` for "Claude R2", `CO` for "Codex (existing login)": the
+ * `CB` for "Claude Ben", `MV1` for "Mistral Vibe 1", `CR2` for "Claude R2", `CO` for "Codex (existing login)": the
  * chip's short name, as DSH's `badgeFromName` draws it, without the punctuation it would keep ("C(L") or a parenthesised
  * note (QA rerun 2026-12-12 N6: `CEL`), with the number a word ends in, which is what tells two logins of one provider
  * apart, and two letters for a one-word name, never one.

@@ -39,15 +39,15 @@ describe('web: owner round 51, agent profiles', () => {
         Effect.gen(function* () {
           const { paths, open, invoke, pageErrors } = yield* openLiveSession(script, {
             devArgs: ['--default-model', 'opencode-go/deepseek-v4.1-flash'],
-            env: { R51_GO_MATHIAS: 'fake-key', R51_GO_ALEX: 'fake-key', R51_MISTRAL: 'fake-key' },
+            env: { R51_GO_LENA: 'fake-key', R51_GO_MINE: 'fake-key', R51_MISTRAL: 'fake-key' },
           })
           for (const viewport of [desktop, phone]) {
             const page = yield* open(viewport)
             const size = viewport === desktop ? '1280' : '390'
             if (viewport === desktop) {
               for (const [id, provider, name, alias] of [
-                ['go-mathias', 'opencode-go', 'OpenCode Go Mathias', 'R51_GO_MATHIAS'],
-                ['go-mine', 'opencode-go', 'OpenCode Go Mine', 'R51_GO_ALEX'],
+                ['go-lena', 'opencode-go', 'OpenCode Go Lena', 'R51_GO_LENA'],
+                ['go-mine', 'opencode-go', 'OpenCode Go Mine', 'R51_GO_MINE'],
                 ['mistral-1', 'mistral', 'Mistral 1', 'R51_MISTRAL'],
               ] as const)
                 yield* invoke('accounts.add', { id, kind: 'api', provider, displayName: name, secret: `secret:${alias}` })

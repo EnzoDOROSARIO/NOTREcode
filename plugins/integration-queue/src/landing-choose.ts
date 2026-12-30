@@ -49,7 +49,7 @@ export class DownRules {
 /**
  * A spare lander (`spare=` in landq.conf) never refuses a line for its own failure: its gate requeues. Each failure
  * appends `<epoch seconds> <why>` to `<queue>/crashes/<host>`; `limit` failures inside `windowSeconds` disable it until an
- * operator removes `<queue>/disabled/<host>` (owner, 2026-12-20: emi crashing twice in 24 h disables its lane).
+ * operator removes `<queue>/disabled/<host>` (owner, 2026-12-20: a host crashing twice in 24 h disables its lane).
  */
 export class SpareRules {
   static readonly limit = 2

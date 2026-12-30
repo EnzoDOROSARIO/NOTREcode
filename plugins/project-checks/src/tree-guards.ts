@@ -53,7 +53,7 @@ export const recordedLists: ReadonlyArray<string> = [
  * a test file imported, so a change these files would catch selects none of them: on 2026-12-06 twelve of the 27 red
  * files on main were in this list, and every landing gate (which ran the changed files) passed over them.
  *
- * Measured on emi (4 workers): the repository scanners 26 s, the builds 35 s, the long pole. Keep the whole list well
+ * Measured on a Linux fleet host (4 workers): the repository scanners 26 s, the builds 35 s, the long pole. Keep the whole list well
  * under a minute: a slow guard is split or made cheap, not dropped.
  *
  * The two files that bundle the web UI for a budget or a scene check are not here (2026-12-08): Vite reads the page
@@ -136,7 +136,7 @@ export const treeGuards: ReadonlyArray<string> = [
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
   // Builds: the bundler reads the modules, the test process never imports them.
-  'apps/cli/test/bundle-ascii.test.ts', // REPL build and check, 167 ms on emi (2026-12-27). Chunk modules omit resolution inputs.
+  'apps/cli/test/bundle-ascii.test.ts', // REPL build and check, 167 ms on a Linux fleet host (2026-12-27). Chunk modules omit resolution inputs.
   'apps/cli/test/entry-chunk.test.ts',
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',

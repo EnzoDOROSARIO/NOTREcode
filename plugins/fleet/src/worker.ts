@@ -72,7 +72,7 @@ const defaultPorts: Readonly<Record<string, string>> = { 'ws:': '80', 'wss:': '4
 
 /**
  * A dial that never reached the coordinator. On a tailnet that is usually an access rule, not a stopped server: the rule
- * drops the packets, so the dial looks like an outbound network fault (emi-fixe, 2026-12-19, reached only the one port
+ * drops the packets, so the dial looks like an outbound network fault (a Linux worker, 2026-12-19, reached only the one port
  * its rule named). The hint names the host and port the rule needs.
  */
 const dialFailed = (url: string, detail: string) => {

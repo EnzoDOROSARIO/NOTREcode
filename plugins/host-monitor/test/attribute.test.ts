@@ -21,7 +21,7 @@ const machine: ReadonlyArray<PsRow> = [
   row(700, 1, 'notre supervisor .notrecode'),
   row(701, 700, '/bin/sh -c pnpm run dev'),
   row(702, 701, 'node vite --port 5173'),
-  row(800, 1, 'notre worker emi-1'),
+  row(800, 1, 'notre worker box-1'),
   row(801, 800, '/usr/bin/codex exec'),
   row(600, 500, '/Users/me/.local/bin/claude'),
   row(610, 500, 'node /other/repo/node_modules/vitest/vitest.mjs run'),
@@ -76,8 +76,8 @@ describe('attributeOwners', () => {
   })
 
   it('names a fleet worker, with what it runs under it', () => {
-    assert.deepStrictEqual(owners.get(800), { kind: 'worker', label: 'notre worker emi-1', thread: null })
-    assert.deepStrictEqual(owners.get(801), { kind: 'worker', label: 'notre worker emi-1', thread: null })
+    assert.deepStrictEqual(owners.get(800), { kind: 'worker', label: 'notre worker box-1', thread: null })
+    assert.deepStrictEqual(owners.get(801), { kind: 'worker', label: 'notre worker box-1', thread: null })
   })
 
   it('leaves a harness CLI or a test run the person started themselves unowned', () => {

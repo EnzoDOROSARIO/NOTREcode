@@ -147,7 +147,7 @@ const mirrored = item({
 
 const shipped = item({ id: 'd4v7', title: 'Ship the phone layout', status: 'done', priority: 'none', revision: 2, updatedAt: now - 30 * hour })
 
-const owner = { id: 'astahmer', kind: 'human' }
+const owner = { id: 'ada', kind: 'human' }
 const day = 24 * hour
 
 /** The rest of a week of real work, so every column, chip and feed day has something to draw. */

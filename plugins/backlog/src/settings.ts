@@ -83,7 +83,7 @@ export const BacklogSettings = Schema.Struct({
   }),
   slots: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))).annotate({
     description:
-      'Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.',
+      'Attempts that may run at once per host, e.g. { local: 6, ci: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.',
   }),
   historyLayout: Schema.optionalKey(HistoryLayout).annotate({
     description:

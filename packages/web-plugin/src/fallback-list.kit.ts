@@ -3,7 +3,7 @@ import { chevronDown, modelMark } from './fallback-list.ts'
 import type { KitEntry } from './kit.ts'
 
 const rows: ReadonlyArray<FallbackRowView> = [
-  { model: 'anthropic/claude-sonnet-4.5', enabled: true, payer: 'Mathias', runner: '', state: { state: 'next', text: 'Now' } },
+  { model: 'anthropic/claude-sonnet-4.5', enabled: true, payer: 'Lena', runner: '', state: { state: 'next', text: 'Now' } },
   { model: 'claude-code/haiku', enabled: true, payer: 'Work', runner: 'Claude Code', state: null },
   { model: 'openai/gpt-5-mini', enabled: false, payer: 'Any account', runner: '', state: null },
 ]

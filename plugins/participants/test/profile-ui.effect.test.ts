@@ -71,7 +71,7 @@ const profile = (participant: string, over: Partial<Profile> = {}): Profile => (
   ...over,
 })
 
-const me = profile('local', { name: 'Alexandre', source: 'custom', initials: 'AL', defaultName: 'local' })
+const me = profile('local', { name: 'Alba', source: 'custom', initials: 'AL', defaultName: 'local' })
 const agent = profile('agent:reviewer', { kind: 'agent', name: 'reviewer', defaultName: 'reviewer', initials: 'RE', color: 'green' })
 
 const loaded = () =>
@@ -86,7 +86,7 @@ describe('Profile settings on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* loaded()
       s.expect(Locator.attr('id', 'profile-name'))
-        .toHaveValue('Alexandre')
+        .toHaveValue('Alba')
         .expect(Locator.attr('data-command', 'participants.set'))
         .toBeDisabled()
         .type(Locator.attr('id', 'profile-name'), 'Alex S.')

@@ -57,7 +57,7 @@ const clients = {
         remoteAddress: '100.64.0.12',
         login: 'web-iphone',
         // Named on this server (`clients.rename`): the panel lists the device by it.
-        name: 'Alex’s iPhone',
+        name: 'Ada’s iPhone',
       }),
       session({
         id: 'relay:did:laptop:web',

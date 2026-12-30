@@ -286,7 +286,7 @@ export const TurnChild = Schema.Struct({
    */
   model: Schema.NullOr(Schema.String),
   /**
-   * The account the CLI's turn ran as, by its display name (`Claude Alex`), else its id: a CLI subagent runs on its turn's
+   * The account the CLI's turn ran as, by its display name (`Claude Ben`), else its id: a CLI subagent runs on its turn's
    * login. Absent for a notrecode delegation and when the turn named none.
    */
   account: Schema.optionalKey(Schema.String),
