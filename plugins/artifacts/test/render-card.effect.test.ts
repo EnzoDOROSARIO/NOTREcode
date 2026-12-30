@@ -165,7 +165,7 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
-  it.effect('a page the person may only look at offers Ask to edit on its notice line, which only a press sends', () =>
+  it.effect('a page the person may only look at draws no notice in the thread, and Ask to edit on its line in full screen, which only a press sends', () =>
     Effect.gen(function* () {
       const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
@@ -180,6 +180,14 @@ describe('the page and diagram card on Effect UI', () => {
         .expect(ask)
         .toBeAbsent()
       s.subscription('look-only', RenderCardMessage.LookOnly({ lookOnly: true }))
+        // In the thread the one Ask to edit line above the composer says it for every card and page.
+        .expect(notice)
+        .toBeAbsent()
+        .expect(ask)
+        .toBeAbsent()
+      // Full screen hides that line, so the page says it there.
+      s.click(Locator.attr('data-artifact-open-fullscreen'))
+        .expectMount(SandboxedPage.drawn({ label: 'plan.html', html: source, state: port }))
         .expect(ask)
         .toHaveText('Ask to edit')
         // One line in the quiet tone, the kit's own piece the board and the card draw too.

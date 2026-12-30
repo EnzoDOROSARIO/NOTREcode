@@ -24,7 +24,8 @@ import { notreuiCardOpen, notreuiSavedList, replyPartKind } from '../src/contrac
 import { evaluateProgram } from '../src/lang/evaluate.ts'
 import { parseProgram } from '../src/lang/parse.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
-import card from '../src/ui/card.ts'
+import { AskToEdit } from '@notrecode/web-plugin/shared-panel'
+import card, { lookOnlyAskedReason, lookOnlyReason } from '../src/ui/card.ts'
 import { CardState } from '../src/ui/card-chrome.ts'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 
@@ -52,20 +53,10 @@ const agentRun = defineOperation({
   output: Schema.Struct({}),
 })
 
-/** Members' ask to edit, as the card calls it by id: the stand-in records each ask. */
-const threadsRequest = defineOperation({
-  id: 'threads.request',
-  kind: 'mutation',
-  description: 'Test stand-in for threads.request.',
-  input: Schema.Struct({ thread: Schema.String, kind: Schema.String }),
-  output: Schema.Struct({}),
-})
-const asks: Array<{ readonly thread: string; readonly kind: string }> = []
-
 const threadStandIn = definePlugin({
   id: 'thread-stand-in',
   version: '0.0.0',
-  operations: [agentRun, threadsRequest],
+  operations: [agentRun],
   setup: Effect.succeed([
     contribute(messagesSend).admit({
       name: 'record',
@@ -82,7 +73,6 @@ const threadStandIn = definePlugin({
       guard: () => Effect.sync(() => (refuseOpen ? Verdict.deny('needs the right to post in the thread') : Verdict.allow)),
     }),
     contribute(agentRun).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (runs.push(input.threadId), {})) }),
-    contribute(threadsRequest).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (asks.push(input), {})) }),
   ]),
 })
 
@@ -296,24 +286,32 @@ describe('the notreui card island', () => {
     }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
-  it.live('somebody who may only read the thread may press Ask to edit, which asks once and then says it was asked', () =>
+  it.live('a card somebody may only look at draws no notice of its own and takes no answer: the thread says it once, and a press says why', () =>
     Effect.gen(function* () {
       const { kernel, thread } = yield* start
       yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: `One.\n\n<!--notreui\n${choice}\n-->` }] }).pipe(withInvocation(agent('bot')))
       refuseOpen = true
-      asks.length = 0
 
       const element = yield* mount(kernel, { threadId: thread, text: choice })
-      const notice = () => element.querySelector('[data-notice="notreui-look-only"]')
-      yield* settled(element, () => notice()?.querySelector('[data-notice-action="Ask to edit"]') != null)
-      assert.strictEqual(notice()?.getAttribute('data-notice-tone'), 'warning', 'looking is not an error: the quiet tone, never red')
-      assert.strictEqual(notice()?.getAttribute('data-notice-layout'), 'line', 'the words and Ask to edit share one line')
-      assert.include(notice()?.textContent ?? '', 'You may look at this card, not change it.')
-      buttonNamed(element, 'Ask to edit').click()
-      yield* settled(element, () => (notice()?.textContent ?? '').includes('Asked to edit.'))
-      assert.strictEqual(notice()?.textContent, 'Asked to edit. Those who may share this thread are told.')
-      assert.isNull(notice()?.querySelector('[data-notice-action]') ?? null, 'once asked, the button is gone')
-      assert.deepStrictEqual(asks, [{ thread, kind: 'write' }], 'one ask to edit, for the card’s thread')
+      yield* settled(element, () => buttonNamed(element, 'Canary').disabled)
+      assert.isNull(element.querySelector('[data-notice]'), 'no notice on the card: the thread’s one Ask to edit line says it')
+      assert.isNull(element.querySelector('[data-notreui-error]'), 'looking is not an error')
+      assert.isTrue(buttonNamed(element, 'Rolling').disabled)
+      // Why it is greyed: the page's tip on the card for a pointer, the same words for a screen reader, and on a press
+      // (a finger has no hover) one quiet line under the card.
+      const body = element.querySelector('[data-tip]')
+      assert.strictEqual(body?.getAttribute('data-tip'), lookOnlyReason)
+      assert.strictEqual(body?.getAttribute('aria-description'), lookOnlyReason)
+      assert.isNull(element.querySelector('[data-notreui-look-only]'), 'no line before a press')
+      buttonNamed(element, 'Canary').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+      yield* settled(element, () => element.querySelector('[data-notreui-look-only]')?.textContent === lookOnlyReason)
+      // Once this page asked to edit the thread, the line points at nothing: it goes, a press does not bring it back,
+      // and the tip says it was asked.
+      yield* AskToEdit.sent(thread)
+      yield* settled(element, () => element.querySelector('[data-notreui-look-only]') === null)
+      buttonNamed(element, 'Canary').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+      yield* settled(element, () => element.querySelector('[data-tip]')?.getAttribute('data-tip') === lookOnlyAskedReason)
+      assert.isNull(element.querySelector('[data-notreui-look-only]'))
     }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

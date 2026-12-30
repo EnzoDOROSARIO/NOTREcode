@@ -205,7 +205,7 @@ export default defineScenes({
     },
     {
       id: 'notreui-look-only',
-      label: 'A card somebody who may only look at the thread sees: Ask to edit, and nothing else to press',
+      label: 'A card somebody who may only look at the thread sees: nothing to press, no notice of its own',
       state: 'populated',
       viewport: 'desktop',
       fixtures: lookOnlyReads,

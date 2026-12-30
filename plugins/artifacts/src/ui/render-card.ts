@@ -357,9 +357,12 @@ const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean) =>
  * Drawn after the frame, so the frame keeps its place and its page when the line comes or goes. Below the line is a button
  * for each command it names, which the app runs.
  */
-const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel) => {
+const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel, full: boolean) => {
   if (model.notice === null) return []
-  // A page the person may only look at: the kit's one-line notice, its words and Ask to edit side by side, never a bar.
+  // A page the person may only look at says nothing in the thread: the thread's one Ask to edit line above the composer
+  // says it for every card and page (owner, 30 Dec: "we shouldnt have that 10 times on the screen"). Full screen hides
+  // that line, so there the page draws the kit's one-line notice, its words and Ask to edit side by side.
+  if (model.lookOnly && !full) return []
   if (model.lookOnly)
     return h.div
       .attr('data-artifact-notice', '')
@@ -533,7 +536,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
               .children('Open full screen'),
           ),
           model.fullScreen ? [] : body(h, card, false),
-          model.fullScreen ? [] : noticeLine(h, model),
+          model.fullScreen ? [] : noticeLine(h, model, false),
           model.fullScreen ? [] : errorLine(h, model),
           model.fullScreen ? [] : preparedLine(h, model),
         ),
@@ -554,7 +557,7 @@ export const RenderCardNoDeps = RenderCardDef.make({
                   .children('Close full screen'),
               ),
               body(h, card, true),
-              noticeLine(h, model),
+              noticeLine(h, model, true),
               errorLine(h, model),
               preparedLine(h, model),
             )

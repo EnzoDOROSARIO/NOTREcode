@@ -344,7 +344,32 @@ export class AskToEdit {
     const client = yield* KernelClient
     yield* client.invokeById(operation, { thread, kind: 'write' }).pipe(Effect.mapError(describeError))
   })
+  /**
+   * Tells the page an ask to edit `thread` was sent, so whatever pointed at Ask to edit on its cards stops (orchestrator,
+   * 30 Dec: once asked, a hint naming the button points at nothing). In-page only, like members' audience signal.
+   */
+  static readonly sent = (thread: string) =>
+    Effect.sync(() => {
+      for (const listener of askListeners) listener(thread)
+    })
+  /** One signal each time this page sends an ask to edit `thread`. */
+  static readonly sentOn = (thread: string): Stream.Stream<void> =>
+    Stream.callback<string>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (asked: string) => Queue.offerUnsafe(queue, asked)
+          askListeners.add(listener)
+          return listener
+        }),
+        listener => Effect.sync(() => askListeners.delete(listener)),
+      ),
+    ).pipe(
+      Stream.filter(asked => thread !== '' && asked === thread),
+      Stream.as(undefined),
+    )
 }
+
+const askListeners = new Set<(thread: string) => void>()
 
 /**
  * Opens a panel whose values everybody who looks at it shares (`sharePanel` declares its kind on the server). A change

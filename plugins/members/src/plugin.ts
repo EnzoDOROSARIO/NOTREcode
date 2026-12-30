@@ -1,7 +1,7 @@
 import { NotificationKinds, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { agentTurnAdmits } from '@notrecode/runtime-contracts/turn-admission'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { composerAudience, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
+import { composerAudience, editAskBanner, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant, Participants, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
@@ -691,7 +691,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       return [
         ...access.contributions,
         // Settings › Members: this plugin's own section, gone with the plugin.
-        contributeUi({ plugin: 'members', entries: [membersSettingsSection, composerAudience, headerAudience, rowAudience] }),
+        contributeUi({ plugin: 'members', entries: [membersSettingsSection, composerAudience, editAskBanner, headerAudience, rowAudience] }),
 
         contribute(orgsCreate).impl({
           name: 'sqlite',
