@@ -19,7 +19,8 @@ describe('web: edit your own profile (r35)', () => {
       'a stored profile opens in place with Edit and Save renames it, on desktop and phone',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          // Making and saving a profile is the owner's alone (`profiles.create`, `ownerOnly`): the page speaks as the owner, as under `notre serve`.
+          const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_OWNER: '1' } })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openSettings(page, viewport)
