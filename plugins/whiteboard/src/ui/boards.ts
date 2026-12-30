@@ -337,6 +337,7 @@ const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
         : Notice.view(h, {
             tone: 'warning',
             marker: 'board-look-only',
+            layout: 'line',
             text: noticeText(model),
             actions: noticeActions(model),
             busy: model.askStatus === 'asking',

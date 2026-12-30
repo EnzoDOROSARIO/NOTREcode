@@ -61,6 +61,14 @@ describe('web: a board opened by somebody who may only look', () => {
             assert.strictEqual(yield* Effect.promise(() => lee.locator('[data-board-canvas] [data-testid="toolbar-rectangle"]').count()), 0)
             // Nor the editor's pencil to leave view mode, which a phone draws: it would press to nothing.
             assert.isFalse(yield* Effect.promise(() => lee.locator('[data-board-canvas] .disable-view-mode').isVisible()), 'no pencil to leave view mode')
+            // The notice is one short line over the canvas: its text and Ask to edit share a row, on a phone too.
+            const [text, button] = yield* Effect.promise(() =>
+              Promise.all([lee.locator('[data-notice="board-look-only"] p').boundingBox(), lee.locator('[data-notice-action="Ask to edit"]').boundingBox()]),
+            )
+            assert.isTrue(
+              text !== null && button !== null && button.y < text.y + text.height && text.y < button.y + button.height,
+              `${viewport.name}: the notice's text and its button share one row`,
+            )
             yield* shoot(lee, `wb-look-only-${viewport.name}.png`)
             // Ask to edit sends the write ask for the board's thread; asking again on the phone returns the one that waits.
             yield* Effect.promise(() => lee.locator('[data-notice-action="Ask to edit"]').click())
