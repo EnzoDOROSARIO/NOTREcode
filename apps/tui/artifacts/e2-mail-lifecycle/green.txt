@@ -1,5 +1,5 @@
 
-[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90m/Users/astahmer/wt/ge18-dogfood-mail-times[39m
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90m/Users/aurelien/wt/ge18-dogfood-mail-times[39m
 
  [32m✓[39m [30m[42m unit [49m[39m apps/tui/test/mail-lifecycle.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 757[2mms[22m[39m
    [32m✓[39m the times a mail passed through its life [2m(1)[22m

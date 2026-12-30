@@ -3,7 +3,7 @@ Discord thread: https://discord.com/channels/123456789012345678/1578846720287187
 Owner typed in Discord: notrecode inbound test
 
 $ notre ops run messages.list '{"thread":"<thread>"}' --remote --json
-{"author":"chat-bridge","kind":"bot","text":"alex (Discord): notrecode inbound test"}
+{"author":"chat-bridge","kind":"bot","text":"alan (Discord): notrecode inbound test"}
 
 $ notre ops run runs.list '{"threadId":"<thread>"}' --remote --json | jq length
 0

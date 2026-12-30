@@ -6036,7 +6036,7 @@ $ notre config schema --json
         {
           "key": "backlog.slots",
           "plugin": "backlog",
-          "description": "Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.",
+          "description": "Attempts that may run at once per host, e.g. { local: 6, eve: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.",
           "path": [
             "plugins",
             "builtin",
@@ -6061,7 +6061,7 @@ $ notre config schema --json
               "minimum": 1,
               "maximum": 9007199254740991
             },
-            "description": "Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default."
+            "description": "Attempts that may run at once per host, e.g. { local: 6, eve: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default."
           }
         },
         {
@@ -6623,7 +6623,7 @@ $ notre config schema --json
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`)."
+                      "description": "The account id inside each run, as routes name it (`codex-alan2`, `opencode-go_maxwell`)."
                     },
                     "kind": {
                       "type": "string",
@@ -6652,7 +6652,7 @@ $ notre config schema --json
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`)."
+                      "description": "The account id inside each run, as routes name it (`codex-alan2`, `opencode-go_maxwell`)."
                     },
                     "kind": {
                       "type": "string",
@@ -27790,7 +27790,7 @@ $ notre config schema --json
         {
           "key": "backlog.slots",
           "plugin": "backlog",
-          "description": "Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.",
+          "description": "Attempts that may run at once per host, e.g. { local: 6, eve: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default.",
           "path": [
             "plugins",
             "builtin",
@@ -27815,7 +27815,7 @@ $ notre config schema --json
               "minimum": 1,
               "maximum": 9007199254740991
             },
-            "description": "Attempts that may run at once per host, e.g. { local: 6, emi: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default."
+            "description": "Attempts that may run at once per host, e.g. { local: 6, eve: 8 }; a host not listed has no cap. The host is backlog.start’s host, local by default."
           }
         },
         {
@@ -28377,7 +28377,7 @@ $ notre config schema --json
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`)."
+                      "description": "The account id inside each run, as routes name it (`codex-alan2`, `opencode-go_maxwell`)."
                     },
                     "kind": {
                       "type": "string",
@@ -28406,7 +28406,7 @@ $ notre config schema --json
                   "properties": {
                     "id": {
                       "type": "string",
-                      "description": "The account id inside each run, as routes name it (`codex-alex2`, `opencode-go_mathias`)."
+                      "description": "The account id inside each run, as routes name it (`codex-alan2`, `opencode-go_maxwell`)."
                     },
                     "kind": {
                       "type": "string",

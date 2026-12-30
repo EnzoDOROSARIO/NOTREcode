@@ -1,24 +1,24 @@
-$ notre config set models.accounts '[{"id":"go_mathias","provider":"opencode-go","apiKey":"secret:GO_MATHIAS"},{"id":"go_alex","provider":"opencode-go","apiKey":"secret:GO_ALEX"}]'
-models.accounts = [{"id":"go_mathias","provider":"opencode-go","apiKey":"secret:GO_MATHIAS"},{"id":"go_alex","provider":"opencode-go","apiKey":"secret:GO_ALEX"}]  [installation: <repo>/.tmp/r66/home/config.json]
+$ notre config set models.accounts '[{"id":"go_maxwell","provider":"opencode-go","apiKey":"secret:GO_MAXWELL"},{"id":"go_alan","provider":"opencode-go","apiKey":"secret:GO_ALAN"}]'
+models.accounts = [{"id":"go_maxwell","provider":"opencode-go","apiKey":"secret:GO_MAXWELL"},{"id":"go_alan","provider":"opencode-go","apiKey":"secret:GO_ALAN"}]  [installation: <repo>/.tmp/r66/home/config.json]
 A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
-$ notre agents save --agent.handle executor --agent.model opencode-go/deepseek-v4.1-flash --agent.account '{"ids":["go_mathias"],"rest":"any"}'
+$ notre agents save --agent.handle executor --agent.model opencode-go/deepseek-v4.1-flash --agent.account '{"ids":["go_maxwell"],"rest":"any"}'
 saved @executor
 $ notre agents get executor --json   # model, account, fallbacks
-{"model": "opencode-go/deepseek-v4.1-flash", "account": {"ids": ["go_mathias"], "rest": "any"}, "fallbacks": []}
+{"model": "opencode-go/deepseek-v4.1-flash", "account": {"ids": ["go_maxwell"], "rest": "any"}, "fallbacks": []}
 $ notre agents save --agent.handle executor --agent.account '{"ids":[]}'   # refused: name each account at least once
 error: invalid input for agents.save: Missing key — at ["agent"]["account"]["ids"][0]
 hint: Run `notre ops describe agents.save` prints the exact input.
-$ notre models routes --routes '[{"model":"opencode-go/deepseek-v4.1-flash","account":{"ids":["go_mathias"],"rest":"any"}},{"model":"opencode-go/glm-5.3-flash","account":"go_ghost"}]'
+$ notre models routes --routes '[{"model":"opencode-go/deepseek-v4.1-flash","account":{"ids":["go_maxwell"],"rest":"any"}},{"model":"opencode-go/glm-5.3-flash","account":"go_ghost"}]'
 {
   "attempts": [
     {
       "model": "opencode-go/deepseek-v4.1-flash",
-      "account": "go_mathias",
+      "account": "go_maxwell",
       "route": 0
     },
     {
       "model": "opencode-go/deepseek-v4.1-flash",
-      "account": "go_alex",
+      "account": "go_alan",
       "route": 0
     }
   ],

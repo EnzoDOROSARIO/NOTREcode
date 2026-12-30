@@ -33,10 +33,10 @@ pictures on the palette line.
 
 ## Checks
 
-1. `CI_HOST=cachyos … remote-test.sh <ws> ./node_modules/.bin/vitest run apps/web/test/panel-page.effect.test.ts
+1. `CI_HOST=cascade … remote-test.sh <ws> ./node_modules/.bin/vitest run apps/web/test/panel-page.effect.test.ts
    apps/web/test/document-column.effect.test.ts apps/web/test/palette.test.ts apps/web/test/url-state-surfaces.test.ts`
    → green (see the batch report).
-2. `CI_HOST=cachyos … remote-test.sh <ws> bash -c 'NOTRECODE_TYPECHECK_LOCK=off node --run typecheck'` → clean.
+2. `CI_HOST=cascade … remote-test.sh <ws> bash -c 'NOTRECODE_TYPECHECK_LOCK=off node --run typecheck'` → clean.
 
 ## Capture freshness
 

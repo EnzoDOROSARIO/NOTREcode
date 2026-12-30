@@ -4,10 +4,10 @@ codex-default                                  codex     local  on   authenticat
 copilot-default                                copilot   local  on   unknown          -
 opencode-default                               opencode  local  on   unauthenticated  -
 vibe-default                                   vibe      local  on   authenticated    -
-codex-alex2                                    codex     local  on   authenticated    -
-codex-emialex                                  codex     local  on   authenticated    -
-opencode-go-alex                               api       local  on   authenticated    -
-opencode-go_mathias                            api       local  on   authenticated    -
+codex-alan2                                    codex     local  on   authenticated    -
+codex-evealan                                  codex     local  on   authenticated    -
+opencode-go-alan                               api       local  on   authenticated    -
+opencode-go_maxwell                            api       local  on   authenticated    -
 github-copilot_work                            copilot   local  on   authenticated    -
 commandcode_work                               api       local  on   authenticated    -
 mistral_work_858bd4df88114fc0810d1586724df7e6  api       local  on   authenticated    -

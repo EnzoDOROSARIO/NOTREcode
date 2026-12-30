@@ -26,7 +26,7 @@ inside an app shell, not a whole page.
 `Queued` are waiting, and `Recent` holds four settled verdicts (two pushed, two refused). A refused row's first failing
 check is one line on the row and the whole failing test when the row is opened.
 
-**Round 2 scores and the fixes round 3 made.** Round 2: Opus 8/7/7/6 (panel 7), Flash mathias 8, Flash alex 8, Sol 7 →
+**Round 2 scores and the fixes round 3 made.** Round 2: Opus 8/7/7/6 (panel 7), Flash maxwell 8, Flash alan 8, Sol 7 →
 median 7.5; Opus said do not ship. Round 3 answers your three notes and the two Flash notes:
 
 1. **Phone horizontal overflow (your blocking note).** The `Recent` card no longer shifts left, `Refused ›` keeps the

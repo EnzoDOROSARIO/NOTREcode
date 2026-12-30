@@ -1,4 +1,4 @@
-2026-12-11 · cachyos (systemd 262) · scratch home, --port 0 · .tmp proof script of l-z5-serve
+2026-12-11 · cascade (systemd 262) · scratch home, --port 0 · .tmp proof script of l-z5-serve
 Two Node bundles (node apps/cli/build.ts --no-binaries --out-dir old|new), one commit apart; the unit is the
 text `notre serve install --dir` writes, run as a transient user unit (its NOTRECODE_SERVE_UNIT renamed to that unit).
 built old: notre 0.0.3 (source d1d968c8abb9)

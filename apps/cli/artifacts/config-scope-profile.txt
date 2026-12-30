@@ -1,8 +1,8 @@
 $ notre config set backlog.enabled false --scope installation && notre config set backlog.enabled false && notre config undo
 backlog.enabled = false  [installation: <tmp>/home/config.json]
-Saved to the installation, but the alex profile sets it to true, which wins: write it there instead (`notre config set backlog.enabled <value> --scope profile`).
+Saved to the installation, but the alan profile sets it to true, which wins: write it there instead (`notre config set backlog.enabled <value> --scope profile`).
 A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
-backlog.enabled = false  [profile: <tmp>/home/profiles/alex.json]
+backlog.enabled = false  [profile: <tmp>/home/profiles/alan.json]
 A running `notre serve` or web app re-reads the config and applies it as its next generation, without a restart; its log names any plugin in the new set that fails to load.
-backlog.enabled = true  [profile: <tmp>/home/profiles/alex.json]
+backlog.enabled = true  [profile: <tmp>/home/profiles/alan.json]
 Reverted backlog.enabled to true (profile).

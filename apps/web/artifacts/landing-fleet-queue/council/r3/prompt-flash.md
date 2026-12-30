@@ -22,7 +22,7 @@ check is one line on the row and the whole failing test when the row is opened.
 
 ## Round 2 scores and the fixes round 3 made
 
-Round 2: Opus 8/7/7/6 (panel 7), Flash mathias 8, Flash alex 8, Sol 7 → median 7.5. Opus said do not ship; its three
+Round 2: Opus 8/7/7/6 (panel 7), Flash maxwell 8, Flash alan 8, Sol 7 → median 7.5. Opus said do not ship; its three
 notes and the two Flash notes are what round 3 answers:
 
 1. **Phone horizontal overflow (Opus, blocking).** At 390 the `Recent` card shifted left, `Refused ›` touched the right
@@ -39,7 +39,7 @@ notes and the two Flash notes are what round 3 answers:
    first-red line is 4 px under the metadata. On a phone the lane chip now carries only `lane n` (the host name would
    have forced a third line); a desktop shows `lane n · host`.
 4. Round 2 also had: header count 22 sits close to the title / to Refresh (both Flash seats), and the expanded refusal
-   text is the same muted weight as the metadata (alex and mathias).
+   text is the same muted weight as the metadata (alan and maxwell).
 
 ## What to answer
 

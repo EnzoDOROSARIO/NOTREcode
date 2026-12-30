@@ -31,8 +31,8 @@ group. Scripted model, sealed home: no tokens, no live queue read. The `refused`
 `--select '[data-fleet-check="l-r124-delta"]'`, the only way to reach the opened state from a URL: the toggle is the row's
 own failing-check line.
 
-What the fixture shows: 22 lines — `l-r124-alpha` on lane 1 (`m1-perso`) and `l-r124-beta` on lane 2
-(`cachyos-x8664-alex`) running at the top, then 20 queued lines (`Queued #1`…`#20`); `landing.history` adds four settled
+What the fixture shows: 22 lines — `l-r124-alpha` on lane 1 (`m1-prime`) and `l-r124-beta` on lane 2
+(`cascade-x8664-alan`) running at the top, then 20 queued lines (`Queued #1`…`#20`); `landing.history` adds four settled
 verdicts under `Recent`: two pushed (with their sha) and two refused. A refused row keeps its failing check on one line,
 leading with the gate and the assertion; opening it swaps that same line for the full first red
 (`file > suite > test`). The `refused` captures open `l-r124-delta`, which refused on `gate=tests`.

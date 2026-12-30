@@ -1,6 +1,6 @@
 # plans/17-verification-debt.md D6: a deployment behind TLS/reverse proxy serves the same contracts
 #
-# The controlled half of D6, recorded on the Linux box (vibe-linux, cachyos 6.18.65-1-cachyos-lts, x86_64) on
+# The controlled half of D6, recorded on the Linux box (vibe-linux, cascade 6.18.65-1-cachyos-lts, x86_64) on
 # 2026-11-30. Caddy was not installed on the machine, so the run took the second command the test itself knows
 # (`nix build nixpkgs#caddy --no-link`) and put it on PATH:
 #

@@ -1,9 +1,9 @@
 
- RUN  v5.1.1 /home/emi/wt/gg13-dogfood-review
+ RUN  v5.1.1 /home/eve/wt/gg13-dogfood-review
 
 stdout | apps/tui/test/review-empty-patch.test.ts > the Review screen on a real workspace > says a clean workspace has no changed files, then says one huge file was omitted
 [09:56:14.818] ERROR (#1): Error [AssertionError]: and the screen says exactly that: expected [] to deeply equal [ '○ no changed files' ]
-    at /home/emi/wt/gg13-dogfood-review/apps/tui/test/review-empty-patch.test.ts:201:16 {
+    at /home/eve/wt/gg13-dogfood-review/apps/tui/test/review-empty-patch.test.ts:201:16 {
   actual: [],
   expected: [ '○ no changed files' ],
   showDiff: true,
@@ -37,7 +37,7 @@ stdout | apps/tui/test/review-empty-patch.test.ts > the Review screen on a real 
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
  local  ● idle  default  pair <lease>  ctx 1.9%                      esc close
-    at /home/emi/wt/gg13-dogfood-review/apps/tui/test/screen-frames.ts:25:30 {
+    at /home/eve/wt/gg13-dogfood-review/apps/tui/test/screen-frames.ts:25:30 {
   [cause]: undefined
 }
 

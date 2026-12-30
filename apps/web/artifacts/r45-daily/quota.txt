@@ -24,9 +24,9 @@
       "resetsAt": 1796593904000,
       "windowMinutes": 300
     },
-== codex-alex2
+== codex-alan2
 {
-  "account": "codex-alex2",
+  "account": "codex-alan2",
   "state": "known",
   "windows": [
     {
@@ -49,9 +49,9 @@
   "reason": "opencode before 2.2.0 cannot read Go usage limits (the endpoint answers HTTP 404); update opencode, then read the quota again.",
   "checkedAt": 1796577235292
 }
-== opencode-go-alex
+== opencode-go-alan
 {
-  "account": "opencode-go-alex",
+  "account": "opencode-go-alan",
   "state": "unknown",
   "windows": [],
   "extraUsage": null,
