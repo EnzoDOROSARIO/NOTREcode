@@ -123,7 +123,8 @@ describe('a page stored with artifacts.put', () => {
         Stream.drop(1),
         Stream.runHead,
       )
-      assert.deepStrictEqual(Option.getOrThrow(told), { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [], you: null })
+      // A page keeps no values, so its panel has no revision yet: `upTo` is 0.
+      assert.deepStrictEqual(Option.getOrThrow(told), { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [], you: null, upTo: 0 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
