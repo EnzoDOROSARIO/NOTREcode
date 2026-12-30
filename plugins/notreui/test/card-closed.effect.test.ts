@@ -158,3 +158,34 @@ describe('a closed notreui card', () => {
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-closed.db')), Effect.provide(NodeServices.layer)),
   )
 })
+
+/** A stand-in for members' `threads.access`: the thread's rule gives the caller read alone. */
+const threadsAccess = defineOperation({
+  id: 'threads.access',
+  kind: 'query',
+  description: 'Test stand-in for threads.access.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) }),
+})
+const readAlone = definePlugin({
+  id: 'read-alone',
+  version: '0.0.0',
+  operations: [threadsAccess],
+  setup: Effect.succeed([
+    contribute(threadsAccess).impl({ name: 'read', strength: 'default', run: () => Effect.succeed({ enforced: true, rights: ['read'] }) }),
+  ]),
+})
+
+describe('a look-only notreui card', () => {
+  it.live('offers Ask to edit when the thread lets the person only read, though the card opened', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin, sharedPanelsPlugin(), notreuiPlugin(), agentStandIn, readAlone])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'pricing' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `<!--notreui\n${plan}\n-->` }] }).pipe(withInvocation(bot))
+
+      const planCard = yield* mount(kernel, { threadId: thread.id, text: plan })
+      yield* settled(planCard, 'Ask to edit', () => planCard.querySelector('[data-notreui-ask-edit]') !== null)
+      assert.isTrue(buttonNamed(planCard, 'Team').disabled, 'a look-only card takes no answer')
+    }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-look-only.db')), Effect.provide(NodeServices.layer)),
+  )
+})

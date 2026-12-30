@@ -58,8 +58,8 @@ export const CardMessage = UiSchema.TaggedEnum({
   Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String },
   /** What the card's panel and the thread's panel hold, with this page's changes on top. */
   ValuesChanged: { card: Values, thread: Values, loaded: Schema.Boolean },
-  /** The one thing to tell the person about their changes. */
-  NoticeChanged: { text: Schema.NullOr(Schema.String) },
+  /** The one thing to tell the person about their changes; `readOnly` when it says they may only look. */
+  NoticeChanged: { text: Schema.NullOr(Schema.String), readOnly: Schema.Boolean },
   /** Shared panels are off: the card keeps its values on this page. */
   Unshared: {},
   SavedFound: { savedId: Schema.NullOr(Schema.String) },
@@ -499,7 +499,10 @@ const followPanels = ([threadId, cardKey]: readonly [string, string]) =>
           Stream.map(([one, two]): CardMessage => CardMessage.ValuesChanged({ card: one.values, thread: two.values, loaded: one.loaded && two.loaded })),
         ),
         Stream.zipLatest(card.notice, thread.notice).pipe(
-          Stream.map(([one, two]): CardMessage => CardMessage.NoticeChanged({ text: (one ?? two)?.text ?? null })),
+          Stream.map(([one, two]): CardMessage => {
+            const notice = one ?? two
+            return CardMessage.NoticeChanged({ text: notice?.text ?? null, readOnly: notice?.kind === 'read-only' })
+          }),
         ),
       )
 
@@ -567,7 +570,8 @@ export const NotreUiCard = CardDef.make({
       const model: CardModel = { ...$.model, values: card, threadValues: thread, shared: true, loading: !loaded }
       return $.set({ ...model, answering: answeringOf(model) })
     },
-    NoticeChanged: ($, { text }) => $.set({ ...$.model, notice: text ?? '' }),
+    // A thread whose rule lets this person only read makes the card look-only, as a refused open does: Ask to edit.
+    NoticeChanged: ($, { text, readOnly }) => $.set({ ...$.model, notice: text ?? '', lookOnly: $.model.lookOnly || readOnly }),
     Unshared: $ => $.set({ ...$.model, shared: false, loading: false }),
     LookOnly: $ => $.set({ ...$.model, lookOnly: true }),
     AskEdit: $ =>
