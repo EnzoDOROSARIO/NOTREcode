@@ -38,10 +38,7 @@ const startWith = (answer: typeof StartSelection.Encoded, mode: 'each' | 'one') 
       const start = yield* StartPicked
 
       return yield* alone(start({ ids: ['k3f9', 'm4q2'], mode, project: '', route }))
-    }).pipe(
-      Effect.provide(StartPicked.layer.pipe(Layer.provide(Layer.succeed(KernelClient, clientAnswering(answer))))),
-      Effect.ensuring(Effect.sync(off)),
-    )
+    }).pipe(Effect.provide(StartPicked.layer.pipe(Layer.provide(Layer.succeed(KernelClient, clientAnswering(answer))))), Effect.ensuring(Effect.sync(off)))
 
     return { heard, message }
   })

@@ -1435,10 +1435,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .expectNone()
         .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
         .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '/work/app', route }))
-        .resolve(
-          StartPicked,
-          BacklogMessage.PickedStarted({ started: ['a1'], failed: ['b2'] }),
-        )
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1'], failed: ['b2'] }))
         .expect(Locator.attr('id', 'backlog-report'))
         .toHaveText('')
         // The item that did not start stays picked, so it can start on its own.

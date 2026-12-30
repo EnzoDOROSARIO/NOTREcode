@@ -62,7 +62,10 @@ describe('Device Cockpit settings', () => {
             if (viewport.touch !== true) continue
             const rows = yield* Effect.promise(() => measure(page))
             const versions = rows.flatMap(row => row.versions)
-            console.log('touch areas', JSON.stringify(versions.map(v => ({ tool: v.tool, width: v.area.right - v.area.left, height: v.area.bottom - v.area.top }))))
+            console.log(
+              'touch areas',
+              JSON.stringify(versions.map(v => ({ tool: v.tool, width: v.area.right - v.area.left, height: v.area.bottom - v.area.top }))),
+            )
             for (const row of rows) {
               // No gap between lines: the Settings sheet grew each version to 44 px, which pushed its line apart.
               for (const description of row.descriptions) {
