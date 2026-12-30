@@ -257,7 +257,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 dedupeKey: editRequestDedupeKey(request.id),
                 subject: { kind: editRequestKind.id, id: request.id, label },
                 title: `Someone asks to edit ${label}`,
-                body: `Someone who may only look at ${label} asks to edit it for ${howLong(request.minutes)}: they could change its shared panels, and nothing else. Allow lets them; Refuse closes the ask. It closes by itself in seven days if nobody answers.`,
+                body: `Someone who may only look at ${label} asks to edit it for ${howLong(request.minutes)}: they could change its shared panels, which its agent can read, and nothing else. Allow lets them; Refuse closes the ask. It closes by itself in seven days if nobody answers.`,
                 actions: editRequestActions,
                 occurredAt: request.createdAt,
                 expiresAt: request.createdAt + requestMinutes.max * 60_000,

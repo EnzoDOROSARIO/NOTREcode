@@ -73,9 +73,14 @@ const roleRights = {
   viewer: ['read'],
   commenter: ['read', 'comment'],
   member: ['read', 'queue', 'steer'],
+  /** What Allow on an ask to edit grants: the shared panels alone, no message to the agents. Shown, never offered. */
+  editor: ['read', 'edit'],
 } as const satisfies Record<string, ReadonlyArray<Right>>
-const RoleChoice = Schema.Literals(['viewer', 'commenter', 'member'])
+const RoleChoice = Schema.Literals(['viewer', 'commenter', 'member', 'editor'])
 type RoleChoice = typeof RoleChoice.Type
+/** The roles an invitation can carry: Edit panels comes only from an allowed ask to edit. */
+const InviteRole = Schema.Literals(['viewer', 'commenter', 'member'])
+type InviteRole = typeof InviteRole.Type
 
 const roleOptions: ReadonlyArray<{ readonly value: RoleChoice; readonly label: string }> = [
   { value: 'viewer', label: 'View' },
@@ -83,9 +88,12 @@ const roleOptions: ReadonlyArray<{ readonly value: RoleChoice; readonly label: s
   { value: 'member', label: 'Prompt agents' },
 ]
 
+/** The role an allowed ask to edit leaves: a row that holds it shows it as what it is, nobody picks it from the list. */
+const editorOption = { value: 'editor', label: 'Edit panels' } as const
+
 const LinkLimits = { ttlSeconds: Schema.optionalKey(Schema.Int), maxUses: Schema.optionalKey(Schema.Int) }
 const LinkSettings = { ...LinkLimits, immediate: Schema.optionalKey(Schema.Boolean) }
-const DraftLink = Schema.Struct({ role: RoleChoice, immediate: Schema.Boolean, maxUses: Schema.Int, ttlSeconds: Schema.Int })
+const DraftLink = Schema.Struct({ role: InviteRole, immediate: Schema.Boolean, maxUses: Schema.Int, ttlSeconds: Schema.Int })
 
 /** A live link cannot be upgraded to prompting. Choose admission when making a new link. */
 const linkRoleOptions = roleOptions.filter(option => option.value !== 'member')
@@ -98,6 +106,7 @@ export const roleChoicesFor = (participant: string): ReadonlyArray<{ readonly va
 const choiceOf = (rights: ReadonlyArray<string>): RoleChoice => {
   if (rights.includes('queue') || rights.includes('steer')) return 'member'
   if (rights.includes('comment')) return 'commenter'
+  if (rights.includes('edit')) return 'editor'
   return 'viewer'
 }
 
@@ -204,7 +213,7 @@ export const keptToCreator = (access: ThreadAccess) =>
 const membersText = (count: number | null) => (count === null ? 'team' : count === 1 ? '1 member' : `${count} members`)
 
 /** What a person asked for before the server was reachable: done the moment it is. */
-const Pending = Schema.Struct({ ...LinkSettings, from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice })
+const Pending = Schema.Struct({ ...LinkSettings, from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: InviteRole })
 
 export const ShareMessage = UiSchema.TaggedEnum({
   Loaded: {
@@ -492,7 +501,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
     from: Schema.Literals(['link', 'name']),
     target: LinkTarget,
     name: Schema.String,
-    role: RoleChoice,
+    role: InviteRole,
     ...LinkSettings,
     /** The opened sheet's idempotency key; `''` makes one. */
     intent: Schema.String,
@@ -508,7 +517,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
         readonly from: 'link' | 'name'
         readonly target: LinkTarget
         readonly name: string
-        readonly role: RoleChoice
+        readonly role: InviteRole
         readonly immediate?: boolean
         readonly maxUses?: number
         readonly ttlSeconds?: number
@@ -719,7 +728,7 @@ const changed = (change: ShareChange): string =>
     Unshare: unshare => `Removed ${unshare.label}.`,
     RemoveGuest: remove => `Removed ${remove.label}. The link still works for everyone else.`,
     Revoke: revoke => (revoke.stopOnly === true ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
-    Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
+    Role: role => `${role.label}: ${[...roleOptions, editorOption].find(option => option.value === role.role)?.label ?? role.role}.`,
     Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
     Org: org => `Shared with ${org.label}: every member can ${org.role === 'viewer' ? 'view' : 'comment'}.`,
   })
@@ -963,7 +972,7 @@ const Model = Schema.Struct({
   draft: Schema.NullOr(DraftLink),
   maxUses: Schema.Int,
   ttlSeconds: Schema.Int,
-  inviteRole: RoleChoice,
+  inviteRole: InviteRole,
   /** The caller's teams Invite by name suggests as the name is typed. */
   orgs: Schema.Array(OrgChoice),
   minted: Schema.NullOr(Minted),
@@ -1038,7 +1047,11 @@ const roleSelect = (
       label: `Access for ${options.label}`,
       value: choiceOf(options.rights),
       disabled: options.disabled,
-      options: [...(options.options ?? roleChoicesFor(options.participant)), { value: 'remove', label: options.removeLabel }],
+      options: [
+        ...(options.options ?? roleChoicesFor(options.participant)),
+        ...(choiceOf(options.rights) === 'editor' ? [editorOption] : []),
+        { value: 'remove', label: options.removeLabel },
+      ],
     },
     onEmit: ({ value }) => ShareMessage.PickedRole({ participant: options.participant, label: options.label, value, invite: options.invite }),
   })
@@ -1464,7 +1477,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const linkRights = link === undefined ? [] : grantOf(link)
   // D86: everyone who joined through a link for anyone is a person here too, each removable alone; the role is the link's.
   const linkGuests = shared.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
-  const roleLabelOf = (invite: Invite) => roleOptions.find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
+  const roleLabelOf = (invite: Invite) => [...roleOptions, editorOption].find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
   // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
   const linkInHand = anyoneLinkOf(model)
   const accessRow = (label: string, value: View.Children<ShareMessage>[number]) =>
@@ -1860,6 +1873,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
 }
 
 const decodeRole = Schema.decodeUnknownOption(RoleChoice)
+const decodeInviteRole = Schema.decodeUnknownOption(InviteRole)
 
 /** The Share button and its sheet, without services: what a scene test drives. */
 export const shareComponent = Html.component({ name: 'Share', model: Model, message: ShareMessage, events: IslandEvents }).make({
@@ -2025,7 +2039,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
             }),
           ),
     PickedInviteRole: ($, { value }) => {
-      const role = decodeRole(value)
+      const role = decodeInviteRole(value)
       return role._tag === 'Some' ? $.evolve({ inviteRole: role.value }) : $
     },
     ClickedInvite: $ => {
@@ -2061,7 +2075,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       const draft = $.model.draft
       if (draft === null || $.model.busy) return $
       if (field === 'role') {
-        const role = decodeRole(value)
+        const role = decodeInviteRole(value)
         return role._tag === 'Some' ? $.evolve({ intent: '', draft: { ...draft, role: role.value, immediate: false } }) : $
       }
       if (field === 'admission') return $.evolve({ intent: '', draft: { ...draft, immediate: draft.role === 'member' && value === 'now' } })

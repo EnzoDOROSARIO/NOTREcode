@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { notifyPublish, notifyResolve, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Effect, Ref } from 'effect'
+import { Effect, Exit, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { membersAdd, orgsCreate, threadsAccess, threadsDecide, threadsRequest, threadsRequests, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
@@ -84,6 +84,11 @@ describe('an ask to edit', () => {
 
       const steer = yield* kernel.invoke(threadsRequest, { thread: thread.id, kind: 'steer' }).pipe(withInvocation(bob))
       assert.strictEqual(steer.status, 'pending', 'bob still lacks steer, so he may ask for it')
+
+      // After the week the grant stops standing: the access every panel's set and watch is checked against is gone.
+      yield* TestClock.setTime(start + 7 * day + minute)
+      const expired = yield* Effect.exit(kernel.invoke(threadsAccess, { thread: thread.id }).pipe(withInvocation(bob)))
+      assert.isTrue(Exit.isFailure(expired), 'past the week bob may no longer edit, nor look')
     }).pipe(Effect.provide(database)),
   )
 
@@ -130,7 +135,7 @@ describe('an ask to edit', () => {
       const [notice] = sent
       assert.isDefined(notice, 'the creator is told')
       assert.include(notice.title, 'asks to edit')
-      assert.include(notice.body, 'change its shared panels, and nothing else', 'the decider reads in plain words what Allow gives')
+      assert.include(notice.body, 'change its shared panels, which its agent can read, and nothing else', 'the decider reads in plain words what Allow gives')
       assert.notInclude(notice.body, 'send messages', 'Allow gives no message to the agents, and the notice does not claim it')
       assert.deepStrictEqual(
         notice.actions.map(action => action.id),
