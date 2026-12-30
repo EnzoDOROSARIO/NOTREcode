@@ -3104,5 +3104,27 @@
     "toolchain": ["mcp"],
     "watchtower": ["runs"],
     "workstream-github": ["workstream"]
+  },
+  "calls": {
+    "approvals.allowed": ["threads.titles"],
+    "leftovers.declare": ["tools.describe"],
+    "multiplayer.exposure": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
+    "multiplayer.status": ["config.get","invites.list","members.me","orgs.rules.list","participants.resolve","shareLinks.list","threads.access","threads.get","tunnel.status","web.publicOrigin"],
+    "multiplayer.summary": ["config.get","invites.list","shareLinks.list","threads.access","web.publicOrigin"],
+    "reviews.threadDiff": ["workspaces.diff"],
+    "sessions.enable": ["accounts.list","messages.list","threads.list"],
+    "sessions.import": ["accounts.list","messages.list","threads.get","threads.import"],
+    "sessions.importRecent": ["accounts.list","messages.list","threads.get","threads.import"],
+    "sessions.index": ["accounts.list","messages.list","threads.list"],
+    "sessions.search": ["accounts.list","messages.list","threads.list"],
+    "sessions.settings.preview": ["config.get","mcp.servers.config","models.list","policies.list"],
+    "sessions.show": ["accounts.list","messages.list","threads.list"],
+    "sessions.sources": ["accounts.list","messages.list","threads.list"],
+    "skills.diff": ["vcs.diff","vcs.log","vcs.show"],
+    "skills.history": ["vcs.log"],
+    "threads.facts": ["threads.unlistedKinds"],
+    "threads.housekeeping": ["threads.unlistedKinds"],
+    "threads.list": ["threads.unlistedKinds"],
+    "threads.purge": ["threads.archiveHolds","threads.keepForForks"]
   }
 }
