@@ -9,6 +9,7 @@ import { Effect, FileSystem, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ChildProcessSpawner } from 'effect/process'
 import { GitHubRequestFailed } from '../../../src/github-port.ts'
+import type { GitHubGraphqlVariable } from '../../../src/github-port.ts'
 import { prCockpitGitHubPlugin } from '../../../src/plugin.ts'
 import type { ReplayedGraphqlCall } from '../../support/replaying-github-port.ts'
 import type { GraphqlReplay } from '../../support/replaying-github-port.ts'
@@ -42,13 +43,21 @@ const decodeActivityAnswer = Schema.decodeUnknownEffect(ActivityAnswer)
 
 const operationNameOf = (query: string): string => /^\s*(?:query|mutation)\s+(?<name>\w+)/u.exec(query)?.groups?.name ?? 'anonymous'
 
+const GraphqlVariable: Schema.Codec<GitHubGraphqlVariable> = Schema.suspend(() =>
+  Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Null, Schema.Array(GraphqlVariable), Schema.Record(Schema.String, GraphqlVariable)]),
+)
+const RequestBody = Schema.Struct({
+  query: Schema.optionalKey(Schema.String),
+  variables: Schema.optionalKey(Schema.Record(Schema.String, GraphqlVariable)),
+})
+const decodeRequestBody = Schema.decodeUnknownSync(Schema.fromJsonString(RequestBody))
+
 const makeGraphqlFetch = (answers: Array<GraphqlReplay>) => {
   let next = 0
   const calls: Array<ReplayedGraphqlCall> = []
   const fetch: typeof globalThis.fetch = async (input, init) => {
     expect(String(input)).toBe('https://api.github.com/graphql')
-    // SAFETY: the scripted HTTP port sends a JSON object body; only its optional query string and variables object are read.
-    const body = JSON.parse(String(init?.body ?? '{}')) as { readonly query?: string; readonly variables?: ReplayedGraphqlCall['variables'] }
+    const body = decodeRequestBody(String(init?.body ?? '{}'))
     const operationName = operationNameOf(body.query ?? '')
     if (operationName === 'PrCockpitViewer') {
       return Response.json({ data: { viewer: { login: 'ada' } } })

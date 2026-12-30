@@ -40,7 +40,6 @@ describe('the GitHub plugin is separate from PR Cockpit', () => {
       const path = yield* Path.Path
       const root = path.resolve()
       const coreDirectory = path.join(root, 'plugins', 'pr-cockpit')
-      // The README, features.json and third-party notices may point readers to the GitHub plugin; only the code, UI, tests and manifest must stay free of it.
       const sourceFiles = yield* filesUnder(path.join(coreDirectory, 'src'))
       const uiFiles = yield* filesUnder(path.join(coreDirectory, 'ui'))
       const testFiles = yield* filesUnder(path.join(coreDirectory, 'test'))
@@ -71,7 +70,6 @@ describe('the GitHub plugin is separate from PR Cockpit', () => {
       const path = yield* Path.Path
       const root = path.resolve()
       const coreDirectory = path.join(root, 'plugins', 'pr-cockpit')
-      // The README, features.json and third-party notices may name GitHub to readers; source and UI are the code a host plugin replaces.
       const sourceFiles = yield* filesUnder(path.join(coreDirectory, 'src'))
       const uiFiles = yield* filesUnder(path.join(coreDirectory, 'ui'))
       const files = [...sourceFiles, ...uiFiles]

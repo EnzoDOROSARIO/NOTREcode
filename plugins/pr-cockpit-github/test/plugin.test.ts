@@ -92,12 +92,14 @@ const searchNode = {
   commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
 }
 
+const RequestBody = Schema.Struct({ query: Schema.optionalKey(Schema.String) })
+const decodeRequestBody = Schema.decodeUnknownSync(Schema.fromJsonString(RequestBody))
+
 const makeGitHubFetch = () => {
   const queries: Array<string> = []
   const fetch: typeof globalThis.fetch = async (input, init) => {
     expect(String(input)).toBe('https://api.github.com/graphql')
-    // SAFETY: the scripted HTTP port sends a JSON object body; only its optional query string is read.
-    const body = JSON.parse(String(init?.body ?? '{}')) as { readonly query?: string }
+    const body = decodeRequestBody(String(init?.body ?? '{}'))
     const query = body.query ?? ''
     queries.push(query)
     if (query.includes('PrCockpitForkParent')) {

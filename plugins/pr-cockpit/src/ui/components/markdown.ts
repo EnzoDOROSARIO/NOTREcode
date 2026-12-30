@@ -145,7 +145,7 @@ const taskMarkerOffsets = processState({
   make: () => new WeakMap<Element, number>(),
 })
 
-/** The common allowlist code hosts use, less the elements `Markdown` does not draw: those leave their content. */
+/** The sanitizer's default allowlist, less the elements `Markdown` does not draw: those leave their content. */
 const SANITIZE_SCHEMA = {
   ...defaultSchema,
   tagNames: DRAWN_TAGS,

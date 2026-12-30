@@ -175,7 +175,6 @@ export const ForgeDescriptor = Schema.Struct({
   sshOnlyHosts: Schema.Array(ForgeHost),
   forgeName: Schema.String,
   capabilities: ForgeCapabilities,
-  /** How many changed files the forge lists for a pull request. */
   fileListLimit: Schema.Int,
   links: ForgeLinks,
 })

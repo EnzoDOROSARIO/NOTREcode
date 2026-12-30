@@ -1,13 +1,11 @@
 import { Schema } from 'effect'
 
-/** One regular expression source and its flags, as plain data a forge descriptor carries. */
 const ForgeLinkPattern = Schema.Struct({
   pattern: Schema.String,
   flags: Schema.String,
 })
 type ForgeLinkPattern = typeof ForgeLinkPattern.Type
 
-/** One form of a remark anchor: its pattern, canonical prefix, whether it is a normal anchor or a line anchor, and the kind of remark it names. */
 export const ForgeRemarkAnchorForm = Schema.Struct({
   pattern: Schema.String,
   flags: Schema.String,
