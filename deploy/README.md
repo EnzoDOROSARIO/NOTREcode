@@ -19,6 +19,8 @@ that still apply.
 ```
 src/index.ts              public API: makeWorkerApp, workerExposedOperations, WorkerAppOptions, vpsLayer
 src/worker-app.ts         kernel + threads plugin + Durable Object SQLite, mounted as the transport's Fetch app
+src/agent-profile.ts      the agent loop as an opt-in of the Worker profile, with the limits a deployment must set
+src/agent-usage.ts        the one row per model call the limits are totalled from (object SQLite)
 src/worker.ts             Worker entry: ThreadsObject Durable Object (one kernel per instance), installation routing
 src/kernel-probe.ts       gated `GET /probe`: kernel guards, streams, subscription restart, pins, explain (from the retired spike)
 src/worker-proof.ts       the edge smoke: health, auth, the seeded marker read back, installation isolation (`--seed` once, then read-only)
@@ -47,6 +49,7 @@ through it in local workerd and checks the bundle stays free of `node:`. Not yet
 | Export                    | What                                                                                                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `makeWorkerApp(options)`  | Builds the Fetch app for one Durable Object: `{ storage, token, participantId?, probe?, expose? }` → `{ handler, dispose }`. `handler(request)` returns a Response. |
+| `makeProfileApp(options)` | The app a Durable Object serves: `makeWorkerApp` plus the loop's plugins and operations when the deployment opted in.                                               |
 | `workerExposedOperations` | The allow-list the Worker serves: `threads.create/get/list/rename/archive/unarchive`.                                                                               |
 | `WorkerAppOptions`        | Those options; `probe: true` mounts the kernel probe, `expose` overrides the allow-list. An empty `token` refuses every request.                                    |
 | `vpsLayer(options?)`      | `server` profile on `NodeServices`, `project: null`; exports the runtime services. `if (import.meta.main)` launches it.                                             |
@@ -70,6 +73,33 @@ return app.handler(request)
 # VPS, as the systemd unit runs it
 NOTRECODE_HOME=/var/lib/notrecode node deploy/src/vps.ts
 ```
+
+## The agent loop, off by default
+
+A Worker serves threads and nothing else. `NOTRECODE_AGENT_LOOP=on` adds NOTREcode's own agent loop beside them, and it
+then **refuses to start without its limits**: the token's holder is answered `503` with the settings to set, naming each
+one that is missing or unreadable, and a caller without the token gets the `401` they get today, so a stranger cannot
+read a deployment's configuration out of its refusals. No refusal repeats a value it read. `src/agent-profile.ts` is the
+whole of it.
+
+| Setting                  | What it must be                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `NOTRECODE_AGENT_LOOP`   | `on` to run the loop; anything else, or absent, leaves it off                      |
+| `AGENT_MAX_CALLS`        | model calls one day may make, a whole number of at least 1                         |
+| `AGENT_MAX_SPEND_USD`    | dollars one day may spend, above 0                                                 |
+| `AGENT_MAX_TURN_MINUTES` | minutes one run may take, above 0                                                  |
+| `AGENT_MODEL_PRICES`     | JSON, dollars per million tokens: `{"inference/small":{"input":0.2,"output":0.6}}` |
+| `INFERENCE_URL`          | any server that speaks the OpenAI chat protocol                                    |
+| `INFERENCE_KEY`          | its API key, a secret binding at deploy time                                       |
+| `AGENT_MODEL`            | optional: `inference/<name>`, default `inference/small`                            |
+
+The three limits become budgets (`agent-calls-a-day`, `agent-spend-a-day`, `agent-turn-time`) that refuse a call before
+it is made, and every finished call is recorded by `src/agent-usage.ts` so a day totals what it really cost. Each model
+call also holds one of the day's places before it is asked and gives it back when it is recorded, which is what the
+totals cannot do on their own: a recorded row lands a tick after the call that spent it. Prices are
+required because a model with no price counts as free: a spending limit over it would never hold. The loop reaches
+`agent.run`, `runs.get`, `messages.list`, `budgets.list` and `budgets.status`; a deployment that leaves it off carries its
+code in the bundle but registers none of it.
 
 ### VPS without root: release binary + user unit (the simple path)
 

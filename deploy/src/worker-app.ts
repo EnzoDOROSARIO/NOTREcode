@@ -1,6 +1,6 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import { EventBuses } from '@notrecode/events-bus'
+import { type EventBus, EventBuses } from '@notrecode/events-bus'
 import { hostedKernel } from '@notrecode/runtime/hosted'
 import { durableObject } from '@notrecode/storage/durable-object'
 import { makePortableThreadsPlugin } from '@notrecode/threads/portable'
@@ -31,8 +31,8 @@ export interface WorkerAppOptions {
   readonly token: string
   /** Participant id reported as `createdBy` on writes. Default `cloudflare-worker`. */
   readonly participantId?: string
-  /** Registers extra SQL-only built-ins. Their operations stay private unless explicitly exposed. */
-  readonly additionalPlugins?: ReadonlyArray<Plugin<SqlClient.SqlClient>>
+  /** Registers extra built-ins that need the object's database and event bus, nothing else. Their operations stay private unless explicitly exposed. */
+  readonly additionalPlugins?: ReadonlyArray<Plugin<SqlClient.SqlClient | EventBus>>
   /** Overrides {@link workerExposedOperations}. */
   readonly expose?: ReadonlyArray<string>
   /** Mounts the kernel probe at `GET /probe`. Off by default: a deployment should not expose kernel internals. */

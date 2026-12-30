@@ -15,8 +15,13 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
     "@notrecode/relay": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
@@ -28,7 +33,6 @@
     "wrangler": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/events-bus": "workspace:*",
     "@notrecode/prompt-stash": "workspace:*"
   }
 }

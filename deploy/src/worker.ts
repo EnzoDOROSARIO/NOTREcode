@@ -1,13 +1,17 @@
 import type { DurableObjectState } from '@cloudflare/workers-types'
 import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
-import { makeWorkerApp, type WorkerAppOptions } from './worker-app.ts'
+import { type AgentProfileEnv, makeProfileApp, type ProfileApp } from './agent-profile.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface ThreadsNamespace {
   getByName(name: string): { fetch(request: Request): Promise<Response> }
 }
 
-export interface WorkerEnv {
+/**
+ * What this deployment binds. The agent loop is off unless `NOTRECODE_AGENT_LOOP` is `on`, and then needs its limits;
+ * see `./agent-profile.ts`.
+ */
+export interface WorkerEnv extends AgentProfileEnv {
   /** Durable Object namespace: one instance per installation, each with its own SQLite database. */
   readonly THREADS: ThreadsNamespace
   /** Durable Object namespace: one relay room per rendezvous id (`/v1/rendezvous/<id>`); stores nothing. */
@@ -21,8 +25,6 @@ export interface WorkerEnv {
   /** `1` mounts the kernel probe at `GET /probe` for rollout checks. Anything else (the default) leaves it out. */
   readonly NOTRECODE_PROBE?: string | undefined
 }
-
-type WorkerApp = ReturnType<typeof makeWorkerApp>
 
 export interface ThreadsObjectAlarmOptions {
   /**
@@ -38,29 +40,32 @@ export interface ThreadsObjectAlarmOptions {
  * (no `extends DurableObject`) is enough for `fetch` and `alarm`; RPC would need the Cloudflare base class.
  */
 export class ThreadsObject {
-  readonly #options: Pick<WorkerAppOptions, 'storage' | 'token' | 'participantId' | 'probe'>
+  readonly #state: DurableObjectState
+  readonly #env: WorkerEnv
   readonly #deliver: ((wake: Wake) => Promise<void>) | undefined
   /**
    * The object's wake scheduler: scheduled wakes in its own storage, and the alarm that fires them. The Workers host for
    * the triggers plugin's `timer` source once a profile exposes it.
    */
   readonly alarms: AlarmScheduler
-  #app: WorkerApp | undefined
+  #app: ProfileApp | undefined
 
   constructor(state: DurableObjectState, env: WorkerEnv, alarm: ThreadsObjectAlarmOptions = {}) {
-    this.#options = {
-      storage: state.storage,
-      token: env.NOTRECODE_TOKEN ?? '',
-      participantId: env.NOTRECODE_PARTICIPANT ?? 'cloudflare-worker',
-      probe: env.NOTRECODE_PROBE === '1',
-    }
+    this.#state = state
+    this.#env = env
     this.alarms = new AlarmScheduler(state.storage)
     this.#deliver = alarm.deliver
   }
 
   /** Built on the first request, inside the Durable Object's event context, so SQLite transactions are legal. */
   fetch(request: Request): Promise<Response> {
-    this.#app ??= makeWorkerApp(this.#options)
+    this.#app ??= makeProfileApp({
+      env: this.#env,
+      storage: this.#state.storage,
+      token: this.#env.NOTRECODE_TOKEN ?? '',
+      participantId: this.#env.NOTRECODE_PARTICIPANT ?? 'cloudflare-worker',
+      probe: this.#env.NOTRECODE_PROBE === '1',
+    })
     return this.#app.handler(request)
   }
 
