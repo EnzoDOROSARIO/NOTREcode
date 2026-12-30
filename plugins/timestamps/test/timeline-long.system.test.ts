@@ -115,6 +115,51 @@ const scrollToTop = (page: Page) =>
     }),
   )
 
+/**
+ * Scrolls the transcript to its very top, inside the grey rows kept for older messages, and from that task on reads every
+ * frame. At the top the grey rows fill the screen; once the scroll rests they shrink so words come back into view, and a
+ * page that lands meanwhile is drawn above. The first message on screen in the first frame that shows words is the one under
+ * the reader's eye: each later frame records where it sits, with how many of the person's messages are drawn.
+ */
+const watchTop = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const root = document.documentElement
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const frames: Array<{ id: string; top: number; users: number }> = []
+      root.dataset.topWatching = 'on'
+      root.dataset.topFrames = '[]'
+      if (scroller === null) return
+      scroller.scrollTop = -(scroller.scrollHeight - scroller.clientHeight)
+      let id = ''
+      const read = () => {
+        const pane = scroller.getBoundingClientRect()
+        if (id === '') {
+          const first = [...document.querySelectorAll<HTMLElement>('#messages [data-turn][id]')].find(
+            row => row.getBoundingClientRect().bottom > pane.top + 1 && row.getBoundingClientRect().top < pane.bottom,
+          )
+          id = first?.id ?? ''
+        }
+        const row = id === '' ? null : document.getElementById(id)
+        if (row !== null) frames.push({ id, top: row.getBoundingClientRect().top, users: document.querySelectorAll('#messages [data-turn="user"]').length })
+        root.dataset.topFrames = JSON.stringify(frames)
+        if (root.dataset.topWatching === 'on') requestAnimationFrame(read)
+      }
+      read()
+    }),
+  )
+
+const TopFrames = Schema.Array(Schema.Struct({ id: Schema.String, top: Schema.Number, users: Schema.Number }))
+
+/** Stops `watchTop` and returns its frames. */
+const watchedTop = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      document.documentElement.dataset.topWatching = 'off'
+      return document.documentElement.dataset.topFrames ?? '[]'
+    }),
+  ).pipe(Effect.map(text => Schema.decodeUnknownSync(Schema.fromJsonString(TopFrames))(text)))
+
 const topOf = (page: Page, id: string) =>
   Effect.promise(() => page.evaluate(target => document.getElementById(target)?.getBoundingClientRect().top ?? Number.NaN, id))
 
@@ -220,12 +265,18 @@ describe('web: a long thread', () => {
             const drift = (yield* topOf(page, pinned.id)) - pinned.top
             assert.isBelow(Math.abs(drift), 1, `the first message on screen moved by ${drift}px as the page landed`)
 
-            // At the very top too, the oldest message drawn stays where it was.
+            // At the very top too, the message under the eye stays where it was from the first frame words show: the grey rows
+            // shrink to bring words into view (by design, not a jump), and the page before lands above them.
             const atTop = yield* userRows(page)
-            const anchor = yield* scrollToTop(page)
+            yield* watchTop(page)
             yield* morePast(page, atTop)
-            const moved = (yield* topOf(page, anchor.id)) - anchor.top
-            assert.isBelow(Math.abs(moved), 1, `the message under the eye moved by ${moved}px`)
+            const frames = yield* watchedTop(page)
+            assert.isAbove(frames.length, 0, 'words come into view at the top')
+            assert.isAbove(frames.at(-1)?.users ?? 0, atTop, 'the page before landed while the top was watched')
+            for (const frame of frames) {
+              const moved = frame.top - (frames[0]?.top ?? 0)
+              assert.isBelow(Math.abs(moved), 1, `the message under the eye moved by ${moved}px`)
+            }
             yield* shoot('earlier-loaded')
 
             // Up to the thread's first message, page by page; the mark leaves once nothing is left to read. A reader resting at
