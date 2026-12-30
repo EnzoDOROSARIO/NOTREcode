@@ -88,7 +88,18 @@ const EntryRow = Schema.Struct({ key: Schema.String, value: Schema.NullOr(Schema
 const StoredRow = Schema.Struct({ ...EntryRow.fields, client: Schema.String })
 const ListedRow = Schema.Struct({ ...EntryRow.fields, kind: Schema.String, panel: Schema.String, updated_at: Schema.Int })
 
+const HeardRow = Schema.Struct({
+  kind: Schema.String,
+  panel: Schema.String,
+  key: Schema.String,
+  revision: Schema.Int,
+  writer: Schema.String,
+  updated_at: Schema.Int,
+})
+export type HeardRow = typeof HeardRow.Type
+
 const decodeEntries = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
+const decodeHeard = Schema.decodeUnknownEffect(Schema.Array(HeardRow))
 const decodeStored = Schema.decodeUnknownEffect(Schema.Array(StoredRow))
 const decodeListed = Schema.decodeUnknownEffect(Schema.Array(ListedRow))
 const decodeWrites = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ count: Schema.Int, gave_way: Keys })))
@@ -444,6 +455,21 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     Effect.mapError(failureOf),
   )
 
+  /**
+   * The newest changes of an owner's panels that somebody other than `not` made, at most `each` per panel, newest first.
+   * The writer is the first part of the stored client, which a write and a seed both start with who wrote.
+   */
+  const changedByOthers = Effect.fn('shared-panels changed by others')(function* (input: PanelOwner & { readonly not: string; readonly each: number }) {
+    return yield* Effect.flatMap(
+      sql`SELECT kind, panel, key, revision, writer, updated_at FROM (
+          SELECT kind, panel, key, revision, json_extract(client, '$[0]') AS writer, updated_at,
+            ROW_NUMBER() OVER (PARTITION BY kind, panel ORDER BY revision DESC) AS place
+          FROM shared_panel_value WHERE scope = ${input.scope} AND owner = ${input.owner} AND json_extract(client, '$[0]') <> ${input.not}
+        ) WHERE place <= ${input.each} ORDER BY kind, panel, revision DESC`,
+      decodeHeard,
+    )
+  }, Effect.mapError(failureOf))
+
   /** Who stands behind each `person/<id>/` of an owner's panels. */
   const people = Effect.fn('shared-panels people')(function* (input: PanelOwner) {
     return yield* Effect.flatMap(
@@ -452,7 +478,7 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     )
   }, Effect.mapError(failureOf))
 
-  return { entries, panels, people, write, seed, purging, settled, unsettled, remove }
+  return { entries, panels, people, changedByOthers, write, seed, purging, settled, unsettled, remove }
 }
 
 export type SharedPanelStore = ReturnType<typeof makeSharedPanelStore>

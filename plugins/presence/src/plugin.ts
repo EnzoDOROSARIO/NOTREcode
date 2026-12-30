@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { sharedPanelsSeen, sharedPanelsSeenChanged } from '@notrecode/runtime-contracts/shared-panels'
+import { sharedPanelsSeen, sharedPanelsSeenChanged, sharedPanelsSeenOf } from '@notrecode/runtime-contracts/shared-panels'
 import { Clock, Duration, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Agents } from './agents.ts'
@@ -1070,8 +1070,9 @@ const makePresence = (options: {
   const seen = () =>
     Effect.gen(function* () {
       const id = presenceIdOf((yield* CurrentInvocation).participant)
-      const prefs = yield* store.prefsOf(id)
-      if (prefs.status !== 'visible') return { seen: false, name: null }
+      const [prefs, invisible] = yield* Effect.all([store.prefsOf(id), store.invisibleAmong([id])])
+      // Somebody from another installation stays Invisible under its unknown-installation key until heard from again.
+      if (prefs.status !== 'visible' || invisible.size > 0) return { seen: false, name: null }
       const profile = PresenceKey.profileIdOf(id)
       const names = yield* profilesOf(profile === undefined ? [] : [profile])
 
@@ -1079,6 +1080,22 @@ const makePresence = (options: {
     }).pipe(
       // A status that cannot be read may be a hidden one: nobody is shown then.
       Effect.orElseSucceed(() => ({ seen: false, name: null })),
+    )
+
+  /** The same rule for people named by another plugin (who wrote a value): each may be shown only when they show where they are. */
+  const seenOf = (input: typeof sharedPanelsSeenOf.input.Type) =>
+    Effect.gen(function* () {
+      const ids = input.people.map(presenceIdOf)
+      // Also those kept Invisible under the unknown-installation key of somebody from another installation.
+      const invisible = yield* store.invisibleAmong(ids)
+      const seen = yield* Effect.forEach(ids, id =>
+        invisible.has(id) ? Effect.succeed(false) : Effect.map(store.prefsOf(id), prefs => prefs.status === 'visible'),
+      )
+
+      return { seen }
+    }).pipe(
+      // A status that cannot be read may be a hidden one.
+      Effect.orElseSucceed(() => ({ seen: input.people.map(() => false) })),
     )
 
   /** Sets either preference or both; a field left out keeps its stored value. */
@@ -1624,7 +1641,7 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, seen, setVisibility, setStatus, whereabouts, overview, here, typing, subscribersForPeer }
+  return { list, watch, leave, changed, threadOf, visibility, seen, seenOf, setVisibility, setStatus, whereabouts, overview, here, typing, subscribersForPeer }
 }
 
 /**
@@ -1682,6 +1699,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         // Stronger than the shared panels' own answer, which shows nobody since it cannot know who hides. Only while the
         // shared panels plugin defines the operation: presence loads without it.
         whenLoaded(contribute(sharedPanelsSeen).impl({ name: 'presence', strength: 'normal', run: presence.seen })),
+        whenLoaded(contribute(sharedPanelsSeenOf).impl({ name: 'presence', strength: 'normal', run: presence.seenOf })),
         // The threads plugin's `presence.get`, by id: this plugin takes no dependency on threads (M75).
         contributeEach({
           select: operation => operation.id === 'presence.get',

@@ -762,6 +762,17 @@ and pages reaching the agent, or the composer, with nobody pressing anything.
    person who pressed, and the mark stays until it is sent. It never sends, and the page is never told what happened.
 5. Deferred to plans/31: values a kind types as small closed forms (a choice, a number) inlined in the notice.
 
+**Slice 5 progress.** Split in two: 5a is points 1 and 2, 5b points 3, 4 and the page's own writes.
+
+| Line | State |
+| --- | --- |
+| 5a: a notice per changed shared panel at the agent's next step (`agent.context.inject`, kind `shared-panel`), never a wake; no panel title exists, so the notice names the kind and the panel; keys of people counted, never named; a new notice only after a newer change by somebody else and at most one per panel per 30 s; `sharedPanels.agentHears` | Written, unit files green on m1 (run `1bae6808c3c5f5ba`) |
+| 5a: `sharedPanels.change`, all or none, a conflict answers only the changed keys | Written, same run |
+| The whole of 5a, `znokstor` | Handed to the landing lead on 2026-12-30 with preflight `6a1553dfd557990a` green on m1; lands after 4b |
+| 5b: a page's errors, `notre.compose`, a page's write recorded as the page | Not started |
+
+**Resume here (slice 5):** 5a waits for 4b and the landing queue; 5b is built on top of `znokstor`.
+
 ## Refused, and why
 
 | Refused | Why |

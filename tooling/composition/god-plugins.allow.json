@@ -641,6 +641,12 @@
       "verdict": "keep",
       "concerns": ["saved prompts and prompt history"],
       "reason": "Both lists give the message box a text to use again and hand it over the same way. The history keeps nothing: it is one bounded read of the message store and the popover that draws it, so a package of its own would hold no state and no second implementation."
+    },
+    {
+      "plugin": "plugins/shared-panels",
+      "verdict": "keep",
+      "concerns": ["shared panel values, their kinds and what the agent hears of them"],
+      "reason": "Every write, by a person, a page or an agent, goes through one path that checks the kind's limits and conditions inside the store's transaction, and the agent's notices are one read of that same store. The panels that use it (pages, boards, cards) live in their own plugins and declare kinds as data, so no part here has a second implementation."
     }
   ]
 }

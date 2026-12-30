@@ -279,6 +279,8 @@ export const defaultOperationRights = {
   'drafts.create': 'queue',
   'drafts.append': 'queue',
   'sharedPanels.set': 'queue',
+  // The agent's own values in a shared panel: the same right as `sharedPanels.set`.
+  'sharedPanels.change': 'queue',
   // Copies what an older version kept of a card into its shared panels: a write, like `whiteboard.open`.
   'notreui.card.open': 'queue',
   'questions.ask': 'steer',

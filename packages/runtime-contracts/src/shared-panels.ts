@@ -150,6 +150,21 @@ export const sharedPanelsSeen = defineOperation({
 })
 
 /**
+ * Whether each of these people may be shown, by the rule of `sharedPanels.seen`, asked for them instead of the caller:
+ * what an agent hears of a change names its writer only when they show where they are. On the server only; no page,
+ * guest or agent can call it. Answers in the order asked.
+ */
+export const sharedPanelsSeenOf = defineOperation({
+  id: 'sharedPanels.seenOf',
+  kind: 'query',
+  description: 'Whether each of the people named may be shown in shared panels, in the order asked. Read-only.',
+  input: Schema.Struct({
+    people: Schema.Array(Schema.Struct({ id: Schema.NonEmptyString, installation: Schema.NullOr(Schema.String) })).check(Schema.isMaxLength(100)),
+  }),
+  output: Schema.Struct({ seen: Schema.Array(Schema.Boolean) }),
+})
+
+/**
  * The person who calls may no longer be shown: every panel they look at, in any view, stops showing them at once,
  * without waiting for their next move. Its only effect is to remove them from what others see; somebody who shows
  * themselves again comes back at their next move or look, which read the status anyway. Presence calls it on the server

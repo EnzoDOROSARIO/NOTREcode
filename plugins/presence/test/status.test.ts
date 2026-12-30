@@ -18,7 +18,7 @@ import {
 } from '@notrecode/presence'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { sharedPanelsSeen } from '@notrecode/runtime-contracts/shared-panels'
+import { sharedPanelsSeen, sharedPanelsSeenOf } from '@notrecode/runtime-contracts/shared-panels'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
@@ -321,6 +321,31 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
       yield* kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(withInvocation(bea))
       assert.isFalse((yield* seen(bea)).seen)
       assert.isTrue((yield* seen(sam)).seen, 'sam keeps his own')
+    }).pipe(Effect.provide(database)),
+  )
+  it.effect('a shared panel names a writer by the same rule: Visible yes; hide-where, Invisible and an unheard Invisible of another installation no', () =>
+    Effect.gen(function* () {
+      const panels = definePlugin({
+        id: 'shared-panels-stand-in',
+        version: '1',
+        operations: [sharedPanelsSeen, sharedPanelsSeenOf],
+        setup: Effect.succeed([
+          contribute(sharedPanelsSeen).impl({ name: 'nobody', strength: 'default', run: () => Effect.succeed({ seen: false, name: null }) }),
+          contribute(sharedPanelsSeenOf).impl({ name: 'nobody', strength: 'default', run: ({ people }) => Effect.succeed({ seen: people.map(() => false) }) }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([panels, makePresencePlugin()])
+      const sql = yield* SqlClient.SqlClient
+      const pat = as({ id: 'pat', kind: 'human', installation: 'did:key:zPeerC' })
+      yield* kernel.invoke(presenceSetStatus, { status: 'hide-where' }).pipe(withInvocation(bea))
+      yield* kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(withInvocation(ann))
+      // The store is open now. Migration 010 keeps somebody of another installation Invisible under the unknown-installation key until heard from again.
+      yield* sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES (${JSON.stringify(['*', 'pat'])}, 1, 'invisible-peer')`
+      const writers = [sam, bea, ann, pat].map(who => ({ id: who.participant.id, installation: who.participant.installation ?? null }))
+
+      const answer = yield* kernel.invoke(sharedPanelsSeenOf, { people: writers }).pipe(withInvocation(sam))
+      assert.deepStrictEqual(answer.seen, [true, false, false, false])
+      assert.isFalse((yield* kernel.invoke(sharedPanelsSeen, {}).pipe(withInvocation(pat))).seen, 'nor is that person shown as the caller')
     }).pipe(Effect.provide(database)),
   )
 })

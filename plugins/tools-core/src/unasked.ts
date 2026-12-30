@@ -299,6 +299,7 @@ export const unasked = {
     'runs.signal',
     'runs.skip',
     'runs.storeLists',
+    'sharedPanels.change',
     'spaces.create',
     'spaces.link',
     'spaces.media.put',

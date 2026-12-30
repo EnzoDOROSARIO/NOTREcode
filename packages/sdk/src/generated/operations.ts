@@ -507,6 +507,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "servers.check",
   "servers.remove",
   "servers.suggest",
+  "sharedPanels.change",
   "sharedPanels.get",
   "sharedPanels.kinds",
   "sharedWork.connect",
@@ -1061,6 +1062,7 @@ export type RunsResumeInput = { readonly runId: string; readonly rePin?: boolean
 export type Participant2 = { readonly id: string; readonly kind: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker" }
 export type Participant3 = { readonly id: string; readonly kind: string; readonly installation: string | null }
 export type Client = { readonly kind: "cli" | "web" | "automation" | "tui" | "mcp" | "worker" | "sdk" | "other"; readonly name?: string; readonly version?: string; readonly host?: string; readonly user?: string; readonly platform?: string }
+export type ChangesItem5 = { readonly key: string; readonly value?: unknown; readonly revision: number }
 export type Claim = { readonly number: number; readonly holder: string; readonly state: "taken" | "handed-in"; readonly endsAt: number }
 export type Granted = { readonly _tag: "Granted"; readonly epoch: string; readonly claim: Claim }
 export type Refused = { readonly _tag: "Refused"; readonly reason: "not-listed" | "done" | "claim-ended" | "last-maintainer" | "not-a-member" | "already-a-member" | "too-many-claims" | "not-empty" | "other-workspace" | "broken-backup" }
@@ -1715,6 +1717,7 @@ export interface ExposedOperations {
   readonly "servers.check": { readonly kind: "query"; readonly input: { readonly url: string }; readonly output: { readonly url: string; readonly code: boolean; readonly name: string } }
   readonly "servers.remove": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly confirm?: true }; readonly output: { readonly name: string; readonly url: string; readonly removed: boolean; readonly token: "deleted" | "kept" | "gone" } }
   readonly "servers.suggest": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly machines: ReadonlyArray<{ readonly name: string; readonly url: string; readonly source: string; readonly online: boolean; readonly os: string | null }>; readonly notes: ReadonlyArray<{ readonly source: string; readonly message: string }> } }
+  readonly "sharedPanels.change": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly project?: string; readonly kind: string; readonly id: string; readonly changes: ReadonlyArray<ChangesItem5> }; readonly output: { readonly panel: string; readonly saved: boolean; readonly conflicts: ReadonlyArray<ChangesItem5> } }
   readonly "sharedPanels.get": { readonly kind: "query"; readonly input: { readonly thread?: string; readonly project?: string; readonly kind?: string; readonly panel?: string }; readonly output: { readonly panels: ReadonlyArray<{ readonly kind: string; readonly panel: string; readonly owner: "on" | "off"; readonly updatedAt: number; readonly values: { readonly [key: string]: Json } }>; readonly people: ReadonlyArray<{ readonly person: string; readonly participant: string; readonly installation: string | null }> } }
   readonly "sharedPanels.kinds": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly kind: string; readonly plugin: string; readonly writers: "people" | "anyone"; readonly limits: { readonly keys: number; readonly valueBytes: number; readonly totalBytes: number }; readonly startsFrom: string | null; readonly whenThreadGoes: "removed" | "installation"; readonly personal: boolean }> }
   readonly "sharedWork.connect": { readonly kind: "mutation"; readonly input: { readonly address: string; readonly workspace: string; readonly alias: string }; readonly output: { readonly workspace: string; readonly count: number } }

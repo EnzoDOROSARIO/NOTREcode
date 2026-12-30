@@ -1,6 +1,9 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
-/** Who reaches the shared panels: agents read values once with a tool; only an open panel follows and writes them. */
+/**
+ * Who reaches the shared panels: agents read values once with a tool and change them with another; only an open panel
+ * follows them.
+ */
 export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
@@ -16,6 +19,15 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'VALUES', value: '{values|json}' },
       ],
       empty: 'nothing is set in these shared panels',
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'sharedPanels.change',
+    title: 'Change values of a shared panel as the agent',
+    render: {
+      _tag: 'Text',
+      lines: ['{panel}  saved {saved}', { each: 'conflicts', lines: ['  changed since: {key} at revision {revision}  {value|json}'] }],
     },
   },
   {
@@ -45,7 +57,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'View',
     operation: 'sharedPanels.set',
-    reason: 'an open panel writes what people set in it; an agent writing it would change the panel behind their back',
+    reason: 'an open panel writes what people set in it, as the person; an agent changes values with sharedPanels.change, recorded as the agent',
   },
   { _tag: 'Internal', operation: 'sharedPanels.check', reason: 'asks the plugin that owns a kind which panel an id stands for, before a read or a write' },
   {
@@ -57,6 +69,11 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'sharedPanels.seenChanged',
     reason: 'presence, on the server, tells shared panels that a person hid, so others stop seeing them at once; no page, guest or agent calls it',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'sharedPanels.seenOf',
+    reason: 'shared panels ask presence whether the people who wrote values chose to be shown, before naming them to an agent or a reader',
   },
   { _tag: 'Internal', operation: 'sharedPanels.seed', reason: 'the plugin that owns a kind copies what it kept before into a panel that holds nothing' },
   { _tag: 'Internal', operation: 'sharedPanels.refresh', reason: 'the plugin that owns a kind calls it after an id came to stand for another panel' },

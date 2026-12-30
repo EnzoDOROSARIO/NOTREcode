@@ -59,7 +59,7 @@ export class SharedPanelFailure extends Schema.TaggedError<SharedPanelFailure>()
 export const PanelValue = Schema.Json.annotate({ description: 'Any JSON value the kind takes; `null` is a value too.' })
 export const PanelCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-const SharedPanelEntry = Schema.Struct({
+export const SharedPanelEntry = Schema.Struct({
   key: PanelKey,
   value: Schema.optionalKey(PanelValue).annotate({ description: 'Absent when the key was removed or never set.' }),
   revision: PanelCount.annotate({ description: 'The number of the change that set it, counted per panel; 0 when nothing did.' }),

@@ -3,6 +3,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { builtin } from '@notrecode/runtime'
 import { exposureOf, defaultExposure, guestExposure, uiExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { sharePanel } from '@notrecode/runtime-contracts/shared-panels'
@@ -32,6 +33,9 @@ const at = (thread: string) => ({ thread, kind: 'counter', id: 'votes' })
 const decodePanels = Schema.decodeUnknownEffect(Schema.Struct({ panels: Schema.Array(Schema.Struct({ values: Schema.Record(Schema.String, Schema.Json) })) }))
 const setTo = (made: Calls, who: Invocation, thread: string, count: number) =>
   made.said(who, 'sharedPanels.set', { ...at(thread), changes: [{ key: 'count', value: count }], write: { client: who.participant.id, count } })
+/** The agent's own value, as `sharedPanels.change` sets it; `owner` is a thread, a project, or `{}` for the installation's. */
+const changeTo = (made: Calls, who: Invocation, owner: { readonly thread?: string; readonly project?: string }, count: number) =>
+  made.said(who, 'sharedPanels.change', { ...owner, kind: 'counter', id: 'votes', changes: [{ key: 'agent/count', value: count, revision: 0 }] })
 const valuesFor = (made: Calls, who: Invocation, thread: string) =>
   made.read(who, 'sharedPanels.get', { thread }).pipe(
     Effect.flatMap(decodePanels),
@@ -370,6 +374,45 @@ describe('the values of a shared panel follow the rights on their thread', { tim
         yield* Deferred.await(started)
         yield* made.kernel.invoke(threadsUnshare, { thread, with: 'dave' }).pipe(withInvocation(alice))
         assert.strictEqual(yield* Fiber.join(view), 'OperationDenied')
+      }),
+      withCounter,
+    ),
+  )
+
+  it.live("an agent's change needs the same right as a person's set: on the thread, the installation's panel, and none on a deleted thread", () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const thread = made.shared.id
+        for (const [name, who] of [
+          ['viewer', bob],
+          ['agent of a viewer', agentOf(bob)],
+          ['guest of this thread', guest],
+          ['agent of the guest', agentOf(guest)],
+        ] as const)
+          assert.strictEqual(yield* changeTo(made, who, { thread }, 9), 'OperationDenied', name)
+        assert.deepStrictEqual(yield* valuesFor(made, alice, thread), [], 'nothing was changed')
+        assert.include(yield* changeTo(made, agentOf(alice), { thread }, 1), '"saved":true', 'the agent of who may post')
+
+        for (const [name, who] of [
+          ['member', alice],
+          ['agent of a member', agentOf(alice)],
+          ['viewer', bob],
+        ] as const)
+          assert.strictEqual(yield* changeTo(made, who, {}, 9), 'OperationDenied', `${name} on the installation's panel`)
+        assert.include(yield* changeTo(made, root, {}, 1), '"saved":true', 'the owner of the installation')
+
+        const gone = made.secret.id
+        assert.include(yield* setTo(made, alice, gone, 1), '"saved":true')
+        yield* made.kernel.invoke(threadsArchive, { thread: gone }).pipe(withInvocation(root))
+        yield* made.kernel.invoke(threadsPurge, { threads: [gone], confirm: true }).pipe(withInvocation(root))
+        for (const [name, who] of [
+          ['creator', alice],
+          ['agent of the creator', agentOf(alice)],
+        ] as const) {
+          assert.strictEqual(yield* setTo(made, who, gone, 9), 'OperationDenied', `${name} sets nothing on a deleted thread`)
+          assert.strictEqual(yield* changeTo(made, who, { thread: gone }, 9), 'OperationDenied', `${name} changes nothing there either`)
+        }
       }),
       withCounter,
     ),

@@ -2,6 +2,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import {
   oneOwner,
   PanelCount,
+  PanelId,
+  PanelKey,
   PanelKind,
   panelOwnerFields,
   PanelValue,
@@ -9,6 +11,8 @@ import {
   sharedPanelsLook,
   sharedPanelsSet,
   sharedPanelsShow,
+  SharedPanelEntry,
+  SharedPanelRefused,
   sharedPanelsWatch,
 } from '@notrecode/runtime-contracts/shared-panel-feed'
 import {
@@ -18,6 +22,7 @@ import {
   sharedPanelsSeed,
   sharedPanelsSeen,
   sharedPanelsSeenChanged,
+  sharedPanelsSeenOf,
 } from '@notrecode/runtime-contracts/shared-panels'
 import { Schema } from 'effect'
 
@@ -56,8 +61,45 @@ export const sharedPanelsGet = defineOperation({
   error: SharedPanelFailure,
 })
 
+/** Where an agent may write in a panel of a kind that only people write: its own keys, under this start. */
+export const agentKeys = 'agent/'
+
+export const sharedPanelsChange = defineOperation({
+  id: 'sharedPanels.change',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Set or remove keys of one shared panel as the agent, all of them or none. Runs only when the user asked for the change, or the panel was made for the agent to keep (a page or a board it made). A kind whose writers are `anyone` takes any key; a kind only people write takes the agent's keys, under `agent/`; nobody else's own values (`me/`, `person/`) are ever written. Each change names the `revision` of the key it was made on, as sharedPanels.get read it (0 for a new key): when somebody changed the key since, nothing is saved and `conflicts` gives those keys as they are now, to read and try again.",
+  input: Schema.Struct({
+    ...panelOwnerFields,
+    kind: PanelKind,
+    id: PanelId.annotate({
+      description: "What the panel's view knows itself by: a board's id, a page's artifact id, a card's id; for most kinds the panel sharedPanels.get names.",
+    }),
+    changes: Schema.Array(
+      Schema.Struct({
+        key: PanelKey,
+        value: Schema.optionalKey(PanelValue).annotate({ description: 'The value to set; leave it out to remove the key.' }),
+        revision: PanelCount.annotate({ description: 'The revision of this key the change was made on, 0 for a new key.' }),
+      }),
+    ).check(
+      Schema.isBetweenLength(1, 100),
+      Schema.makeFilter(changes => new Set(changes.map(change => change.key)).size === changes.length || 'name each key once in a call'),
+    ),
+  }).check(oneOwner),
+  output: Schema.Struct({
+    panel: Schema.String,
+    saved: Schema.Boolean,
+    conflicts: Schema.Array(SharedPanelEntry).annotate({
+      description: 'The keys somebody changed since the revision named, as they are now; empty when saved.',
+    }),
+  }),
+  error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
+})
+
 export const operations = [
   sharedPanelsGet,
+  sharedPanelsChange,
   sharedPanelsWatch,
   sharedPanelsSet,
   sharedPanelsLook,
@@ -68,4 +110,5 @@ export const operations = [
   sharedPanelsRefresh,
   sharedPanelsSeen,
   sharedPanelsSeenChanged,
+  sharedPanelsSeenOf,
 ]

@@ -337,6 +337,7 @@
     "workspaces.startDefault",
     "workspaces.startOptions",
     "workspaces.status",
+    "sharedPanels.change",
     "sharedPanels.get",
     "sharedPanels.kinds"
   ],

@@ -858,13 +858,11 @@ describe('values each person keeps', () => {
       yield* set(kernel, { client: 'phone', count: 1, changes: [{ key: 'me/vote', value: 'no' }], as: bob })
 
       assert.deepStrictEqual(yield* valuesOf(kernel), { [`${alices.first.you}vote`]: 'yes', [`${bobs.first.you}vote`]: 'no' })
+      // Without presence nobody may be shown, so each reads only whose their own keys are; presence names who shows.
       const { people } = yield* get(kernel)
       assert.deepStrictEqual(
-        people.map(each => [`person/${each.person}/`, each.participant]).sort(),
-        [
-          [alices.first.you, alice.participant.id],
-          [bobs.first.you, bob.participant.id],
-        ].sort(),
+        people.map(each => [`person/${each.person}/`, each.participant]),
+        [[alices.first.you, alice.participant.id]],
       )
       // Their own keys, written as stored, are theirs too.
       const again = yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: `${alices.first.you}vote`, value: 'maybe' }] })
