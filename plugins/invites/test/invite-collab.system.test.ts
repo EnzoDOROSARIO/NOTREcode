@@ -496,9 +496,7 @@ describe('web: two browsers, one invitation', () => {
           // Nothing else failed on either page.
           assert.deepStrictEqual(
             pageErrors,
-            [
-              'after the revoke, guest: Failed to load resource: the server responded with a status of 403 (Forbidden) at /web/tailnet',
-            ],
+            ['after the revoke, guest: Failed to load resource: the server responded with a status of 403 (Forbidden) at /web/tailnet'],
             'no page error but the tailnet sign-in refused to the revoked guest',
           )
         }).pipe(Effect.scoped),
