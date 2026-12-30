@@ -384,7 +384,7 @@ export default defineScenes({
     },
     {
       id: 'artifacts-card-errors',
-      label: 'A page card whose page reported 3 errors today, with Tell the agent',
+      label: 'A page card whose page reported 2 different errors today, with Tell the agent',
       state: 'populated',
       viewport: 'desktop',
       fixtures: tripCard,
