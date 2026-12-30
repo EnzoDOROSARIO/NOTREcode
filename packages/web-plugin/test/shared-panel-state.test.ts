@@ -113,6 +113,12 @@ describe('keys changed from their revision', () => {
     ])
   })
 
+  it('a change nobody pressed for goes out as such, so the server records it as the page’s', () => {
+    const made = changedTogether(board, [['view:grid', { value: true, held: true }]], false, false)
+    const [call] = send(made)
+    assert.deepStrictEqual(wireChanges(call, 'shape:'), [{ key: 'view:grid', value: true, held: 0, pressed: false }])
+  })
+
   it('a change that gave way goes on top of the kept value, from its revision; one held back by its group goes again as it is', () => {
     const made = changedTogether(
       board,

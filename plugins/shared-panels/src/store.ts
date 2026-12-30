@@ -69,6 +69,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A change no person pressed for, which the page open in their browser made on its own: an agent is told so.
+    id: '003-shared-panel-unpressed',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE shared_panel_value ADD COLUMN unpressed INTEGER NOT NULL DEFAULT 0`),
+    ),
+  },
 ]
 
 /** How long the last call of a client is known: a call sent again after this counts as a new one. */
@@ -94,6 +101,8 @@ const HeardRow = Schema.Struct({
   key: Schema.String,
   revision: Schema.Int,
   writer: Schema.String,
+  /** 1 when no person pressed for the change: the page in their browser made it. */
+  unpressed: Schema.Int,
   updated_at: Schema.Int,
 })
 export type HeardRow = typeof HeardRow.Type
@@ -334,10 +343,12 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
         // One row a statement: some SQLite hosts take only a hundred parameters in one.
         for (const [index, { key, text }] of texts.entries()) {
           revision += 1
-          yield* sql`INSERT INTO shared_panel_value (scope, owner, kind, panel, key, value, revision, client, updated_at)
-            VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${key}, ${text}, ${revision}, ${client}, ${input.at})
+          const unpressed = fresh[index]?.pressed === false ? 1 : 0
+          yield* sql`INSERT INTO shared_panel_value (scope, owner, kind, panel, key, value, revision, client, unpressed, updated_at)
+            VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${key}, ${text}, ${revision}, ${client}, ${unpressed}, ${input.at})
             ON CONFLICT (scope, owner, kind, panel, key) DO UPDATE SET
-              value = excluded.value, revision = excluded.revision, client = excluded.client, updated_at = excluded.updated_at`
+              value = excluded.value, revision = excluded.revision, client = excluded.client, unpressed = excluded.unpressed,
+              updated_at = excluded.updated_at`
           const value = fresh[index]?.value
           stored.set(key, {
             row: { key, value: text, revision, client },
@@ -461,8 +472,8 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
    */
   const changedByOthers = Effect.fn('shared-panels changed by others')(function* (input: PanelOwner & { readonly not: string; readonly each: number }) {
     return yield* Effect.flatMap(
-      sql`SELECT kind, panel, key, revision, writer, updated_at FROM (
-          SELECT kind, panel, key, revision, json_extract(client, '$[0]') AS writer, updated_at,
+      sql`SELECT kind, panel, key, revision, writer, unpressed, updated_at FROM (
+          SELECT kind, panel, key, revision, json_extract(client, '$[0]') AS writer, unpressed, updated_at,
             ROW_NUMBER() OVER (PARTITION BY kind, panel ORDER BY revision DESC) AS place
           FROM shared_panel_value WHERE scope = ${input.scope} AND owner = ${input.owner} AND json_extract(client, '$[0]') <> ${input.not}
         ) WHERE place <= ${input.each} ORDER BY kind, panel, revision DESC`,

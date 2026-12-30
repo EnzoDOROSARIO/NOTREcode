@@ -148,6 +148,22 @@ describe('the agent hears what somebody else changed', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.effect('a change nobody pressed for is told as made by the view open in that person’s browser, not by the person', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start({}, [owner({ writers: 'anyone' })])
+      yield* set(kernel, [{ key: 'title', value: 'Plan', pressed: false }])
+      const text = (yield* heard(kernel))[0]?.text ?? ''
+      assert.include(text, 'the view open in the browser of somebody changed "title"')
+      assert.notMatch(text, /(?<!the browser of) somebody changed/u, 'the person is not told as the one who changed it')
+
+      yield* TestClock.adjust('31 seconds')
+      yield* set(kernel, [{ key: 'title', value: 'Plan B' }])
+      const pressed = (yield* heard(kernel))[0]?.text ?? ''
+      assert.include(pressed, 'somebody changed "title"', 'the same person pressing is told as the person')
+      assert.notInclude(pressed, 'open in the browser')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.effect('a person’s own values are counted, not named; a new change is told at most once in 30 seconds', () =>
     Effect.gen(function* () {
       const kernel = yield* start({}, [owner({ personal: true })])

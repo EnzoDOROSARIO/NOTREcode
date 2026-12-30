@@ -13,6 +13,8 @@ interface Change {
   readonly base: number
   /** It gives way when another client changed the key since `base`. */
   readonly held: boolean
+  /** No person pressed for it: the page in this browser made it on its own, and it is recorded so. */
+  readonly unpressed?: true
   /** Why this change was refused for good: shown until the key changes again or the server has a newer value. */
   readonly refused?: string
   /** The value it was made on, which a merge compares with the kept one. */
@@ -185,7 +187,16 @@ export const changedTogether = (
   const group = together ? state.groups + 1 : undefined
   const made = changes.map(([key, change]): readonly [string, Change] => {
     const was = state.server.get(key)?.value
-    return [key, { ...change, base: revisionOf(state.server, key), ...(was === undefined ? {} : { was }), ...(group === undefined ? {} : { group }) }]
+    return [
+      key,
+      {
+        ...change,
+        base: revisionOf(state.server, key),
+        ...(was === undefined ? {} : { was }),
+        ...(group === undefined ? {} : { group }),
+        ...(pressed ? {} : { unpressed: true as const }),
+      },
+    ]
   })
   const others = (from: Changes) => new Map([...from].filter(([key]) => !keys.has(key)))
   return settle({
@@ -291,10 +302,11 @@ export const take = (state: PanelState): readonly [Call | undefined, PanelState]
 
 /** The changes of a call as the server takes them. */
 export const wireChanges = (call: Call, startsFrom: string | null) =>
-  [...call.changes].map(([key, { value, base, held }]) => ({
+  [...call.changes].map(([key, { value, base, held, unpressed }]) => ({
     key,
     ...(value === undefined ? {} : { value }),
     ...(startsFrom !== null && key.startsWith(startsFrom) ? { from: base } : held ? { held: base } : {}),
+    ...(unpressed === true ? { pressed: false as const } : {}),
   }))
 
 /**

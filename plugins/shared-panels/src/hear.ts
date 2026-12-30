@@ -75,7 +75,14 @@ const noticeText = (input: {
   const shared = burst.filter(row => !row.key.startsWith('person/'))
   const keys = [...new Set(shared.map(row => row.key))]
   const own = new Set(burst.filter(row => row.key.startsWith('person/')).map(row => row.key)).size
-  const who = [...new Set(shared.map(row => input.nameOf(row.writer)))]
+  // A change nobody pressed for was made by the page in that person's browser, and is told as the page's.
+  const who = [
+    ...new Set(
+      shared.map(row =>
+        row.unpressed === 1 ? `the ${input.kind === 'page' ? 'page' : 'view'} open in the browser of ${input.nameOf(row.writer)}` : input.nameOf(row.writer),
+      ),
+    ),
+  ]
   const more = keys.length > keysTold ? ` and ${keys.length - keysTold} more keys` : ''
   const changed = keys.length === 0 ? [] : [`${listed(who)} changed ${keys.slice(0, keysTold).map(quoted).join(', ')}${more}.`]
   const counted = own === 0 ? [] : [`${own} ${own === 1 ? 'own value of a person' : 'own values of people'} changed.`]

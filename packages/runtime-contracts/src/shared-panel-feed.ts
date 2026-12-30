@@ -152,6 +152,10 @@ const Change = Schema.Struct({
     description:
       'The revision of this key the change was made on, 0 for a new key. Needed for the keys a kind names in `startsFrom`: such a change is taken only while that revision is still the stored one, whoever changed it since, and gives way otherwise. Other keys ignore it.',
   }),
+  pressed: Schema.optionalKey(Schema.Literal(false)).annotate({
+    description:
+      "`false` when no person pressed for the change: the page open in the person's browser made it on its own. It is stored so, and an agent told of it hears that the page changed the key, not the person.",
+  }),
 })
 
 export const sharedPanelsSet = defineOperation({
