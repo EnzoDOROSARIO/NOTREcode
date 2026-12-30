@@ -671,6 +671,7 @@ whiteboard.create
 whiteboard.draw
 whiteboard.export
 whiteboard.list
+whiteboard.open
 whiteboard.read
 whiteboard.remove
 whiteboard.restore

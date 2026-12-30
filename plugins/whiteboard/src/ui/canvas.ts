@@ -9,6 +9,7 @@ import { type ComponentProps, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { boardPanelKind, whiteboardOpen, whiteboardRead } from '../contracts.ts'
 import { mergeShape } from '../merge.ts'
+import { openOrLook } from '../open-board.ts'
 
 /**
  * The Excalidraw editor bound to one board: its own chunk with React, loaded the first time a board opens, so the page
@@ -25,6 +26,8 @@ export type CanvasEvent =
   | { readonly _tag: 'Saved'; readonly revision: number }
   | { readonly _tag: 'Conflict'; readonly revision: number }
   | { readonly _tag: 'Failed'; readonly message: string }
+  /** The board opened to look at only: nothing failed, the person may not draw. */
+  | { readonly _tag: 'LookOnly'; readonly message: string }
 
 const sendDelay = Duration.millis(150)
 const shapePrefix = 'shape:'
@@ -41,6 +44,10 @@ const isFile = Schema.is(FileValue)
 
 /** The editor's own element, state and file types, as its serializer takes them. */
 type Serialized = Parameters<typeof serializeAsJSON>
+/** An editor element with the fields this canvas reads, whether or not the editor's element types resolve. */
+type EditorShape = Serialized[0][number] & { readonly id: string; readonly version: number; readonly versionNonce: number }
+/** A picture the editor holds. */
+type EditorFiles = Readonly<Record<string, { readonly mimeType: string; readonly dataURL: string }>>
 
 /** What `loadFromBlob` resolves to: Excalidraw's restored scene, handed back to the editor untouched. */
 interface RestoredScene {
@@ -101,6 +108,13 @@ const pageControlsReset = ['', '::before']
   .map(part => `.excalidraw :is(input:not([class]), textarea:not([class]), input[type="checkbox"], input[type="radio"])${part} { all: revert }`)
   .join('\n')
 
+/**
+ * A phone in view mode draws Excalidraw's own pencil to leave it (`disable-view-mode`), and no prop hides it. A board
+ * opened to look at only keeps the editor in view mode whatever that press does, so the pencil would be a dead button
+ * beside the notice saying you may not draw: hidden there by its class, and only there.
+ */
+const lookOnlyReset = '[data-board-look-only] .excalidraw .disable-view-mode { display: none }'
+
 const themeOf = (): 'light' | 'dark' => (globalThis.document?.documentElement.getAttribute('data-scheme') === 'dark' ? 'dark' : 'light')
 
 /** The editor's style element, while a board is open. */
@@ -110,7 +124,7 @@ const editorStyle = Effect.acquireRelease(
   Effect.sync(() => {
     const style = document.createElement('style')
     style.dataset['whiteboardEditor'] = ''
-    style.textContent = `${pageControlsReset}\n${editorStyles}`
+    style.textContent = `${pageControlsReset}\n${editorStyles}\n${lookOnlyReset}`
     document.head.append(style)
     return style
   }),
@@ -141,12 +155,13 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
   readonly element: globalThis.Element
   readonly emit: (event: CanvasEvent) => void
 }) {
-  const opened = yield* input.client.invoke(whiteboardOpen, { boardId: input.boardId })
+  const opened = yield* openOrLook(input.client.invoke(whiteboardOpen, { boardId: input.boardId }))
   yield* editorStyle
   if (!opened.shared) {
     const board = yield* input.client.invoke(whiteboardRead, { boardId: input.boardId })
     input.emit({ _tag: 'Loaded', title: board.board.title, revision: board.board.revision })
-    input.emit({ _tag: 'Failed', message: opened.notice ?? 'This board opens to look at only.' })
+    input.emit({ _tag: 'LookOnly', message: opened.notice ?? 'This board opens to look at only.' })
+    input.element.setAttribute('data-board-look-only', '')
     const initialData = restored(board.scene).then((scene: RestoredScene) => ({ ...scene, scrollToContent: true }))
     yield* mount(input.element, { initialData, name: board.board.title, theme: themeOf(), viewModeEnabled: true }, Effect.void)
     return
@@ -198,11 +213,12 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
   const apply = Effect.fnUntraced(function* (values: Readonly<Record<string, Schema.Json>>) {
     if (editor === undefined) return
     const hand = inHand(editor.getAppState())
-    const local = new Map(editor.getSceneElementsIncludingDeleted().map(element => [element.id, element]))
+    const local = new Map<string, EditorShape>()
+    for (const element of editor.getSceneElementsIncludingDeleted() as ReadonlyArray<EditorShape>) local.set(element.id, element)
     // SAFETY: the panel holds editor elements as JSON (`valueOf` on the server checks their id and place), and
     // `restoreElements` fills any field a stored shape lacks, as it does for a file.
     const stored = restoreElements(shapesOf(values) as unknown as Parameters<typeof restoreElements>[0], null)
-    const elements = stored.map(shape => {
+    const elements = stored.map((shape: EditorShape) => {
       const own = local.get(shape.id)
       local.delete(shape.id)
       if (own !== undefined && (hand.has(shape.id) || versionOf(own.version, own.versionNonce) === versionOf(shape.version, shape.versionNonce))) return own
@@ -315,11 +331,13 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
           known.set(id, version)
           pending.set(`${shapePrefix}${id}`, value.value)
         }
-        if (appState.viewBackgroundColor !== background) {
-          background = appState.viewBackgroundColor
-          pending.set(backgroundKey, background)
+        const color = appState.viewBackgroundColor
+        if (color !== undefined && color !== background) {
+          background = color
+          pending.set(backgroundKey, color)
         }
-        for (const [id, file] of Object.entries(editorFiles)) {
+        // SAFETY: Excalidraw's files are records of a MIME type and a data URL; its own types do not resolve on every host.
+        for (const [id, file] of Object.entries(editorFiles as EditorFiles)) {
           if (knownFiles.has(id)) continue
           knownFiles.add(id)
           Queue.offerUnsafe(files, [id, { mimeType: file.mimeType, dataURL: file.dataURL }])

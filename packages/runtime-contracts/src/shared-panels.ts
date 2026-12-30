@@ -48,6 +48,8 @@ const SharedPanelKind = Schema.Struct({
   limits: PanelLimits,
   /** The start of the keys whose changes name the revision they were made on (`from`); null when no key does. */
   startsFrom: Schema.NullOr(Schema.NonEmptyString),
+  /** What becomes of a thread's panels when the thread is deleted for good: `removed`, or moved to the installation. */
+  whenThreadGoes: Schema.Literals(['removed', 'installation']),
 })
 
 export const sharedPanelsKinds = defineOperation({
@@ -145,6 +147,11 @@ export const sharePanel = (options: {
    */
   readonly startsFrom?: string
   /**
+   * What becomes of a thread's panels of this kind when the thread is deleted for good: `removed` (the default), or
+   * `installation`, for a thing that outlives its thread, such as a board; then only who manages the installation reaches it.
+   */
+  readonly whenThreadGoes?: 'removed' | 'installation'
+  /**
    * Which panel an id stands for: the id itself when absent, `undefined` while nothing stands behind it. Call
    * `SharedPanels.refresh` after its answer changed. It never calls `sharedPanels.set`, which waits for this answer.
    */
@@ -156,6 +163,7 @@ export const sharePanel = (options: {
     writers: options.writers ?? ('people' as const),
     limits: { ...defaultLimits, ...options.limits },
     startsFrom: options.startsFrom ?? null,
+    whenThreadGoes: options.whenThreadGoes ?? ('removed' as const),
   }
   const resolve: Resolve = options.resolve ?? (input => Effect.succeed({ panel: input.id }))
   const { value } = options

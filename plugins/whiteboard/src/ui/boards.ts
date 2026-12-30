@@ -9,6 +9,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { Notice } from '@notrecode/web-plugin/notice'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
@@ -41,6 +42,7 @@ export const BoardsMessage = UiSchema.TaggedEnum({
   CanvasSaved: {},
   CanvasConflict: {},
   Failed: { message: Schema.String },
+  CanvasLookOnly: { message: Schema.String },
 })
 type BoardsMessage = typeof BoardsMessage.Type
 
@@ -123,6 +125,7 @@ const messageOf = (event: CanvasEvent): BoardsMessage =>
     Saved: () => BoardsMessage.CanvasSaved(),
     Conflict: () => BoardsMessage.CanvasConflict(),
     Failed: failure => BoardsMessage.Failed({ message: failure.message }),
+    LookOnly: notice => BoardsMessage.CanvasLookOnly({ message: notice.message }),
   })
 
 /** Excalidraw on the board, while its host element is on the page: React and the editor load here, on first open. */
@@ -141,9 +144,15 @@ export const BoardCanvas = Mount.makeStream('WhiteboardCanvas', { args: { boardI
   ),
 )
 
-const Status = Schema.Literals(['loading', 'saved', 'saving', 'conflict'])
+const Status = Schema.Literals(['loading', 'saved', 'saving', 'conflict', 'look-only'])
 type Status = typeof Status.Type
-const statusWords = { loading: 'Opening…', saved: 'Saved', saving: 'Saving…', conflict: 'Changed elsewhere' } satisfies Record<Status, string>
+const statusWords = {
+  loading: 'Opening…',
+  saved: 'Saved',
+  saving: 'Saving…',
+  conflict: 'Changed elsewhere',
+  'look-only': 'Look only',
+} satisfies Record<Status, string>
 
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', height: '100%', minHeight: 0 }),
@@ -177,6 +186,8 @@ const BoardsModel = Schema.Struct({
   generation: Schema.Number,
   status: Status,
   error: Schema.String,
+  /** Why this board only shows: a warning, never the error line, since nothing failed. */
+  notice: Schema.String,
   busy: Schema.Boolean,
 })
 type BoardsModel = typeof BoardsModel.Type
@@ -276,6 +287,7 @@ const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
           : [],
       ),
       model.error === '' ? [] : PanelParts.error(h, { message: model.error }),
+      model.notice === '' ? [] : Notice.view(h, { tone: 'warning', marker: 'board-look-only', text: model.notice, actions: [] }),
       h.div
         .key(`${model.openId}:${String(model.generation)}`)
         .attr('data-board-canvas', '')
@@ -287,23 +299,31 @@ const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
 )
 
 export const BoardsNoDeps = BoardsDef.make({
-  init: $ => $.set({ boards: [], title: '', openId: '', openTitle: '', generation: 0, status: 'loading', error: '', busy: true }).run(LoadBoards.make({})),
+  init: $ =>
+    $.set({ boards: [], title: '', openId: '', openTitle: '', generation: 0, status: 'loading', error: '', notice: '', busy: true }).run(LoadBoards.make({})),
   update: {
     Loaded: ($, { boards }) => $.evolve({ boards: [...boards], busy: false, error: '' }),
     TypedTitle: ($, { value }) => $.evolve({ title: value }),
     ClickedCreate: $ => ($.model.title.trim() === '' ? $ : $.evolve({ busy: true, error: '' }).run(CreateBoard.make({ title: $.model.title.trim() }))),
     Created: ($, { board }) =>
-      $.evolve({ boards: [board, ...$.model.boards], title: '', busy: false, openId: board.id, openTitle: board.title, status: 'loading', error: '' }).emit(
-        IslandEvents.TitleChanged({ title: board.title }),
-      ),
+      $.evolve({
+        boards: [board, ...$.model.boards],
+        title: '',
+        busy: false,
+        openId: board.id,
+        openTitle: board.title,
+        status: 'loading',
+        error: '',
+        notice: '',
+      }).emit(IslandEvents.TitleChanged({ title: board.title })),
     ClickedOpen: ($, { id }) => {
       const board = $.model.boards.find(candidate => candidate.id === id)
       return board === undefined
         ? $
-        : $.evolve({ openId: id, openTitle: board.title, status: 'loading', error: '' }).emit(IslandEvents.TitleChanged({ title: board.title }))
+        : $.evolve({ openId: id, openTitle: board.title, status: 'loading', error: '', notice: '' }).emit(IslandEvents.TitleChanged({ title: board.title }))
     },
     ClickedBack: $ =>
-      $.evolve({ openId: '', openTitle: '', error: '', busy: true })
+      $.evolve({ openId: '', openTitle: '', error: '', notice: '', busy: true })
         .emit(IslandEvents.TitleChanged({ title: '' }))
         .run(LoadBoards.make({})),
     ClickedRemove: ($, { id }) => {
@@ -313,12 +333,13 @@ export const BoardsNoDeps = BoardsDef.make({
     CancelledRemove: $ => $,
     ClickedRemoveConfirmed: ($, { id }) => $.evolve({ busy: true, error: '' }).run(RemoveBoard.make({ id })),
     Removed: ($, { id }) => $.evolve({ boards: $.model.boards.filter(board => board.id !== id), busy: false }),
-    ClickedReload: $ => $.evolve({ generation: $.model.generation + 1, status: 'loading', error: '' }),
+    ClickedReload: $ => $.evolve({ generation: $.model.generation + 1, status: 'loading', error: '', notice: '' }),
     CanvasLoaded: ($, { title }) => $.evolve({ openTitle: title, status: 'saved' }),
     CanvasSaving: $ => $.evolve({ status: 'saving' }),
     CanvasSaved: $ => $.evolve({ status: 'saved', error: '' }),
     CanvasConflict: $ => $.evolve({ status: 'conflict' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    CanvasLookOnly: ($, { message }) => $.evolve({ status: 'look-only', notice: message }),
   },
   view: (h, model) => (model.openId === '' ? listView(h, model) : boardView(h, model)),
 })

@@ -84,7 +84,7 @@
         {
           "kind": "system",
           "file": "plugins/whiteboard/test/export-dialog.system.test.ts",
-          "test": "draws the export dialog with the editor’s controls alone, names the file after the board, and saves a drawn shape"
+          "test": "draws the export dialog with the editor’s controls alone, names the file after the board, and shares a drawn shape with a second browser"
         },
         {
           "kind": "screenshot",

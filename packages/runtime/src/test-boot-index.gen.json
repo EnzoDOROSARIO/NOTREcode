@@ -2780,7 +2780,7 @@
     "threads.mute": ["mcp","members","policies","self-improve","tracing"],
     "threads.personWaits": ["browser-use","members","policies","relay","tracing"],
     "threads.placementFacts": ["agent-loop","browser-use","delegation","members","policies","reviews","tracing","triggers"],
-    "threads.purge": ["agent-browser","artifacts","browser-use","device-cockpit","drafts","mcp","members","policies","pr-cockpit","relay","self-improve","sessions","shared-panels","tools","tracing"],
+    "threads.purge": ["agent-browser","artifacts","browser-use","device-cockpit","drafts","mcp","members","policies","pr-cockpit","relay","self-improve","sessions","shared-panels","tools","tracing","whiteboard"],
     "threads.purgeable": ["policies","tracing"],
     "threads.purged": ["policies","tracing"],
     "threads.readable": ["members","policies","tracing"],

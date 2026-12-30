@@ -1394,14 +1394,17 @@ meaning, a ready open model on the user's own machine, no training. The row is S
 
 From the comparison with Pi Roam, [the plan](work/pages-that-remember.md):
 
-| Item                                                         | Status   | Why                                                                                    | Date       |
-| ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------------------- | ---------- |
-| Faces on a page, and guests on it                            | DEFERRED | Waits for a month of kept values: worth it only if pages are opened again (`pgface4d`) | 2026-12-27 |
-| The whiteboard saved per shape and followed live             | DEFERRED | Same check, or somebody who draws with others (`pgdraw5e`)                             | 2026-12-27 |
-| A page that saves a file                                     | DEFERRED | The agent hands over files with `artifacts.deliver`                                    | 2026-12-27 |
-| A vote on a page that counts per person                      | DEFERRED | A page's script can write without a press, so the server has to own such keys          | 2026-12-27 |
-| Backups on a schedule from one switch                        | DEFERRED | A trigger that calls `installation.backup` does it today                               | 2026-12-27 |
-| Tools and skills switched per thread, a translated interface | DEFERRED | Nobody asked                                                                           | 2026-12-27 |
+| Item                                                         | Status   | Why                                                                                         | Date       |
+| ------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------- | ---------- |
+| Faces on a page, and guests on it                            | DEFERRED | Waits for a month of kept values: worth it only if pages are opened again (`pgface4d`)      | 2026-12-27 |
+| The whiteboard saved per shape and followed live             | DEFERRED | Same check, or somebody who draws with others (`pgdraw5e`)                                  | 2026-12-27 |
+| A page that saves a file                                     | DEFERRED | The agent hands over files with `artifacts.deliver`                                         | 2026-12-27 |
+| A vote on a page that counts per person                      | DEFERRED | A page's script can write without a press, so the server has to own such keys               | 2026-12-27 |
+| Backups on a schedule from one switch                        | DEFERRED | A trigger that calls `installation.backup` does it today                                    | 2026-12-27 |
+| Tools and skills switched per thread, a translated interface | DEFERRED | Nobody asked                                                                                | 2026-12-27 |
+| An agent's `draw` sent again does not draw twice             | DEFERRED | Left out of the first `draw` through the panel; a repeat draws again, as today (`pgdemp3k`) | 2026-12-30 |
+| Shapes that share a place get distinct ones by one rule      | DEFERRED | Drawn by place, then id, which is stable; the repair comes after slice 2 (`pgsame7x`)       | 2026-12-30 |
+| The board list shows a shared board's own revision and count | DEFERRED | `read` gives them; the list keeps the row's until after slice 2 (`pgrvsn4b`)                | 2026-12-30 |
 
 ## Network traffic (2026-12-23)
 

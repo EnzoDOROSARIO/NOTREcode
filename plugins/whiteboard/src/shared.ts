@@ -1,9 +1,24 @@
 import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
+import { type SharedPanelEntry, sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { sharedPanelsSeed, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { generateNKeysBetween } from '@excalidraw/fractional-indexing'
-import { Effect, Equal, Schema } from 'effect'
-import { BoardDeleted, boardPanelKind, BoardStorageFailure, type BoardSummary, type Scene } from './contracts.ts'
+import { Clock, Data, Effect, Equal, Option, Random, Schema, Stream } from 'effect'
+import {
+  BoardDeleted,
+  BoardInputInvalid,
+  boardPanelKind,
+  BoardStorageFailure,
+  type BoardSummary,
+  type boardNotFound,
+  type Scene,
+  shapeRefused,
+  StaleBoardRevision,
+  type whiteboardDraw,
+  type whiteboardUpdate,
+} from './contracts.ts'
+import { SceneModel } from './scene.ts'
 import type { StoredBoard } from './store.ts'
 
 /**
@@ -112,14 +127,37 @@ const sceneOfValues = Effect.fn('whiteboard scene of values')(function* (values:
   return scene
 })
 
-/** A board's drawing from its panel, for `whiteboard.read` and `whiteboard.export`. */
-const sharedScene = (board: BoardSummary) => Effect.flatMap(valuesOfBoard(board), sceneOfValues)
+/** Every entry of a board's panel with the revision that set it: the first answer of its feed. */
+const entriesOfBoard = Effect.fn('whiteboard shared entries')(function* (board: BoardSummary) {
+  const kernel = yield* Kernel
+  if (!(yield* isLoaded(kernel, sharedPanelsWatch.id))) return yield* needsPanels()
+  const first = yield* kernel.stream(sharedPanelsWatch, { ...ownerOfBoard(board), kind: boardPanelKind, id: board.id }).pipe(
+    Stream.runHead,
+    Effect.mapError(error => storageFailure(`the drawing of this whiteboard could not be read (${error._tag})`, 'try again; the drawing is unchanged')),
+  )
+  const entries: ReadonlyArray<SharedPanelEntry> = Option.match(first, { onNone: () => [], onSome: element => element.entries })
+
+  return entries
+})
+
+/** The board's revision is its panel's: the newest change of any key, 0 for none. */
+const revisionOf = (entries: ReadonlyArray<SharedPanelEntry>) => entries.reduce((newest, entry) => Math.max(newest, entry.revision), 0)
+
+const valuesOfEntries = (entries: ReadonlyArray<SharedPanelEntry>) =>
+  Object.fromEntries(entries.flatMap(entry => (entry.value === undefined ? [] : [[entry.key, entry.value] as const])))
+
+/** A board's drawing from its panel and the panel's revision, for `whiteboard.read` and `whiteboard.export`. */
+const sharedScene = Effect.fn('whiteboard shared scene')(function* (board: BoardSummary) {
+  const entries = yield* entriesOfBoard(board)
+
+  return { scene: yield* sceneOfValues(valuesOfEntries(entries)), revision: revisionOf(entries) }
+})
 
 /**
  * Each shape keeps its place in the drawing order. Where one has none, or the order they have is not the order of
  * the elements, every shape gets a new place in the order of the elements, which is the order Excalidraw draws.
  */
-const withPlaces = (elements: ReadonlyArray<Record<string, Schema.Json>>) => {
+const withPlaces = (elements: ReadonlyArray<Record<string, Schema.Json>>): ReadonlyArray<Record<string, Schema.Json>> => {
   const places = elements.map(element => element['index'])
   const ordered = places.every((place, at) => typeof place === 'string' && (at === 0 || String(places[at - 1]) < place))
   if (ordered) return elements
@@ -158,7 +196,10 @@ const valuesOfScene = Effect.fn('whiteboard values of scene')(function* (board: 
         })
         .pipe(
           Effect.mapError(error =>
-            storageFailure(`a picture of this whiteboard could not be kept (${error.message})`, 'hint' in error ? error.hint : 'open the board again to retry'),
+            storageFailure(
+              `a picture of this whiteboard could not be kept (${error.message})`,
+              ('hint' in error ? error.hint : undefined) ?? 'open the board again to retry',
+            ),
           ),
           Effect.map(stored => [{ key: `${filePrefix}${id}`, value: { artifact: stored.id, mimeType } }]),
         )
@@ -172,12 +213,12 @@ const valuesOfScene = Effect.fn('whiteboard values of scene')(function* (board: 
   return values
 })
 
+type BoardNotFound = ReturnType<typeof boardNotFound>
+
 /** What the boards store gives the copy. */
-export interface Boards {
-  readonly original: (
-    boardId: string,
-  ) => Effect.Effect<StoredBoard & { readonly scene: Scene | undefined }, BoardStorageFailure | { readonly _tag: 'BoardNotFound' }>
-  readonly markCopied: (boardId: string) => Effect.Effect<BoardSummary, BoardStorageFailure | { readonly _tag: 'BoardNotFound' }>
+interface Boards {
+  readonly original: (boardId: string) => Effect.Effect<StoredBoard & { readonly scene: Scene | undefined }, BoardStorageFailure | BoardNotFound>
+  readonly markCopied: (boardId: string) => Effect.Effect<BoardSummary, BoardStorageFailure | BoardNotFound>
 }
 
 const lookOnly = (reason: string) => ({ shared: false, notice: `This board opens to look at only: ${reason}` })
@@ -209,8 +250,9 @@ const openBoard = (boards: Boards) =>
     const copied = yield* Effect.result(copy)
     if (copied._tag === 'Failure') {
       const error = copied.failure
-      const reason = 'message' in error ? error.message : error._tag
-      return { board: found.summary, ...owner, ...lookOnly(`its drawing could not be copied to be drawn together (${reason}). Try again.`) }
+      const told = 'hint' in error ? error.hint : undefined
+      const hint = told === undefined ? 'Try again.' : `${told.charAt(0).toUpperCase()}${told.slice(1)}.`
+      return { board: found.summary, ...owner, ...lookOnly(`its drawing could not be copied to be drawn together (${error.message}). ${hint}`) }
     }
     if (!copied.success)
       return { board: found.summary, ...owner, ...lookOnly('the copy made to draw it together does not match the original, which stays as it was. Try again.') }
@@ -228,6 +270,7 @@ const boardPanel = (stored: (boardId: string) => Effect.Effect<StoredBoard | und
     plugin: 'whiteboard',
     writers: 'anyone',
     startsFrom: shapePrefix,
+    whenThreadGoes: 'installation',
     value: valueOf,
     limits: { keys: 20_000, valueBytes: 1_000_000, totalBytes: 8_000_000 },
     resolve: ({ thread, project, id }) =>
@@ -239,9 +282,265 @@ const boardPanel = (stored: (boardId: string) => Effect.Effect<StoredBoard | und
       }),
   })
 
-/** What the whiteboard plugin needs of a board drawn together: its drawing read back, its first open, its panel. */
+type Element = Record<string, Schema.Json>
+type StoredShape = { readonly element: Element; readonly revision: number }
+type DrawInput = typeof whiteboardDraw.input.Type
+type UpdateInput = typeof whiteboardUpdate.input.Type
+
+/** Changes one `sharedPanels.set` takes. */
+const changeLimit = 500
+/** Times `draw` reads the board and tries again when a shape it ties an arrow to changed meanwhile. */
+const drawAttempts = 3
+
+/** The shapes of the panel by id, each with the revision that set it. */
+const shapesOf = (entries: ReadonlyArray<SharedPanelEntry>) => {
+  const shapes = new Map<string, StoredShape>()
+  for (const entry of entries) {
+    if (entry.key.startsWith(shapePrefix) && isElement(entry.value))
+      shapes.set(entry.key.slice(shapePrefix.length), { element: entry.value, revision: entry.revision })
+  }
+
+  return shapes
+}
+
+const inOrder = (shapes: ReadonlyMap<string, StoredShape>) => [...shapes.values()].map(shape => shape.element).toSorted(orderOf)
+
+/** A shape by its id and, when it has one, its text or its label's, so a person knows which it is. */
+const nameOf = (id: string, elements: ReadonlyArray<Element>) => {
+  const own = elements.find(element => element['id'] === id)
+  const text = own?.['type'] === 'text' ? own['text'] : elements.find(element => element['containerId'] === id && element['type'] === 'text')?.['text']
+  return typeof text === 'string' && text !== '' ? `${id} ("${text}")` : id
+}
+
+/** `count` places in the drawing order after every shape there is, as Excalidraw gives them. */
+const placesAfter = (elements: ReadonlyArray<Element>, count: number) =>
+  Effect.try({
+    try: () =>
+      count === 0
+        ? []
+        : generateNKeysBetween(
+            elements.reduce<string | null>((last, element) => {
+              const place = element['index']
+              return typeof place === 'string' && (last === null || place > last) ? place : last
+            }, null),
+            null,
+            count,
+          ),
+    catch: cause =>
+      storageFailure(
+        `a shape of this whiteboard has a place in the drawing order that cannot be read, so nothing was changed (${cause instanceof Error ? cause.message : String(cause)})`,
+        'open the board in the Whiteboards panel and move its shapes once; then retry',
+      ),
+  })
+
+/** Excalidraw draws a shape anew only when its version moves, so every shape the server changes gets a new one. */
+const bumped = Effect.fnUntraced(function* (element: Element, now: number) {
+  const version = element['version']
+  const next = {
+    ...element,
+    version: (typeof version === 'number' ? version : 0) + 1,
+    versionNonce: yield* Random.nextIntBetween(1, 2 ** 31),
+    updated: now,
+  } satisfies Element
+
+  return next
+})
+
+type Change = { readonly key: string; readonly value: Schema.Json; readonly from?: number }
+
+/** One call that changes the panel all or nothing, as one connection of its own. */
+const writeTogether = Effect.fn('whiteboard shared write')(function* (
+  board: BoardSummary,
+  changes: ReadonlyArray<Change>,
+  write: { readonly client: string; readonly count: number },
+) {
+  const kernel = yield* Kernel
+  if (!(yield* isLoaded(kernel, sharedPanelsSet.id))) return yield* needsPanels()
+  if (changes.length > changeLimit)
+    return yield* new BoardInputInvalid({
+      message: `this call changes ${String(changes.length)} shapes and settings, more than the ${String(changeLimit)} one call can`,
+      hint: 'split it into smaller calls',
+    })
+
+  return yield* kernel
+    .invoke(sharedPanelsSet, { ...ownerOfBoard(board), kind: boardPanelKind, id: board.id, changes, together: true, write })
+    .pipe(
+      Effect.mapError(error =>
+        storageFailure(
+          `the drawing of this whiteboard could not be changed (${error.message})`,
+          ('hint' in error ? error.hint : undefined) ?? 'try again; the drawing is unchanged',
+        ),
+      ),
+    )
+})
+
+/** The keys of a call whose change gave way: another one was stored on them since the revision it was made on. */
+const gaveWay = (
+  changes: ReadonlyArray<Change>,
+  answer: { readonly changes: ReadonlyArray<{ readonly saved: boolean; readonly entry: SharedPanelEntry }> },
+) => {
+  if (answer.changes.every(answered => answered.saved)) return []
+  const moved = changes.flatMap((change, at) => {
+    const answered = answer.changes[at]
+    return change.from !== undefined && answered !== undefined && answered.entry.revision !== change.from ? [change.key] : []
+  })
+  // Nothing was saved: name what gave way, or every shape of the call when the store did not say which.
+  const named = moved.length > 0 ? moved : changes.filter(change => change.from !== undefined).map(change => change.key)
+  return named.map(key => key.slice(shapePrefix.length))
+}
+
+const summaryAfter = Effect.fnUntraced(function* (
+  board: BoardSummary,
+  revision: number,
+  answer: { readonly changes: ReadonlyArray<{ readonly entry: SharedPanelEntry }> },
+  elements: ReadonlyArray<Element>,
+) {
+  const now = yield* Clock.currentTimeMillis
+  const summary: BoardSummary = {
+    ...board,
+    revision: answer.changes.reduce((newest, change) => Math.max(newest, change.entry.revision), revision),
+    elementCount: SceneModel.liveCount(elements),
+    updatedAt: now,
+  }
+
+  return summary
+})
+
+const stale = (currentRevision: number, names: ReadonlyArray<string>) =>
+  new StaleBoardRevision({
+    currentRevision,
+    message:
+      names.length === 0
+        ? `this whiteboard changed since it was read (now revision ${String(currentRevision)})`
+        : `these shapes changed since they were read, so nothing was changed: ${names.join(', ')} (the board is at revision ${String(currentRevision)})`,
+    hint: 'read the board again and reapply the change to the current shapes',
+  })
+
+class ShapesMoved extends Data.TaggedError('ShapesMoved')<{ readonly names: ReadonlyArray<string> }> {}
+
+/**
+ * `whiteboard.draw` on a board drawn together: each new shape gets a place after the last one, and the shapes an
+ * arrow ties to change with it, from the revision that was read, all in one call. When one of them changed meanwhile,
+ * it reads again, three times at most, then changes nothing and names them.
+ */
+const drawShared = Effect.fn('whiteboard shared draw')(function* (board: BoardSummary, input: DrawInput) {
+  const client = `whiteboard-${WallClock.randomId()}`
+  let count = 0
+  const attempt = Effect.gen(function* () {
+    const entries = yield* entriesOfBoard(board)
+    const revision = revisionOf(entries)
+    if (input.expectedRevision !== undefined && revision !== input.expectedRevision) return yield* stale(revision, [])
+    const stored = shapesOf(entries)
+    const taken = input.shapes.find(shape => shape.id !== undefined && stored.has(shape.id))?.id
+    if (taken !== undefined) return yield* shapeRefused({ _tag: 'DuplicateId', id: taken })
+    const existing = inOrder(stored)
+    const now = yield* Clock.currentTimeMillis
+    const drawn = yield* SceneModel.draw({ existing, shapes: input.shapes, now }).pipe(Effect.mapError(shapeRefused))
+    const added = drawn.elements.slice(existing.length)
+    const tied = drawn.elements.slice(0, existing.length).filter((element, at) => element !== existing[at])
+    const places = yield* placesAfter(existing, added.length)
+    const changes: ReadonlyArray<Change> = [
+      ...(yield* Effect.forEach(tied, element =>
+        Effect.map(bumped(element, now), value => ({
+          key: `${shapePrefix}${String(element['id'])}`,
+          value,
+          from: stored.get(String(element['id']))?.revision ?? 0,
+        })),
+      )),
+      ...added.map((element, at) => ({ key: `${shapePrefix}${String(element['id'])}`, value: { ...element, index: places[at] ?? null }, from: 0 })),
+    ]
+    count += 1
+    const answer = yield* writeTogether(board, changes, { client, count })
+    const moved = gaveWay(changes, answer)
+    if (moved.length > 0) return yield* new ShapesMoved({ names: moved.map(id => nameOf(id, drawn.elements)) })
+
+    return { board: yield* summaryAfter(board, revision, answer, drawn.elements), ids: drawn.ids }
+  })
+
+  return yield* attempt.pipe(
+    Effect.retry({ times: drawAttempts - 1, while: error => error._tag === 'ShapesMoved' }),
+    Effect.catchTag('ShapesMoved', error =>
+      Effect.fail(
+        new BoardInputInvalid({
+          message: `these shapes kept changing while the drawing was added, so nothing was drawn: ${error.names.join(', ')}`,
+          hint: 'read the board again and draw once they are let go',
+        }),
+      ),
+    ),
+  )
+})
+
+/**
+ * `whiteboard.update` on a board drawn together: it changes the shapes it is given and marks removed the ids it is
+ * given, each from the revision it was read at; when one of them changed since, the whole call is refused with their names.
+ */
+const updateShared = Effect.fn('whiteboard shared update')(function* (board: BoardSummary, input: UpdateInput) {
+  const entries = yield* entriesOfBoard(board)
+  const revision = revisionOf(entries)
+  const stored = shapesOf(entries)
+  const existing = inOrder(stored)
+  const given = input.elements ?? []
+  const removed = input.remove ?? []
+  const ids = given.map(element => element['id'])
+  const unnamed = ids.findIndex(id => typeof id !== 'string' || id === '')
+  if (unnamed !== -1)
+    return yield* new BoardInputInvalid({
+      message: `element ${String(unnamed + 1)} has no \`id\``,
+      hint: 'give every element its id, as whiteboard.read returns it',
+    })
+  const named = [...ids.map(String), ...removed]
+  const twice = named.find((id, at) => named.indexOf(id) !== at)
+  if (twice !== undefined)
+    return yield* new BoardInputInvalid({ message: `the shape ${twice} is named twice in this call`, hint: 'change or remove each shape once per call' })
+  const missing = removed.find(id => !stored.has(id))
+  if (missing !== undefined) return yield* shapeRefused({ _tag: 'UnknownShape', id: missing })
+  const changedSince = named.filter(id => (stored.get(id)?.revision ?? 0) > input.expectedRevision)
+  if (changedSince.length > 0)
+    return yield* stale(
+      revision,
+      changedSince.map(id => nameOf(id, existing)),
+    )
+
+  const now = yield* Clock.currentTimeMillis
+  const fresh = given.filter(element => typeof element['index'] !== 'string' && !stored.has(String(element['id'])))
+  const places = yield* placesAfter(existing, fresh.length)
+  const freshPlace = new Map(fresh.map((element, at) => [String(element['id']), places[at] ?? null]))
+  const changed = yield* Effect.forEach(given, element => {
+    const id = String(element['id'])
+    const before = stored.get(id)
+    const index = typeof element['index'] === 'string' ? element['index'] : (before?.element['index'] ?? freshPlace.get(id) ?? null)
+    return Effect.map(bumped({ ...element, index }, now), value => ({ key: `${shapePrefix}${id}`, value, from: before?.revision ?? 0 }))
+  })
+  const gone = yield* Effect.forEach(
+    removed.flatMap(id => {
+      const before = stored.get(id)
+      return before === undefined ? [] : [{ id, before }]
+    }),
+    ({ id, before }) =>
+      Effect.map(bumped({ ...before.element, isDeleted: true }, now), value => ({ key: `${shapePrefix}${id}`, value, from: before.revision })),
+  )
+  const settings = yield* valuesOfScene(board, { elements: [], appState: input.appState ?? {}, files: input.files ?? {} })
+  const changes: ReadonlyArray<Change> = [...changed, ...gone, ...settings]
+  const after = new Map(existing.map(element => [String(element['id']), element]))
+  for (const change of [...changed, ...gone]) if (isElement(change.value)) after.set(change.key.slice(shapePrefix.length), change.value)
+  if (changes.length === 0) return yield* summaryAfter(board, revision, { changes: [] }, [...after.values()])
+
+  const answer = yield* writeTogether(board, changes, { client: `whiteboard-${WallClock.randomId()}`, count: 1 })
+  const moved = gaveWay(changes, answer)
+  if (moved.length > 0)
+    return yield* stale(
+      revisionOf(answer.changes.map(change => change.entry)),
+      moved.map(id => nameOf(id, existing)),
+    )
+
+  return yield* summaryAfter(board, revision, answer, [...after.values()])
+})
+
+/** What the whiteboard plugin needs of a board drawn together: its drawing read and changed, its first open, its panel. */
 export class SharedBoard {
   static readonly scene = sharedScene
+  static readonly draw = drawShared
+  static readonly update = updateShared
   static readonly open = openBoard
   static readonly panel = boardPanel
 }

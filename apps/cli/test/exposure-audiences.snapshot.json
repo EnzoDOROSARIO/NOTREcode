@@ -636,6 +636,7 @@
     "web.origins",
     "web.publicOrigin",
     "webmcp.page",
+    "whiteboard.open",
     "workspace.root",
     "workspaces.base",
     "workspaces.diff",

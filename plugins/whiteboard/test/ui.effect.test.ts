@@ -144,6 +144,30 @@ describe('Whiteboards panel', () => {
     }),
   )
 
+  it.effect('scene: a board you may only look at says so as a warning, with Look only in the corner, never as an error', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BoardsNoDeps, {})
+      listed(s, [auth])
+        .click(Locator.attr('data-board-action', 'open'))
+        .emitted(IslandEvents.TitleChanged({ title: 'Auth flow' }))
+        .mounted(BoardCanvas, { _tag: 'Loaded', title: 'Auth flow', revision: 1 })
+        .mounted(BoardCanvas, { _tag: 'LookOnly', message: 'You may look at this board, not draw on it.' })
+        .expect(Locator.attr('data-board-status'))
+        .toHaveText('Look only')
+        .expect(Locator.attr('data-notice-tone', 'warning'))
+        .toHaveText('You may look at this board, not draw on it.')
+        .expect(Locator.attr('data-boards-error'))
+        .toBeAbsent()
+        .expect(Locator.attr('role', 'alert'))
+        .toBeAbsent()
+        .click(Locator.attr('data-board-action', 'back'))
+        .emitted(IslandEvents.TitleChanged({ title: '' }))
+        .resolve(LoadBoards, BoardsMessage.Loaded({ boards: [auth] }))
+        .expect(Locator.attr('data-notice-tone'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: two panels keep their own open board and half-typed title', () =>
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(BoardsNoDeps, {})

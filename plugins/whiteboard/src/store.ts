@@ -1,7 +1,7 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Migration } from '@notrecode/storage'
-import { Clock, Effect, Schema } from 'effect'
+import { Array, Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'
 import {
@@ -13,6 +13,7 @@ import {
   BoardSummary,
   type Scene,
   Scene as SceneSchema,
+  shapeRefused,
   StaleBoardRevision,
   type whiteboardCreate,
   type whiteboardDraw,
@@ -63,7 +64,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The threads whose deletion for good started and did not say yet how it ended (`followThreadPurge`).
+    id: '003-whiteboard-purging',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE TABLE whiteboard_purging (thread TEXT NOT NULL PRIMARY KEY)`)),
+  },
 ]
+
+const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
 
 const Row = Schema.Struct({
   id: Schema.String,
@@ -138,17 +146,26 @@ export interface StoredBoard {
   readonly copied: boolean
 }
 
-const drawnTogether = () =>
+const justShared = () =>
   new BoardInputInvalid({
-    message: 'this whiteboard is drawn together in its panel now, and this version cannot change it from here',
-    hint: 'open it in the Whiteboards panel and change it there',
+    message: 'this whiteboard was opened to be drawn together while the change was under way, so nothing was changed',
+    hint: 'send the change again; it goes to the drawing everyone sees',
   })
 
-export const makeBoards = Effect.fnUntraced(function* (options: {
-  readonly maxSceneBytes: number
-  /** The drawing of a board that was copied into its shared panel. */
-  readonly sharedScene: (board: BoardSummary) => Effect.Effect<Scene, BoardStorageFailure, Kernel>
-}) {
+type WriteRefusal = BoardInputInvalid | StaleBoardRevision | BoardStorageFailure
+
+/** What a board copied into its shared panel is read and changed through (`shared.ts`). */
+export interface SharedWrites {
+  /** Its drawing, and the revision of its panel, which is the board's. */
+  readonly scene: (board: BoardSummary) => Effect.Effect<{ readonly scene: Scene; readonly revision: number }, BoardStorageFailure, Kernel>
+  readonly draw: (
+    board: BoardSummary,
+    input: DrawInput,
+  ) => Effect.Effect<{ readonly board: BoardSummary; readonly ids: ReadonlyArray<string> }, WriteRefusal, Kernel>
+  readonly update: (board: BoardSummary, input: UpdateInput) => Effect.Effect<BoardSummary, WriteRefusal, Kernel>
+}
+
+export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSceneBytes: number; readonly shared: SharedWrites }) {
   const sql = yield* SqlClient.SqlClient
 
   const encodeBounded = Effect.fnUntraced(function* (scene: Scene) {
@@ -185,7 +202,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: {
   const checkedForWrite = Effect.fnUntraced(function* (id: string, expectedRevision: number | undefined) {
     const row = yield* load(id)
     if (row.deleted_at !== null) return yield* deleted()
-    if (row.copied_at !== null) return yield* drawnTogether()
+    if (row.copied_at !== null) return yield* justShared()
     if (expectedRevision !== undefined && row.revision !== expectedRevision) return yield* stale(row.revision)
 
     return { row, scene: yield* decodeScene(row.scene_json) }
@@ -216,28 +233,27 @@ export const makeBoards = Effect.fnUntraced(function* (options: {
   const read = Effect.fn('whiteboard read')(function* (input: { readonly boardId: string }) {
     const row = yield* load(input.boardId)
     const summary = yield* summaryOf(row)
-    const scene = row.copied_at === null ? yield* decodeScene(row.scene_json) : yield* options.sharedScene(summary)
-    const board: Board = { board: summary, scene, texts: SceneModel.texts(scene.elements) }
+    if (row.copied_at === null) {
+      const scene = yield* decodeScene(row.scene_json)
+      const board: Board = { board: summary, scene, texts: SceneModel.texts(scene.elements) }
+      return board
+    }
+    const shared = yield* options.shared.scene(summary)
+    const board: Board = {
+      board: { ...summary, revision: shared.revision, elementCount: SceneModel.liveCount(shared.scene.elements) },
+      scene: shared.scene,
+      texts: SceneModel.texts(shared.scene.elements),
+    }
 
     return board
   }, asStorageFailure)
-
-  const invalidShape = (failure: { readonly _tag: 'UnknownEndpoint' | 'DuplicateId'; readonly id: string }) =>
-    new BoardInputInvalid(
-      failure._tag === 'UnknownEndpoint'
-        ? {
-            message: `no shape with id ${failure.id} is on the board or earlier in this call`,
-            hint: 'give the target shape an `id` (or read the board for existing ids), or pass a point {x, y}',
-          }
-        : { message: `a shape with id ${failure.id} is already on the board`, hint: 'pick another id, or omit it to have one minted' },
-    )
 
   const create = Effect.fn('whiteboard create')(function* (input: CreateInput) {
     const scope = (yield* CurrentInvocation).scope
     const project = input.project ?? scope.project ?? null
     const thread = input.thread ?? scope.thread ?? null
     const now = yield* Clock.currentTimeMillis
-    const drawn = yield* SceneModel.draw({ existing: input.elements ?? [], shapes: input.shapes ?? [], now }).pipe(Effect.mapError(invalidShape))
+    const drawn = yield* SceneModel.draw({ existing: input.elements ?? [], shapes: input.shapes ?? [], now }).pipe(Effect.mapError(shapeRefused))
     const scene: Scene = { elements: drawn.elements, appState: {}, files: {} }
     const id = WallClock.randomId()
     const elementCount = SceneModel.liveCount(scene.elements)
@@ -257,18 +273,33 @@ export const makeBoards = Effect.fnUntraced(function* (options: {
     })
   }, asStorageFailure)
 
+  /** A board drawn together is changed in its panel; only its title stays in its row. */
+  const updateShared = Effect.fnUntraced(function* (row: Row, input: UpdateInput) {
+    const board = yield* options.shared.update(yield* summaryOf(row), input)
+    if (input.title === undefined || input.title === row.title) return board
+    const now = yield* Clock.currentTimeMillis
+    yield* sql`UPDATE whiteboard_boards SET title = ${input.title}, updated_at = ${now} WHERE id = ${row.id}`
+
+    return { ...board, title: input.title, updatedAt: now }
+  })
+
   const update = Effect.fn('whiteboard update')(function* (input: UpdateInput) {
+    const row = yield* load(input.boardId)
+    if (row.deleted_at !== null) return yield* deleted()
+    if (row.copied_at !== null) return yield* updateShared(row, input)
+
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const current = yield* checkedForWrite(input.boardId, input.expectedRevision)
+        const elements = yield* SceneModel.change(current.scene.elements, input.elements ?? [], input.remove ?? []).pipe(Effect.mapError(shapeRefused))
         return yield* replace({
           row: current.row,
           expectedRevision: input.expectedRevision,
           title: input.title ?? current.row.title,
           scene: {
-            elements: input.elements ?? current.scene.elements,
-            appState: input.appState ?? current.scene.appState,
-            files: input.files ?? current.scene.files,
+            elements,
+            appState: { ...current.scene.appState, ...input.appState },
+            files: { ...current.scene.files, ...input.files },
           },
           deletedAt: null,
         })
@@ -277,11 +308,15 @@ export const makeBoards = Effect.fnUntraced(function* (options: {
   }, asStorageFailure)
 
   const draw = Effect.fn('whiteboard draw')(function* (input: DrawInput) {
+    const row = yield* load(input.boardId)
+    if (row.deleted_at !== null) return yield* deleted()
+    if (row.copied_at !== null) return yield* options.shared.draw(yield* summaryOf(row), input)
+
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         const current = yield* checkedForWrite(input.boardId, input.expectedRevision)
         const drawn = yield* SceneModel.draw({ existing: current.scene.elements, shapes: input.shapes, now: yield* Clock.currentTimeMillis }).pipe(
-          Effect.mapError(invalidShape),
+          Effect.mapError(shapeRefused),
         )
         const board = yield* replace({
           row: current.row,
@@ -336,5 +371,37 @@ export const makeBoards = Effect.fnUntraced(function* (options: {
     return yield* summaryOf(yield* load(boardId))
   }, asStorageFailure)
 
-  return { list, read, create, update, draw, remove: setDeleted('remove'), restore: setDeleted('restore'), original, stored, markCopied }
+  /**
+   * What a thread's deletion for good does to its boards: they stay, and belong to the installation from then on, not
+   * to their project, which could show them to more people (plan pages-that-remember, "Whose board it is").
+   */
+  const purgeNotes = {
+    purging: Effect.fn('whiteboard purging')(function* (threads: ReadonlyArray<string>) {
+      if (!Array.isReadonlyArrayNonEmpty(threads)) return
+      yield* sql`INSERT INTO whiteboard_purging ${sql.insert(Array.map(threads, thread => ({ thread })))} ON CONFLICT (thread) DO NOTHING`
+    }, asStorageFailure),
+    settled: Effect.fn('whiteboard settled')(function* (threads: ReadonlyArray<string>) {
+      if (threads.length === 0) return
+      yield* sql`DELETE FROM whiteboard_purging WHERE ${sql.in('thread', threads)}`
+    }, asStorageFailure),
+    remove: Effect.fn('whiteboard boards leave their thread')(function* (threads: ReadonlyArray<string>) {
+      if (threads.length === 0) return
+      const now = yield* Clock.currentTimeMillis
+      yield* sql.withTransaction(
+        Effect.all([
+          sql`UPDATE whiteboard_boards SET thread = NULL, project = NULL, revision = revision + 1, updated_at = ${now} WHERE ${sql.in('thread', threads)}`,
+          sql`DELETE FROM whiteboard_purging WHERE ${sql.in('thread', threads)}`,
+        ]),
+      )
+    }, asStorageFailure),
+    // whole-table-read: it holds only the threads whose deletion has not finished.
+    unsettled: sql`SELECT thread FROM whiteboard_purging ORDER BY thread`.pipe(
+      Effect.flatMap(decodeThreads),
+      Effect.map(rows => rows.map(row => row.thread)),
+      asStorageFailure,
+      Effect.withSpan('whiteboard unsettled'),
+    ),
+  }
+
+  return { list, read, create, update, draw, remove: setDeleted('remove'), restore: setDeleted('restore'), original, stored, markCopied, purgeNotes }
 })

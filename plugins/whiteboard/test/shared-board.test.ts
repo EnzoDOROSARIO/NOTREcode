@@ -5,6 +5,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { SharedPanelRefused, sharedPanelsSet } from '@notrecode/runtime-contracts/shared-panel-feed'
 import { sharedPanelsPlugin } from '@notrecode/shared-panels'
+import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Exit, type Schema } from 'effect'
 import { whiteboardCreate, whiteboardDraw, whiteboardOpen, whiteboardRead, whiteboardUpdate } from '../src/contracts.ts'
 import { whiteboardPlugin } from '../src/index.ts'
@@ -71,8 +74,8 @@ describe('an old board drawn together', () => {
       assert.deepStrictEqual(places, places.toSorted(), 'each shape got a place, in the order the board drew them')
 
       // A shape changed from the revision it was copied at is taken, and what is read follows it.
-      const start = after.scene.elements.find(element => element['id'] === 'start') ?? {}
-      const moved = yield* change(kernel, board.id, 'shape:start', { ...start, x: 400 }, 1)
+      const first = after.scene.elements.find(element => element['id'] === 'start') ?? {}
+      const moved = yield* change(kernel, board.id, 'shape:start', { ...first, x: 400 }, 1)
       assert.isTrue(moved.changes[0]?.saved)
       const read = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
       assert.strictEqual(read.scene.elements.find(element => element['id'] === 'start')?.['x'], 400)
@@ -127,6 +130,153 @@ describe('an old board drawn together', () => {
       )
       assert.instanceOf(elsewhere, SharedPanelRefused)
       assert.strictEqual(elsewhere.reason, 'unknown-panel')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('a board whose thread is deleted for good', () => {
+  it.effect('stays, with its drawing, and belongs to the installation from then on', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess()
+      const kernel = yield* makeKernel([threadsPlugin, sharedPanelsPlugin(), whiteboardPlugin()]).pipe(Effect.provideService(EventBus, bus))
+      const person = withInvocation({ participant: localParticipant, scope: {}, correlationId: 'test' })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Gone' }).pipe(person)
+      const board = yield* kernel
+        .invoke(whiteboardCreate, { title: 'Pipeline', thread: thread.id, shapes: [{ kind: 'rectangle', id: 'start', text: 'Start' }] })
+        .pipe(person)
+      assert.strictEqual((yield* kernel.invoke(whiteboardOpen, { boardId: board.id }).pipe(person)).thread, thread.id)
+      const before = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
+
+      yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(person)
+      yield* kernel.invoke(threadsPurge, { threads: [thread.id], confirm: true }).pipe(person)
+
+      const after = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
+      assert.deepStrictEqual([after.board.thread, after.board.project], [null, null])
+      assert.deepStrictEqual(after.scene.elements, before.scene.elements)
+      const opened = yield* kernel.invoke(whiteboardOpen, { boardId: board.id }).pipe(person)
+      assert.deepStrictEqual([opened.shared, opened.thread, opened.project], [true, undefined, undefined])
+      const panels = yield* kernel.invoke(sharedPanelsGet, { kind: 'whiteboard', panel: board.id }).pipe(person)
+      const shapes = before.scene.elements.map(each => `shape:${String(each['id'])}`)
+      assert.deepStrictEqual(Object.keys(panels.panels[0]?.values ?? {}).toSorted(), shapes.toSorted())
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('an agent on a board drawn together', () => {
+  const opened = (kernel: KernelShape) =>
+    Effect.gen(function* () {
+      const board = yield* oldBoard(kernel)
+      yield* kernel.invoke(whiteboardOpen, { boardId: board.id })
+      return yield* kernel.invoke(whiteboardRead, { boardId: board.id })
+    })
+  const shape = (read: { readonly scene: { readonly elements: ReadonlyArray<Record<string, Schema.Json>> } }, id: string) =>
+    read.scene.elements.find(element => element['id'] === id) ?? {}
+
+  it.effect('draws after the last shape, ties its arrow to the shape it starts on, and reports the revision of the panel', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const before = yield* opened(kernel)
+      assert.isAbove(before.board.revision, 0, 'the copy gives each key a revision of its own; the board has the newest')
+
+      const drawn = yield* kernel.invoke(whiteboardDraw, {
+        boardId: before.board.id,
+        expectedRevision: before.board.revision,
+        shapes: [
+          { kind: 'rectangle', id: 'review', text: 'Review' },
+          { kind: 'arrow', from: 'start', to: 'review' },
+        ],
+      })
+      const after = yield* kernel.invoke(whiteboardRead, { boardId: before.board.id })
+      assert.strictEqual(after.board.revision, drawn.board.revision)
+      assert.isAbove(drawn.board.revision, before.board.revision)
+      assert.include(after.texts, 'Review')
+
+      const places = before.scene.elements.map(element => String(element['index']))
+      assert.isTrue(String(shape(after, 'review')['index']) > (places.toSorted().at(-1) ?? ''), 'the new shape is placed after the last one')
+      const tied = shape(after, 'start')
+      const arrow = drawn.ids[1] ?? ''
+      assert.deepInclude(tied['boundElements'], { id: arrow, type: 'arrow' })
+      assert.isAbove(Number(tied['version']), Number(shape(before, 'start')['version']), 'the editor draws the tied shape anew')
+
+      const stale = yield* Effect.flip(
+        kernel.invoke(whiteboardDraw, { boardId: before.board.id, expectedRevision: before.board.revision, shapes: [{ kind: 'text', text: 'late' }] }),
+      )
+      assert.strictEqual(stale._tag, 'StaleBoardRevision')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('refuses the id of a removed shape, as one in use', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const before = yield* opened(kernel)
+      yield* kernel.invoke(whiteboardUpdate, { boardId: before.board.id, expectedRevision: before.board.revision, remove: ['end'] })
+      const refused = yield* Effect.flip(kernel.invoke(whiteboardDraw, { boardId: before.board.id, shapes: [{ kind: 'rectangle', id: 'end' }] }))
+      assert.strictEqual(refused._tag, 'BoardInputInvalid')
+      assert.include(refused.message, 'was removed')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('changes and removes only the shapes it names, and is refused whole when one of them changed since', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const before = yield* opened(kernel)
+      const moved = yield* kernel.invoke(whiteboardUpdate, {
+        boardId: before.board.id,
+        expectedRevision: before.board.revision,
+        elements: [{ ...shape(before, 'start'), x: 640 }],
+        remove: ['end'],
+      })
+      const after = yield* kernel.invoke(whiteboardRead, { boardId: before.board.id })
+      assert.strictEqual(after.board.revision, moved.revision)
+      assert.strictEqual(shape(after, 'start')['x'], 640)
+      assert.isTrue(shape(after, 'end')['isDeleted'])
+      assert.strictEqual(after.scene.elements.length, before.scene.elements.length, 'a removed shape stays, marked removed')
+
+      // A person moves the removed box back (its change was the last of the call, so it has the board's revision); an
+      // agent that read it before cannot write over that.
+      yield* change(kernel, before.board.id, 'shape:end', { ...shape(after, 'end'), isDeleted: false, x: 10 }, after.board.revision)
+      const refused = yield* Effect.flip(
+        kernel.invoke(whiteboardUpdate, {
+          boardId: before.board.id,
+          expectedRevision: after.board.revision,
+          elements: [
+            { ...shape(after, 'end'), x: 900 },
+            { id: 'review', index: 'a9', type: 'rectangle' },
+          ],
+        }),
+      )
+      assert.strictEqual(refused._tag, 'StaleBoardRevision')
+      assert.include(refused.message, 'end ("End")')
+      const kept = yield* kernel.invoke(whiteboardRead, { boardId: before.board.id })
+      assert.strictEqual(shape(kept, 'end')['x'], 10)
+      assert.isUndefined(
+        kept.scene.elements.find(element => element['id'] === 'review'),
+        'nothing of the refused call was saved',
+      )
+
+      // A rename keeps the drawing where it is.
+      const renamed = yield* kernel.invoke(whiteboardUpdate, { boardId: before.board.id, expectedRevision: kept.board.revision, title: 'Release' })
+      assert.deepStrictEqual([renamed.title, renamed.revision], ['Release', kept.board.revision])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('on a board nobody opened to draw together, changes and removes only the shapes it names too', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const board = yield* oldBoard(kernel)
+      const before = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
+      yield* kernel.invoke(whiteboardUpdate, {
+        boardId: board.id,
+        expectedRevision: board.revision,
+        elements: [{ ...shape(before, 'start'), x: 5 }],
+        remove: ['end'],
+      })
+      const after = yield* kernel.invoke(whiteboardRead, { boardId: board.id })
+      assert.deepStrictEqual(
+        [shape(after, 'start')['x'], shape(after, 'end')['isDeleted'], after.scene.elements.length],
+        [5, true, before.scene.elements.length],
+      )
+      assert.deepStrictEqual(after.scene.appState, before.scene.appState)
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

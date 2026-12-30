@@ -18,8 +18,9 @@ const box = (fields: Record<string, Schema.Json> = {}): Schema.Json => ({
   updated: 1,
   ...fields,
 })
+// SAFETY: the checks before the assertion leave only a JSON object.
 const field = (value: Schema.Json | undefined, name: string): Schema.Json | undefined =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) ? value[name] : undefined
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, Schema.Json>>)[name] : undefined
 
 describe('a shape somebody else changed first', () => {
   it('keeps both when they changed different parts: one moved it, the other coloured it', () => {

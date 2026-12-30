@@ -2,6 +2,7 @@ import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { followThreadPurge } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import {
@@ -36,7 +37,17 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WhiteboardOptions)(options)
       yield* migrate({ plugin: 'whiteboard', migrations: migrations })
-      const boards = yield* makeBoards({ maxSceneBytes: settings.maxSceneBytes ?? defaultMaxSceneBytes, sharedScene: SharedBoard.scene })
+      const boards = yield* makeBoards({ maxSceneBytes: settings.maxSceneBytes ?? defaultMaxSceneBytes, shared: SharedBoard })
+
+      // A board outlives its thread: deleted for good, the thread leaves its boards to the installation, and shared-panels
+      // moves their drawing along (`whenThreadGoes`).
+      const purge = followThreadPurge({
+        plugin: 'whiteboard',
+        kept: 'boards',
+        operations: { purge: 'threads.purge', read: 'threads.get' },
+        notes: boards.purgeNotes,
+      })
+      yield* purge.resume
 
       const impl = { name: 'sqlite', strength: 'default' } as const
       return [
@@ -50,6 +61,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
         contribute(whiteboardRestore).impl({ ...impl, run: boards.restore }),
         contribute(whiteboardOpen).impl({ ...impl, run: SharedBoard.open(boards) }),
         ...SharedBoard.panel(boards.stored),
+        purge.contribution,
         contribute(whiteboardExport).impl({
           ...impl,
           run: input =>

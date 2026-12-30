@@ -46,7 +46,7 @@ class Save extends Command.Service<Save>()('counter/Save', { args: { count: Sche
 }
 
 const styles = {
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, '& button': { minWidth: '44px', minHeight: '44px' } }),
+  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, '& button': { minWidth: 'tap', minHeight: 'tap' } }),
   count: css.class({ minWidth: '56px', textAlign: 'center', fontSize: 'xl', fontVariantNumeric: 'tabular-nums' }),
   notice: css.class({ display: 'grid', gap: 1, justifyItems: 'start', maxWidth: '72ch', color: 'fg-muted', fontSize: 'sm' }),
   line: css.class({ margin: 0, overflowWrap: 'anywhere' }),

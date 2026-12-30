@@ -1,7 +1,7 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
-import { invoke, isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
+import { invoke, isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -186,6 +186,19 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       const alone = <A, E, R>(owner: PanelOwner, effect: Effect.Effect<A, E, R>) =>
         Effect.scoped(Effect.flatMap(RcMap.get(locks, `${owner.scope}:${owner.owner}`), lock => lock.withPermit(effect)))
 
+      // The kinds whose panels outlive their thread, asked at the deletion: a kind nobody declares then is removed.
+      const handle = yield* KernelHandle
+      const movedKinds = handle.current.pipe(
+        Effect.flatMap(kernel => kernel.invoke(sharedPanelsKinds, {})),
+        Effect.map(kinds => kinds.filter(each => each.whenThreadGoes === 'installation').map(each => each.kind)),
+        Effect.mapError(
+          error =>
+            new SharedPanelFailure({
+              message: `the kinds of shared panels could not be read (${error._tag})`,
+              hint: 'Nothing was removed; the next server start tries again.',
+            }),
+        ),
+      )
       const purge = followThreadPurge({
         plugin: 'shared-panels',
         kept: 'values of shared panels',
@@ -193,7 +206,12 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         notes: {
           purging: store.purging,
           settled: store.settled,
-          remove: threads => Effect.forEach(threads, thread => alone({ scope: 'thread', owner: thread }, store.remove(thread)), { discard: true }),
+          remove: threads =>
+            threads.length === 0
+              ? Effect.void
+              : Effect.flatMap(movedKinds, moved =>
+                  Effect.forEach(threads, thread => alone({ scope: 'thread', owner: thread }, store.remove(thread, moved)), { discard: true }),
+                ),
           unsettled: store.unsettled,
         },
       })

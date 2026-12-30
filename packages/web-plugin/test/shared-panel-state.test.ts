@@ -147,7 +147,7 @@ describe('keys changed from their revision', () => {
     const [again] = send(next)
     assert.isTrue(again.together)
     assert.deepStrictEqual(
-      wireChanges(again, 'shape:').map(change => change.from),
+      wireChanges(again, 'shape:').map(change => ('from' in change ? change.from : undefined)),
       [3, 2],
     )
   })

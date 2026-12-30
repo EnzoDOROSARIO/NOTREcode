@@ -370,9 +370,15 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     Effect.withSpan('shared-panels unsettled'),
   )
 
-  /** Removes everything kept for a thread deleted for good, and its note. */
+  /**
+   * Removes everything kept for a thread deleted for good, and its note. The panels of the kinds named in `moved` go to
+   * the installation instead, with their values and revisions, before the rest is removed.
+   */
   const remove = Effect.fn('shared-panels remove')(
-    function* (thread: string) {
+    function* (thread: string, moved: ReadonlyArray<string>) {
+      if (Array.isReadonlyArrayNonEmpty(moved))
+        yield* sql`UPDATE shared_panel_value SET scope = 'installation', owner = ''
+          WHERE scope = 'thread' AND owner = ${thread} AND ${sql.in('kind', moved)}`
       yield* sql`DELETE FROM shared_panel_value WHERE scope = 'thread' AND owner = ${thread}`
       yield* sql`DELETE FROM shared_panel_write WHERE scope = 'thread' AND owner = ${thread}`
       yield* sql`DELETE FROM shared_panel_purging WHERE thread = ${thread}`

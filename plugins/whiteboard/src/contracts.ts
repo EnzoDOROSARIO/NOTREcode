@@ -21,7 +21,8 @@ const shapeLimit = 500
 export const textsByteLimit = 32 * 1024
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
-const Revision = Schema.Int.check(Schema.isGreaterThan(0))
+/** A board drawn together counts the changes of its panel, and an empty one is at 0. */
+const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Coordinate = Schema.Finite.check(Schema.isBetween({ minimum: -1_000_000, maximum: 1_000_000 }))
 const Size = Schema.Finite.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))
 const Color = Schema.String.check(Schema.isMaxLength(64))
@@ -131,6 +132,19 @@ export class BoardExportUnavailable extends Schema.TaggedError<BoardExportUnavai
 
 export const boardNotFound = () => new BoardNotFound({ message: 'this whiteboard does not exist', hint: boardHint })
 
+/** Why the shapes of a call cannot be drawn or changed, with what to do instead. */
+export const shapeRefused = (failure: { readonly _tag: 'UnknownEndpoint' | 'DuplicateId' | 'UnknownShape'; readonly id: string }) =>
+  new BoardInputInvalid(
+    failure._tag === 'UnknownEndpoint'
+      ? {
+          message: `no shape with id ${failure.id} is on the board or earlier in this call`,
+          hint: 'give the target shape an `id` (or read the board for existing ids), or pass a point {x, y}',
+        }
+      : failure._tag === 'DuplicateId'
+        ? { message: `a shape with id ${failure.id} is already on the board, or was removed from it`, hint: 'pick another id, or omit it to have one minted' }
+        : { message: `no shape with id ${failure.id} is on the board`, hint: 'read the board for the ids of its shapes, then retry' },
+  )
+
 const ReadError = Schema.Union([BoardNotFound, BoardStorageFailure])
 const WriteError = Schema.Union([BoardNotFound, BoardDeleted, StaleBoardRevision, BoardInputInvalid, BoardStorageFailure])
 
@@ -181,12 +195,13 @@ export const whiteboardUpdate = defineOperation({
   id: 'whiteboard.update',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Rename a whiteboard or replace its scene. Needs the \`expectedRevision\` from whiteboard.read or the previous write; a stale revision is refused (StaleBoardRevision with the current one) rather than overwriting newer edits. \`elements\`, \`appState\` and \`files\` each replace that part of the scene (read, modify, write back); the scene, images included, must stay under the size limit (900 KiB by default). ${writeNote}`,
+  description: `Rename a whiteboard or change its shapes. \`elements\` changes the shapes it names by id, whole, and adds the others; \`remove\` marks the shapes it names as removed; every other shape stays as it is. \`appState\` sets the background and the grid, \`files\` adds pictures. Needs the \`expectedRevision\` from whiteboard.read or the previous write: when a shape it changes or removes was changed since (on a board nobody opened to draw together: when the board changed at all), the whole call is refused (StaleBoardRevision with the current revision, naming those shapes) rather than overwriting newer edits. The scene, images included, must stay under the size limit (900 KiB by default). ${writeNote}`,
   input: Schema.Struct({
     boardId: BoardId,
     expectedRevision: Revision,
     title: Schema.optionalKey(BoardTitle),
     elements: Schema.optionalKey(SceneElements),
+    remove: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(elementLimit))),
     appState: Schema.optionalKey(SceneAppState),
     files: Schema.optionalKey(SceneFiles),
   }),
@@ -198,7 +213,7 @@ export const whiteboardDraw = defineOperation({
   id: 'whiteboard.draw',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Add shapes to a whiteboard without writing Excalidraw JSON: boxes (\`rectangle\`, \`ellipse\`, \`diamond\` with an optional centred \`text\` label), \`text\`, and connectors (\`arrow\`, \`line\`) whose \`from\`/\`to\` is a point {x,y} or the id of a shape (one from this call or already on the board); a connector bound to a shape follows it when the shape is moved. Boxes without x/y line up left to right below the existing drawing. Pass \`expectedRevision\` to refuse the change when the board moved on. Returns the summary and the ids of the shapes added. ${writeNote}`,
+  description: `Add shapes to a whiteboard without writing Excalidraw JSON: boxes (\`rectangle\`, \`ellipse\`, \`diamond\` with an optional centred \`text\` label), \`text\`, and connectors (\`arrow\`, \`line\`) whose \`from\`/\`to\` is a point {x,y} or the id of a shape (one from this call or already on the board); a connector bound to a shape follows it when the shape is moved. Boxes without x/y line up left to right below the existing drawing. Pass \`expectedRevision\` to refuse the change when the board moved on. Sent again after a lost answer, it draws the shapes again. Returns the summary and the ids of the shapes added. ${writeNote}`,
   input: Schema.Struct({
     boardId: BoardId,
     expectedRevision: Schema.optionalKey(Revision),

@@ -291,10 +291,31 @@ const drawShapes = Effect.fnUntraced(function* (input: { readonly existing: Scen
 })
 
 /** The scene helpers the store and the exporter share. */
+/**
+ * `existing` with the shapes `given` names changed, whole, the others of `given` added after them, and the shapes
+ * `removed` names marked removed, as Excalidraw marks them. A removed id that is not on the board fails.
+ */
+const changeShapes = (existing: Scene['elements'], given: Scene['elements'], removed: ReadonlyArray<string>) => {
+  const known = new Set(existing.map(element => String(field(element, 'id'))))
+  const missing = removed.find(id => !known.has(id))
+  if (missing !== undefined) return Effect.fail({ _tag: 'UnknownShape' as const, id: missing })
+  const changed = new Map(given.map(element => [String(field(element, 'id')), element]))
+  const gone = new Set(removed)
+  const kept = existing.map(element => {
+    const id = String(field(element, 'id'))
+    const next = changed.get(id) ?? element
+    return gone.has(id) ? { ...next, isDeleted: true } : next
+  })
+  const added = given.filter(element => !known.has(String(field(element, 'id'))))
+
+  return Effect.succeed([...kept, ...added])
+}
+
 export class SceneModel {
   static readonly isLive = isLive
   static readonly texts = sceneTexts
   static readonly liveCount = liveElementCount
   static readonly bounds = boundsOf
   static readonly draw = drawShapes
+  static readonly change = changeShapes
 }
