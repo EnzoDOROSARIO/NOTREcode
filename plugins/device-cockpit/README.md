@@ -78,8 +78,9 @@ Everything Device Cockpit saves stays in `<NOTRECODE_HOME>/plugins/device-cockpi
 - `hub/` — the device hub's own state (`state/`, `serve-sim/`), its `process.json` record, its `argent-empty.log` log and,
   when an emulator refuses `-no-metrics`, the small SDK shim it uses.
 - `agent/` — `agent-device`'s daemon state (`agent-device/`), its `claims/` and per-session private launchers and configs
-  (`targets/`), `owner.json`, and the iOS helper guard, receipt and refusal files (`ios-helper-guard.mjs`,
-  `ios-helper-received.json`, `ios-helper-refused.txt`).
+  (`targets/`), `owner.json` (the process that controls the agent tools; a service takes over when that process has
+  ended), the short-lived `owner.claim` it uses to take over, and the iOS helper guard, receipt and refusal files
+  (`ios-helper-guard.mjs`, `ios-helper-received.json`, `ios-helper-refused.txt`).
 
 The floating preview's place and open device are kept in the browser tab (`sessionStorage`), never in a file. **Save
 screenshot** downloads the PNG through your browser; a screenshot an agent takes is stored by NOTREcode as an artifact and

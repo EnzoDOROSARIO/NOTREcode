@@ -1,4 +1,4 @@
-import { Duration, Effect, Option } from 'effect'
+import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { listenerIdentity } from './listener-identity.ts'
 import type { FileSystem, Path } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -26,6 +26,7 @@ export interface AgentCommandHost {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly readFile: (path: string) => Effect.Effect<string | null>
   readonly writeFile: (path: string, content: string, mode: number) => Effect.Effect<void, DeviceCockpitOperationError>
+  readonly createExclusive: (path: string, content: string, mode: number) => Effect.Effect<boolean, DeviceCockpitOperationError>
   readonly makeDirectory: (path: string, mode: number) => Effect.Effect<void, DeviceCockpitOperationError>
   readonly chmod: (path: string, mode: number) => Effect.Effect<void>
   readonly remove: (path: string, recursive: boolean) => Effect.Effect<void>
@@ -55,6 +56,8 @@ const operationError = (action: string, path: string, error: unknown): DeviceCoc
   new DeviceOperationFailed({
     message: `Could not ${action} ${path}: ${errorMessage(error)}`,
   })
+
+const alreadyExists = (error: PlatformError.PlatformError): boolean => error.reason._tag === 'AlreadyExists'
 
 export const allowedHostEnvironment = (source: Readonly<Record<string, string | undefined>>) => {
   const keys = [
@@ -105,6 +108,7 @@ export const makeEffectCommandHost = (options: {
   const pid = options.pid ?? proc?.pid ?? 0
   const nodePath = options.nodePath ?? proc?.execPath ?? 'node'
   const env = options.env ?? allowedHostEnvironment(proc?.env ?? {})
+  const randomId = () => globalThis.crypto.randomUUID()
 
   const run = (request: AgentProcessRequest): Effect.Effect<AgentProcessResult> =>
     Effect.scoped(
@@ -150,6 +154,16 @@ export const makeEffectCommandHost = (options: {
         Effect.mapError(error => operationError('write', file, error)),
         Effect.andThen(fs.chmod(file, mode).pipe(Effect.mapError(error => operationError('set permissions on', file, error)))),
       ),
+    createExclusive: (file, content, mode) => {
+      const temporary = `${file}.tmp-${randomId()}`
+      return fs.writeFileString(temporary, content, { mode }).pipe(
+        Effect.andThen(fs.chmod(temporary, mode)),
+        Effect.andThen(fs.link(temporary, file)),
+        Effect.as(true),
+        Effect.catch(error => (alreadyExists(error) ? Effect.succeed(false) : Effect.fail(operationError('create', file, error)))),
+        Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
+      )
+    },
     makeDirectory: (dir, mode) =>
       fs.makeDirectory(dir, { recursive: true, mode }).pipe(
         Effect.mapError(error => operationError('create folder', dir, error)),
@@ -176,7 +190,7 @@ export const makeEffectCommandHost = (options: {
       }
     },
     run,
-    randomId: () => globalThis.crypto.randomUUID(),
+    randomId,
     now: () => WallClock.currentTimeMillis(),
   }
 }
