@@ -229,6 +229,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     open: Schema.optionalKey(Schema.Boolean),
     /** M53 (D133): the relay is loaded, so a pending person's row offers Invite a phone; absent without it. */
     phones: Schema.optionalKey(Schema.Boolean),
+    /** Publish (M23) is share-links' page: true only where share-links answers; absent (off) hides the Publish tab. */
+    publish: Schema.optionalKey(Schema.Boolean),
     /** M63: the link phones ask on while the thread is open to phone requests; absent while it is closed. */
     askLink: Schema.optionalKey(Schema.String),
   },
@@ -474,6 +476,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 waiting: [...waitingNow],
                 orgs,
                 ...(page.phones === true ? { phones: true } : {}),
+                ...(page.publish === true ? { publish: true } : {}),
                 ...(page.askLink === undefined ? {} : { askLink: page.askLink }),
                 ...((yield* ShareIntent.take(thread)) ? { open: true } : {}),
               })
@@ -984,6 +987,8 @@ const Model = Schema.Struct({
   pending: Schema.NullOr(Pending),
   /** The tab shown, the message Publish's range starts at, and a count that remounts Publish when "Share from here" asks again. */
   tab: Schema.Literals(['share', 'publish']),
+  /** Whether share-links answers here: the Publish tab exists only then. */
+  publish: Schema.Boolean,
   publishFrom: Schema.NullOr(Schema.String),
   publishKey: Schema.Number,
   /** Browsers waiting on a named link for this sharer (D66). */
@@ -1390,13 +1395,16 @@ const tabOptions: ReadonlyArray<{ readonly value: Model['tab']; readonly label: 
 const sheetHeader = (h: Html.H<ShareMessage>, model: Model) =>
   h.div.class(anchoredPanel.header).children(
     h.h2.class(anchoredPanel.title).children('Share'),
-    PanelParts.segmented(h, {
-      label: 'Share or publish',
-      value: model.tab,
-      options: tabOptions,
-      onPick: value => ShareMessage.PickedTab({ value }),
-      marker: 'data-share-tab',
-    }),
+    // Publish is offered only where share-links answers (`model.publish`): one tab would be no choice, so none is drawn.
+    model.publish
+      ? PanelParts.segmented(h, {
+          label: 'Share or publish',
+          value: model.tab,
+          options: tabOptions,
+          onPick: value => ShareMessage.PickedTab({ value }),
+          marker: 'data-share-tab',
+        })
+      : h.span.attr('hidden', ''),
     h.div
       .class(styles.headActions)
       .children(
@@ -1889,6 +1897,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       reachLink: null,
       pending: null,
       tab: 'share',
+      publish: false,
       publishFrom: null,
       publishKey: 0,
       waiting: [],
@@ -1900,7 +1909,10 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       asking: false,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, ttlSeconds, maxUses, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, askLink }) =>
+    Loaded: (
+      $,
+      { threadId, access, invites, ttlSeconds, maxUses, names, pictures, agents, links, now, reach, waiting, orgs, open, phones, publish, askLink },
+    ) =>
       $.evolve({
         ...(open === true ? { open: true } : {}),
         ...(liveAnyone(invites) === undefined ? {} : { draft: null }),
@@ -1919,6 +1931,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         waiting: [...(waiting ?? [])],
         orgs: [...(orgs ?? $.model.orgs)],
         phones: phones === true,
+        // Without share-links the Publish tab is not there, so a sheet left on it falls back to Share.
+        publish: publish === true,
+        tab: publish === true ? $.model.tab : 'share',
         askLink: askLink ?? null,
         askShown: askLink === undefined ? false : $.model.askShown,
       }),
@@ -2220,7 +2235,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
                   .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                   .attr('data-share', 'sheet')
                   .attr('aria-label', 'Share this thread')
-                  .children(...(model.tab === 'publish' ? publishView(h, model) : sheetView(h, model, access))),
+                  .children(...(model.publish && model.tab === 'publish' ? publishView(h, model) : sheetView(h, model, access))),
               ),
             ),
         )
