@@ -585,7 +585,8 @@ run_one() { # ID LANE WORKERS, in its own session
     local mark_of_run="NOTRECODE_QUEUE_RUN=$root/$id/$$"
     ${limited[@]+"${limited[@]}"} env "$mark_of_run" CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" NOTRECODE_TYPECHECK_WAITS_FILE="$held_up" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
       my ($m, $most, $held, $stop) = (shift, shift, shift, shift); my ($p, $asked); my ($ran, $waited) = (0, 0);
-      my $end = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; exit shift };
+      # After TERM the group has 2 s to end; once it has (1 is WNOHANG), nothing waits out the rest. What is left then is killed.
+      my $end = sub { alarm 0; kill "TERM", -$p; for (1 .. 40) { waitpid $p, 1; last unless kill 0, -$p; select undef, undef, undef, 0.05 } kill "KILL", -$p; exit shift };
       $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) };
       $SIG{ALRM} = sub { -e $held ? $waited++ : $ran++; $end->(124) if $ran >= $m || $waited >= $most; alarm 1 };
       exit 143 if $asked || -e $stop;
