@@ -44,6 +44,7 @@ will want that too".
 - [ ] The old drawing column of the whiteboard (`scene_json`, renamed `scene_before_sharing` by slice 2) is removed. Kept through slice 2 as the original its copy is compared with; it copies the boards nobody opened, then removes both columns. Starts two weeks after slice 2 is on main (from pagekeep) ^pgsc3ne8
 - [ ] An installed plugin's server code sets values, only for the kinds it declares itself, with the rights of the call it is answering and signed with the plugin's name. Left out of slice 2 by its council, which no board needs it for. Starts when slice 2 is on main (from pagekeep) ^pgsrv8et
 - [ ] After a lost connection a panel is sent only what changed since (`since` on `sharedPanels.watch`). Its answer must also say when it is complete, or own changes would wait for ever. Left out of slice 2 by its council: sending everything is correct. Starts when a measurement shows that opening large boards again is slow (from pagekeep) ^pgsnce4r
+- [ ] When a board's thread is deleted for good, the board moves to the installation before the thread's values go, and the deletion's preview names it ("Whose board it is", accepted with slice 2). Not built yet: today shared-panels removes the values and the board's row opens empty. Lands with the canvas line, which is held until it does (from pagekeep) ^pgwbprg4
 - [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
@@ -501,6 +502,39 @@ On a scratch home, not kept as product code:
 | Two editors and a `draw` loop change the same ten shapes 1,000 times, some removed, with drops of the connection | Both screens and the store end equal, no removed shape comes back by itself, and every change is either in the store or was reported to whoever made it |
 | Boards of 5,000 and 20,000 shapes: open, move 500 at once, one write | 5,000 opens no slower than today; if 20,000 does, the limit goes down to what holds |
 | The owner's check inside the write (slice 3 needs it) | A lock set between check and write refuses the write, and no two calls wait for each other |
+
+### Progress
+
+| Line | State |
+| --- | --- |
+| The last checks of slice 1 (`^pgfrm5hx`): the page an agent made, its saved values, the text shown when scripts cannot run | Written; browser run on m1 |
+| The trial | Written (`plugins/shared-panels/test/trial-board.test.ts`, its own revision, never handed over); numbers below once it ran |
+| The store: `startsFrom`, `from`, `together`, the check sees the key | Written, unit tests; owners (project, installation) not yet |
+| The browser side: `openSharedPanel` sends `from` and groups, merges what gave way (`merge`), three times at most | Written, unit tests of its steps |
+| The merge of one shape by parts (`plugins/whiteboard/src/merge.ts`) | Written, unit tests |
+| Owners other than a thread (a project, the installation), rights asked by `shared-panels` itself | Written, unit tests |
+| A plugin gives a panel its first values in one call (`sharedPanels.seed`) | Written, unit tests |
+| Old boards and pictures: `whiteboard.open` copies a board once, checks it, keeps the original beside it | Written, unit tests; `draw` and `update` refuse a copied board until their line |
+| The canvas | Not started |
+| `draw` and `update` through the panel | Not started |
+
+Not built yet, and the canvas line waits for it: a board whose thread is deleted for good moves to the installation
+first (`^pgwbprg4`). Today the purge removes its values, as its preview says, and the board's row opens empty.
+
+**Resume here:** the m1 unit runs of the store, browser, merge, owners, seed and old-boards lines (one at a time),
+then the trial on m1 and its numbers in "What the trial showed"; then one preflight on the tip and the handover;
+then the canvas.
+
+### What the trial showed
+
+Not run yet.
+
+**Yjs, weighed again (owner, 2026-12-30: "if yjs proves useful for these; feel free to reconsider", ask xzx4qbjj).** Not for
+the shared panels' store: a CRDT keeps one of two changes without a word, cannot refuse a value its owner's Schema does
+not take, and gives the agent a document to read instead of values. Both are what this plan rests on. Yjs stays where
+it is (the text of drafts and spaces) and is the candidate for one place in slice 2's reach: two people typing inside
+one text shape, which today keeps the text saved first and tells the other. That is reopened if the trial's count of
+changes to the same part, or the boards in use, show such collisions are common.
 
 ### Tests that must exist
 
