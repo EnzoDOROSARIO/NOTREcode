@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import type { ForgeSummary, ForgeViewerStatus } from '../../contracts/forges-list-contract.ts'
 import type { ForgeRegistryShape } from './forge-registry.ts'
-import type { ForgeStrategy } from './forge-strategy.ts'
+import type { ForgeStrategy } from '../../forge/forge.ts'
 
 const viewerStatusOf = (strategy: ForgeStrategy): Effect.Effect<ForgeViewerStatus> =>
   strategy.viewer.pipe(

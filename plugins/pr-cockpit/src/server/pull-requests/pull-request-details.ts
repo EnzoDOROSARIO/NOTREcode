@@ -13,7 +13,7 @@ import type { PullRequestDetail } from '../../domain/pull-request-detail.ts'
 import { pullRequestTargetKey } from '../../domain/pull-request-target.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
 import { ForgeRegistry } from '../forge/forge-registry.ts'
-import type { ForgeError, ForgePullRequestNotFound, ForgeStrategy, PullRequestActivityCursors } from '../forge/forge-strategy.ts'
+import type { ForgeError, ForgePullRequestNotFound, ForgeStrategy, PullRequestActivityCursors } from '../../forge/forge.ts'
 import { PullRequestList } from './pull-request-list.ts'
 import { RefetchSignals } from './refetch-signals.ts'
 

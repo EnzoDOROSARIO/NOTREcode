@@ -8,7 +8,7 @@ import { makeReplayingGitHubPort } from '../../support/replaying-github-port.ts'
 import type { GraphqlReplay, ReplayedGraphqlCall } from '../../support/replaying-github-port.ts'
 import { makeGitHubStrategy } from '../../../src/server/github/github-strategy.ts'
 import { GitHubRequestFailed } from '../../../src/server/github/github-port.ts'
-import { ForgeRequestFailed } from '../../../src/server/forge/forge-strategy.ts'
+import { ForgeRequestFailed } from '../../../src/forge/forge.ts'
 
 const target = makePullRequestTarget(7)
 const pullRequest = { id: 'PR_7' }

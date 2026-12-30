@@ -1,6 +1,6 @@
 import { Context, Effect, Option } from 'effect'
 import type { ForgeHost } from '../../domain/forge-repository.ts'
-import type { ForgeStrategy } from './forge-strategy.ts'
+import type { ForgeStrategy } from '../../forge/forge.ts'
 
 export interface ForgeRegistryShape {
   readonly strategyFor: (host: ForgeHost) => Effect.Effect<Option.Option<ForgeStrategy>>

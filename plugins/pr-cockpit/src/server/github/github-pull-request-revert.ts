@@ -2,8 +2,8 @@ import { Effect, Option, Schema } from 'effect'
 import type { ForgeHost } from '../../domain/forge-repository.ts'
 import type { PullRequestActionResult } from '../../domain/pull-request-action.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import { ForgeRequestFailed } from '../forge/forge-strategy.ts'
-import type { ForgeError, ForgePullRequestNotFound } from '../forge/forge-strategy.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
+import type { ForgeError, ForgePullRequestNotFound } from '../../forge/forge.ts'
 import { gitHubActionRefusalOf, resultOfGitHubRefusal } from './github-pull-request-actions.ts'
 import type { GitHubActionPullRequest, GitHubActionRefusal } from './github-pull-request-actions.ts'
 import type { GitHubGraphqlError, GitHubGraphqlVariables } from './github-port.ts'
@@ -82,7 +82,11 @@ export const revertGitHubPullRequest = Effect.fn('github pull request revert')(f
     return { _tag: 'Done' } satisfies PullRequestActionResult
   }
   if (outcome._tag === 'Unconfirmed') {
-    return yield* new ForgeRequestFailed({ host: context.host, message: gitHubRevertLostMessage(pullRequest, outcome.words), unknown: true })
+    return yield* gitHubRequestFailed({
+      host: context.host,
+      message: gitHubRevertLostMessage(pullRequest, outcome.words),
+      unknown: true,
+    })
   }
 
   return resultOfGitHubRefusal(outcome)

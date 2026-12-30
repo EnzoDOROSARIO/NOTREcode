@@ -9,7 +9,7 @@ import type { PullRequestFilters } from '../../../src/domain/pull-request-filter
 import { makeRepositoryRef } from '../../support/pull-request-fixtures.ts'
 import { makeReplayingGitHubPort } from '../../support/replaying-github-port.ts'
 import type { GraphqlReplay, ReplayedGraphqlCall } from '../../support/replaying-github-port.ts'
-import type { PullRequestFilterOptionsRequest } from '../../../src/server/forge/forge-strategy.ts'
+import type { PullRequestFilterOptionsRequest } from '../../../src/forge/forge.ts'
 import { GitHubAuthUnavailable, GitHubRequestFailed } from '../../../src/server/github/github-port.ts'
 import { GITHUB_PULL_REQUEST_SEARCH_QUERY } from '../../../src/server/github/github-pull-request-mapping.ts'
 import { batchRepositoriesForGitHubSearch } from '../../../src/server/github/github-search-query.ts'

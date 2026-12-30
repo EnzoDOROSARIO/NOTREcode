@@ -4,8 +4,9 @@ import { PULL_REQUEST_FILES_FIRST_PAGES, PULL_REQUEST_FILES_PAGE_LIMIT, withinPa
 import type { PullRequestFile } from '../../domain/pull-request-files.ts'
 import { repositoryOfTarget } from '../../domain/pull-request-target.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import { ForgeCommitNotFound, ForgePullRequestNotFound, ForgeRequestFailed } from '../forge/forge-strategy.ts'
-import type { ForgeError } from '../forge/forge-strategy.ts'
+import { ForgeCommitNotFound, ForgePullRequestNotFound, ForgeRequestFailed } from '../../forge/forge.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
+import type { ForgeError } from '../../forge/forge.ts'
 import type { GitHubGraphqlResponse, GitHubGraphqlVariables, GitHubPortError, GitHubRestRequest, GitHubRestResponse } from './github-port.ts'
 import { GitHubPullRequestFile, toPullRequestFile } from './github-pull-request-files.ts'
 
@@ -155,7 +156,12 @@ const readCommitFilesAnswer = (
     Effect.mapError(error => commitFilesError(pullRequest, sha, error, dependencies)),
     Effect.flatMap(response =>
       decodeCommitFilesAnswer(response.body).pipe(
-        Effect.mapError(error => new ForgeRequestFailed({ host: pullRequest.host, message: `GitHub commit files answer unreadable: ${error.message}` })),
+        Effect.mapError(error =>
+          gitHubRequestFailed({
+            host: pullRequest.host,
+            message: `GitHub commit files answer unreadable: ${error.message}`,
+          }),
+        ),
       ),
     ),
   )
@@ -208,7 +214,7 @@ export const readPullRequestCommits = Effect.fn('pull request commits read')(fun
   if (second._tag === 'Read') {
     return { headSha: second.headSha, commits: second.commits, truncated: second.truncated }
   }
-  return yield* new ForgeRequestFailed({
+  return yield* gitHubRequestFailed({
     host: pullRequest.host,
     message: `GitHub moved the head of pull request ${pullRequest.host}/${pullRequest.repository}#${pullRequest.number} while reading its commits`,
   })
@@ -225,7 +231,7 @@ export const readPullRequestCommitFiles = Effect.fn('pull request commit files r
       const answer = yield* readCommitFilesAnswer(pullRequest, sha, page, dependencies)
       const read = toPullRequestCommitFilesPage(answer, sha)
       if (read === null) {
-        return yield* new ForgeRequestFailed({
+        return yield* gitHubRequestFailed({
           host: pullRequest.host,
           message: `GitHub commit files answer unreadable: answered ${answer.sha} instead of ${sha}`,
         })
@@ -235,7 +241,7 @@ export const readPullRequestCommitFiles = Effect.fn('pull request commit files r
     })
   if (request.page !== undefined) {
     if (request.page < 1 || request.page > PULL_REQUEST_FILES_PAGE_LIMIT) {
-      return yield* new ForgeRequestFailed({
+      return yield* gitHubRequestFailed({
         host: pullRequest.host,
         message: `GitHub commit files request refused: page ${request.page} is outside 1 to ${PULL_REQUEST_FILES_PAGE_LIMIT}`,
       })

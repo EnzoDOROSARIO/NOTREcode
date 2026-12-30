@@ -3,8 +3,8 @@ import { decodeFileText, FILE_TEXT_BYTE_LIMIT, fileTextRevisionOf } from '../../
 import type { FileTextUnavailableReason, PullRequestFileText, PullRequestFileTextRequest } from '../../domain/pull-request-file-text.ts'
 import { isRepositoryFilePath } from '../../domain/pull-request-files.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import { ForgeRequestFailed } from '../forge/forge-strategy.ts'
-import type { ForgeError } from '../forge/forge-strategy.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
+import type { ForgeError } from '../../forge/forge.ts'
 import type { CommitContentRead, GitHubCommitContentRequest } from './github-commit-content.ts'
 
 export interface GitHubFileTextDependencies {
@@ -29,7 +29,7 @@ export const makeGitHubFileTextReader = (dependencies: GitHubFileTextDependencie
     Effect.gen(function* () {
       const revision = fileTextRevisionOf(request.shownDiff)
       if (revision === null || !isRepositoryFilePath(request.path)) {
-        return yield* new ForgeRequestFailed({
+        return yield* gitHubRequestFailed({
           host: pullRequest.host,
           message: 'GitHub file text request refused: the path or revision is not valid',
         })

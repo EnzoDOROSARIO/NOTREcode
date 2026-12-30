@@ -2,8 +2,8 @@ import { Duration, Effect, Match } from 'effect'
 import { changedImagePlanOf, IMAGE_BYTE_LIMIT, imageSideOf, isGitLfsPointer } from '../../domain/pull-request-image.ts'
 import type { ChangedImageSide, ChangedImageSidePlan, PullRequestChangedImage, PullRequestChangedImageRequest } from '../../domain/pull-request-image.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import type { ForgeError } from '../forge/forge-strategy.ts'
-import { ForgeRequestFailed } from '../forge/forge-strategy.ts'
+import type { ForgeError } from '../../forge/forge.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
 import type { CommitContentRead, GitHubCommitContentRequest } from './github-commit-content.ts'
 import { imageMediaTypeOf } from './github-image-bytes.ts'
 
@@ -60,7 +60,7 @@ export const makeGitHubChangedImageReader = (dependencies: GitHubChangedImageDep
     Effect.gen(function* () {
       const plan = changedImagePlanOf(request)
       if (plan._tag === 'MalformedPathOrRevision') {
-        return yield* new ForgeRequestFailed({
+        return yield* gitHubRequestFailed({
           host: pullRequest.host,
           message: 'GitHub changed image request refused: the path or revision is not valid',
         })

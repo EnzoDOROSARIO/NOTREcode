@@ -7,7 +7,7 @@ import { repositoryOfTarget } from '../../../src/domain/pull-request-target.ts'
 import { makePullRequestTarget } from '../../support/pull-request-fixtures.ts'
 import { makeReplayingGitHubPort } from '../../support/replaying-github-port.ts'
 import type { GraphqlReplay, ReplayingGitHubPort } from '../../support/replaying-github-port.ts'
-import { ForgePullRequestNotFound, ForgeRequestFailed } from '../../../src/server/forge/forge-strategy.ts'
+import { ForgePullRequestNotFound, ForgeRequestFailed } from '../../../src/forge/forge.ts'
 import {
   disableGitHubAutoMerge,
   enableGitHubAutoMerge,

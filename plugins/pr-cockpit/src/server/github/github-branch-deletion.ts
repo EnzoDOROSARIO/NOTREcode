@@ -2,8 +2,8 @@ import { Effect, Match, Option, Schema } from 'effect'
 import type { PullRequestActionResult } from '../../domain/pull-request-action.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
 import { repositoryOfTarget } from '../../domain/pull-request-target.ts'
-import { ForgeRequestFailed } from '../forge/forge-strategy.ts'
-import type { ForgeError, ForgePullRequestNotFound } from '../forge/forge-strategy.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
+import type { ForgeError, ForgePullRequestNotFound } from '../../forge/forge.ts'
 import { resultOfGitHubRefusal } from './github-pull-request-actions.ts'
 import type { GitHubGraphqlResponse, GitHubGraphqlVariables } from './github-port.ts'
 
@@ -430,7 +430,7 @@ export const deleteGitHubHeadBranch = Effect.fn('github head branch delete')(fun
     Accepted: () => Effect.succeed({ _tag: 'Done' } satisfies PullRequestActionResult),
     Unconfirmed: () =>
       Effect.fail(
-        new ForgeRequestFailed({
+        gitHubRequestFailed({
           host: pullRequest.host,
           message: `GitHub did not confirm whether branch ${target.headRefName} was deleted from ${headRepository.nameWithOwner} on ${pullRequest.repository}#${pullRequest.number}.`,
           unknown: true,

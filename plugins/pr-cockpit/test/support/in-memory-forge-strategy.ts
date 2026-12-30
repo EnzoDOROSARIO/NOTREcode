@@ -12,6 +12,7 @@ import type { PullRequestCheck } from '../../src/domain/pull-request-checks.ts'
 import type { PullRequestDetail } from '../../src/domain/pull-request-detail.ts'
 import {
   PULL_REQUEST_FILES_FIRST_PAGES,
+  PULL_REQUEST_FILES_LIMIT,
   PULL_REQUEST_FILES_PAGE_LIMIT,
   PULL_REQUEST_FILES_PAGE_SIZE,
   isRepositoryFilePath,
@@ -53,11 +54,12 @@ import type { PullRequestTextEdit, PullRequestTextEditResult } from '../../src/d
 import type { PullRequestTarget } from '../../src/domain/pull-request-target.ts'
 import { PullRequestNumber } from '../../src/domain/pull-request.ts'
 import type { PullRequestAuthor, PullRequestLabel, PullRequestListEntry } from '../../src/domain/pull-request.ts'
-import { ForgeCommitNotFound, ForgePullRequestNotFound, ForgeRepositoryNotFound, ForgeRequestFailed } from '../../src/server/forge/forge-strategy.ts'
+import { ForgeCommitNotFound, ForgePullRequestNotFound, ForgeRepositoryNotFound, ForgeRequestFailed } from '../../src/forge/forge.ts'
 import type {
   BranchPullRequestAnswer,
   BranchPullRequestRequest,
   ForgeError,
+  ForgeLinks,
   ForgeStrategy,
   PullRequestActivityRead,
   PullRequestActivityRequest,
@@ -67,7 +69,7 @@ import type {
   PullRequestSearchReadEnd,
   PullRequestSearchRequest,
   RepositoryLookup,
-} from '../../src/server/forge/forge-strategy.ts'
+} from '../../src/forge/forge.ts'
 import { imageMediaTypeOf } from '../../src/server/github/github-image-bytes.ts'
 import { noInMemoryPullRequestCommits, readInMemoryPullRequestCommitFiles, readInMemoryPullRequestCommits } from './in-memory-pull-request-commits.ts'
 import type { InMemoryCommit, InMemoryPullRequestCommits } from './in-memory-pull-request-commits.ts'
@@ -100,6 +102,8 @@ export interface InMemoryForgeOptions {
   readonly sshOnlyHosts?: ReadonlyArray<string>
   readonly forgeName?: string
   readonly capabilities?: ForgeCapabilities
+  readonly fileListLimit?: number
+  readonly links?: ForgeLinks
   readonly viewer: string | ForgeError
   readonly pullRequests?: ReadonlyArray<PullRequestListEntry>
   readonly branchDeletions?: ReadonlyArray<InMemoryBranchDeletion>
@@ -271,6 +275,20 @@ const cutRepositories = (repositories: ReadonlyArray<RepositoryRef>, size: numbe
 
 const PULL_REQUEST_PATH = /^\/(?<owner>[^/]+)\/(?<name>[^/]+)\/pull\/(?<number>\d{1,9})(?:\/.*)?$/u
 const decodeTarget = Schema.decodeUnknownOption(PullRequestTargetSchema)
+
+const inMemoryLinks: ForgeLinks = {
+  pullRequestAddress: { pattern: PULL_REQUEST_PATH.source, flags: PULL_REQUEST_PATH.flags },
+  pullRequestFilesAddress: {
+    pattern: '^\\/(?<owner>[^/]+)\\/(?<name>[^/]+)\\/pull\\/(?<number>\\d{1,9})\\/files(?:\\/.*)?$',
+    flags: 'u',
+  },
+  remarkAnchors: [
+    { pattern: '^issuecomment-([1-9]\\d*)$', flags: 'iu', prefix: 'issuecomment-', use: 'anchor' },
+    { pattern: '^pullrequestreview-([1-9]\\d*)$', flags: 'iu', prefix: 'pullrequestreview-', use: 'anchor' },
+    { pattern: '^discussion_r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'anchor' },
+    { pattern: '^r([1-9]\\d*)$', flags: 'iu', prefix: 'discussion_r', use: 'line' },
+  ],
+}
 
 const emptyActivity: PullRequestActivity = {
   headSha: '',
@@ -1285,6 +1303,8 @@ export const makeInMemoryForgeStrategy = (options: InMemoryForgeOptions): InMemo
     sshOnlyHosts: (options.sshOnlyHosts ?? []).map(sshHost => ForgeHost.make(sshHost)),
     forgeName,
     capabilities: options.capabilities ?? { actions: ['merge', 'ready'], mergeMethods: ['squash'] },
+    fileListLimit: options.fileListLimit ?? PULL_REQUEST_FILES_LIMIT,
+    links: options.links ?? inMemoryLinks,
     viewer,
     lookUpRepository,
     listPullRequests,

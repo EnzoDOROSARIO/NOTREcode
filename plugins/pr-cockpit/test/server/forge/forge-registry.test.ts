@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { Effect, Option, Ref } from 'effect'
 import { ForgeHost } from '../../../src/domain/forge-repository.ts'
 import { makeLazyForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
-import type { ForgeStrategy } from '../../../src/server/forge/forge-strategy.ts'
+import type { ForgeStrategy } from '../../../src/forge/forge.ts'
 import { makeInMemoryForgeStrategy } from '../../support/in-memory-forge-strategy.ts'
 
 describe('makeLazyForgeRegistry', () => {

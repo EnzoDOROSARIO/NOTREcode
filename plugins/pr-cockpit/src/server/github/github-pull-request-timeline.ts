@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 import type { PullRequestTimeline, PullRequestTimelineEvent, TimelineReviewer } from '../../domain/pull-request-timeline.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import type { ForgeError, ForgePullRequestNotFound } from '../forge/forge-strategy.ts'
+import type { ForgeError, ForgePullRequestNotFound } from '../../forge/forge.ts'
 import type { GitHubGraphqlResponse, GitHubGraphqlVariables } from './github-port.ts'
 
 export const GITHUB_TIMELINE_PAGE_SIZE = 100

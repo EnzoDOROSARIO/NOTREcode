@@ -1,7 +1,6 @@
 import { Schema } from 'effect'
-import { isRepositoryFilePath } from './pull-request-files.ts'
-import type { PullRequestFileStatus } from './pull-request-files.ts'
-import type { ShownDiff } from './shown-diff.ts'
+import { isRepositoryFilePath, PullRequestFileStatus } from './pull-request-files.ts'
+import { ShownDiff } from './shown-diff.ts'
 
 export const PullRequestImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml'])
 export type PullRequestImageMediaType = typeof PullRequestImageMediaType.Type
@@ -35,14 +34,17 @@ export type PullRequestImageRefusal = typeof PullRequestImageRefusal.Type
 export const PullRequestImageUnavailableReason = Schema.Literals(['missing', ...PullRequestImageRefusal.literals])
 export type PullRequestImageUnavailableReason = typeof PullRequestImageUnavailableReason.Type
 
-export interface PullRequestImage {
-  readonly mediaType: PullRequestImageMediaType
-  readonly bytes: Uint8Array
-}
+export const PullRequestImage = Schema.Struct({
+  mediaType: PullRequestImageMediaType,
+  bytes: Schema.Uint8Array,
+})
+export type PullRequestImage = typeof PullRequestImage.Type
 
-export type PullRequestImageResult =
-  | { readonly _tag: 'Found'; readonly image: PullRequestImage }
-  | { readonly _tag: 'Unavailable'; readonly reason: PullRequestImageUnavailableReason }
+export const PullRequestImageResult = Schema.TaggedUnion({
+  Found: { image: PullRequestImage },
+  Unavailable: { reason: PullRequestImageUnavailableReason },
+})
+export type PullRequestImageResult = typeof PullRequestImageResult.Type
 
 export const ChangedImageUnavailableReason = Schema.Literals([
   'missing',
@@ -58,22 +60,26 @@ export const ChangedImageUnavailableReason = Schema.Literals([
 ])
 export type ChangedImageUnavailableReason = typeof ChangedImageUnavailableReason.Type
 
-export type ChangedImageSide =
-  | { readonly _tag: 'Image'; readonly mediaType: PullRequestImageMediaType; readonly bytes: Uint8Array; readonly byteSize: number }
-  | { readonly _tag: 'Absent' }
-  | { readonly _tag: 'Unavailable'; readonly reason: ChangedImageUnavailableReason }
+export const ChangedImageSide = Schema.TaggedUnion({
+  Image: { mediaType: PullRequestImageMediaType, bytes: Schema.Uint8Array, byteSize: Schema.Int },
+  Absent: {},
+  Unavailable: { reason: ChangedImageUnavailableReason },
+})
+export type ChangedImageSide = typeof ChangedImageSide.Type
 
-export interface PullRequestChangedImage {
-  readonly before: ChangedImageSide
-  readonly after: ChangedImageSide
-}
+export const PullRequestChangedImage = Schema.Struct({
+  before: ChangedImageSide,
+  after: ChangedImageSide,
+})
+export type PullRequestChangedImage = typeof PullRequestChangedImage.Type
 
-export interface PullRequestChangedImageRequest {
-  readonly shownDiff: ShownDiff
-  readonly path: string
-  readonly previousPath: string | null
-  readonly status: PullRequestFileStatus
-}
+export const PullRequestChangedImageRequest = Schema.Struct({
+  shownDiff: ShownDiff,
+  path: Schema.String,
+  previousPath: Schema.NullOr(Schema.String),
+  status: PullRequestFileStatus,
+})
+export type PullRequestChangedImageRequest = typeof PullRequestChangedImageRequest.Type
 
 export const imageSideOf = (mediaType: PullRequestImageMediaType, bytes: Uint8Array): Extract<ChangedImageSide, { readonly _tag: 'Image' }> => ({
   _tag: 'Image',

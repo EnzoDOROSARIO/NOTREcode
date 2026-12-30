@@ -3,7 +3,7 @@ import type { PullRequestListProblem, RepositoryInScope } from '../../contracts/
 import { repositoryKey } from '../../domain/forge-repository.ts'
 import type { ProjectRef, RepositoryRef } from '../../domain/forge-repository.ts'
 import { ForgeStrategies, type ForgeRegistryShape } from '../forge/forge-registry.ts'
-import type { ForgeStrategy } from '../forge/forge-strategy.ts'
+import type { ForgeStrategy } from '../../forge/forge.ts'
 import type { RepositoriesShape } from '../repositories/repositories.ts'
 
 export interface ForgeSearchScope {

@@ -3,7 +3,7 @@ import { repositoryKey } from '../../domain/forge-repository.ts'
 import { isFullCommitSha } from '../../domain/pull-request-image.ts'
 import { repositoryOfTarget } from '../../domain/pull-request-target.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import type { ForgeError } from '../forge/forge-strategy.ts'
+import type { ForgeError } from '../../forge/forge.ts'
 import type { GitHubPortError, GitHubRestRequest, GitHubRestResponse } from './github-port.ts'
 
 const MAX_CACHED_MERGE_BASES = 256

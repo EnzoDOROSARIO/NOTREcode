@@ -37,6 +37,7 @@ import {
   prCockpitThreadsUnlinkPullRequest,
 } from './contracts/thread-pull-requests-contracts.ts'
 import { ThreadId } from './domain/thread-pull-request-link.ts'
+import { prCockpitForgeHosts } from './forge/forge.ts'
 import { ForgeRegistry } from './server/forge/forge-registry.ts'
 import { listForgeSummaries } from './server/forge/forge-summaries.ts'
 import { layerPrCockpitServer } from './server/pr-cockpit-server.ts'
@@ -62,7 +63,7 @@ import { readableBadges } from './server/thread-links/thread-pull-request-badges
 import { ThreadPullRequests } from './server/thread-links/thread-pull-requests.ts'
 import { makeKernelThreadDirectory, ThreadDirectory } from './server/threads/thread-directory.ts'
 import { makeKernelThreadWorkspaces, ThreadWorkspaces } from './server/workspaces/thread-workspaces.ts'
-import { prCockpitViewExposures } from './exposures.ts'
+import { prCockpitForgeExposures, prCockpitViewExposures } from './exposures.ts'
 import { prCockpitUiContributions } from './ui-metadata.ts'
 
 const withCallerProjects = Effect.fnUntraced(function* <A, E>(disk: DiskFolders, read: Effect.Effect<A, E, ProjectDirectory>): Effect.fn.Return<A, E, Kernel> {
@@ -122,6 +123,7 @@ export const prCockpitPlugin = definePlugin({
     )
 
     return [
+      contribute(prCockpitForgeHosts).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
       contribute(prCockpitPullRequestsList).impl({ name: 'pr-cockpit', run: input => withCallerProjects(disk, pullRequestList.list(input)) }),
       contribute(prCockpitPullRequestsFilterOptions).impl({
         name: 'pr-cockpit',
@@ -198,7 +200,7 @@ export const prCockpitPlugin = definePlugin({
                 }),
         }),
       }),
-      whenLoaded(exposeTools({ name: 'pr-cockpit', entries: prCockpitViewExposures })),
+      whenLoaded(exposeTools({ name: 'pr-cockpit', entries: [...prCockpitViewExposures, ...prCockpitForgeExposures] })),
       contributeUi({ plugin: 'pr-cockpit', entries: prCockpitUiContributions }),
     ]
   }),

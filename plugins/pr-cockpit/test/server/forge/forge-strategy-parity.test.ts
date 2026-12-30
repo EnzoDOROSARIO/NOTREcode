@@ -27,7 +27,7 @@ import { makeGitHubStrategy } from '../../../src/server/github/github-strategy.t
 import type { DownloadGitHubImage } from '../../../src/server/github/github-image-download.ts'
 import { GitHubRequestFailed } from '../../../src/server/github/github-port.ts'
 import type { GitHubRawRequest } from '../../../src/server/github/github-port.ts'
-import type { ForgeStrategy } from '../../../src/server/forge/forge-strategy.ts'
+import type { ForgeStrategy } from '../../../src/forge/forge.ts'
 
 const target = makePullRequestTarget(7)
 const seenHead = 'df52a2691ec8df8e545c0762920b09795c74d3d2'

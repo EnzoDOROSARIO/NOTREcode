@@ -8,7 +8,7 @@ import type {
   PullRequestViewedFilesReadRequest,
   ViewedFileState,
 } from '../../domain/pull-request-viewed-files.ts'
-import type { ForgeError, ForgePullRequestNotFound } from '../forge/forge-strategy.ts'
+import type { ForgeError, ForgePullRequestNotFound } from '../../forge/forge.ts'
 import { acceptedBy } from './github-review-mutations.ts'
 import { resultOfGitHubRefusal } from './github-pull-request-actions.ts'
 import type { GitHubGraphqlResponse, GitHubGraphqlVariables } from './github-port.ts'

@@ -6,7 +6,7 @@ import { PATCH_CHARACTERS_LIMIT } from '../../../src/domain/pull-request-files.t
 import { makePullRequestTarget } from '../../support/pull-request-fixtures.ts'
 import { makeReplayingGitHubPort } from '../../support/replaying-github-port.ts'
 import type { GraphqlReplay, ReplayedGraphqlCall, RestReplay } from '../../support/replaying-github-port.ts'
-import { ForgeCommitNotFound, ForgePullRequestNotFound } from '../../../src/server/forge/forge-strategy.ts'
+import { ForgeCommitNotFound, ForgePullRequestNotFound } from '../../../src/forge/forge.ts'
 import { GitHubAuthUnavailable, GitHubRequestFailed } from '../../../src/server/github/github-port.ts'
 import type { GitHubRestRequest } from '../../../src/server/github/github-port.ts'
 import {

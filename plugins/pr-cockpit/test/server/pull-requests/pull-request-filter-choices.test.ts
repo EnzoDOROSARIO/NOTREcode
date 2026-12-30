@@ -10,7 +10,7 @@ import type { InMemoryForgeStrategy } from '../../support/in-memory-forge-strate
 import { makeRepositoryRef } from '../../support/pull-request-fixtures.ts'
 import { ForgeRateLimits, makeForgeRateLimits } from '../../../src/server/forge/forge-rate-limits.ts'
 import { ForgeRegistry, makeForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
-import { ForgeRequestFailed, ForgeSignInRequired } from '../../../src/server/forge/forge-strategy.ts'
+import { ForgeRequestFailed, ForgeSignInRequired } from '../../../src/forge/forge.ts'
 import { ProjectDirectory } from '../../../src/server/projects/project-directory.ts'
 import { Repositories, RepositoryUnreadable } from '../../../src/server/repositories/repositories.ts'
 import { makePullRequestFilterChoices } from '../../../src/server/pull-requests/pull-request-filter-choices.ts'

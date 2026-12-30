@@ -5,8 +5,8 @@ import type { FileDiffUnavailableReason, PullRequestFileDiff, PullRequestFileDif
 import { isRepositoryFilePath, PULL_REQUEST_FILES_PAGE_LIMIT } from '../../domain/pull-request-files.ts'
 import { repositoryOfTarget } from '../../domain/pull-request-target.ts'
 import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
-import { ForgeRequestFailed } from '../forge/forge-strategy.ts'
-import type { ForgeError } from '../forge/forge-strategy.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
+import type { ForgeError } from '../../forge/forge.ts'
 import { GITHUB_FILES_PAGE_SIZE, gitHubPullRequestFilesPath, GitHubPullRequestFilesPage, headShaOfFilesPage } from './github-pull-request-files.ts'
 import { GITHUB_COMMITS_PAGE_SIZE, GitHubCommitFilesAnswer, gitHubCommitFilesPath } from './github-pull-request-commits.ts'
 import type { GitHubPortError, GitHubRawRequest, GitHubRawResponse, GitHubRestRequest, GitHubRestResponse } from './github-port.ts'
@@ -54,7 +54,7 @@ const restPage = <A>(
     Effect.mapError(dependencies.toForgeError),
     Effect.flatMap(response =>
       decode(response.body).pipe(
-        Effect.mapError(error => new ForgeRequestFailed({ host: pullRequest.host, message: `GitHub ${what} answer unreadable: ${error.message}` })),
+        Effect.mapError(error => gitHubRequestFailed({ host: pullRequest.host, message: `GitHub ${what} answer unreadable: ${error.message}` })),
       ),
     ),
   )
@@ -177,7 +177,7 @@ export const makeGitHubFileDiffReader = Effect.fnUntraced(function* (dependencie
   return (pullRequest: PullRequestTarget, request: PullRequestFileDiffRequest): Effect.Effect<PullRequestFileDiff, ForgeError> =>
     Effect.gen(function* () {
       if (!isRepositoryFilePath(request.path) || (request.previousPath !== null && !isRepositoryFilePath(request.previousPath))) {
-        return yield* new ForgeRequestFailed({
+        return yield* gitHubRequestFailed({
           host: pullRequest.host,
           message: 'GitHub file diff request refused: the path is not valid',
         })

@@ -7,7 +7,7 @@ import { ForgeHost, repositorySlug } from '../../domain/forge-repository.ts'
 import type { RepositoryRef } from '../../domain/forge-repository.ts'
 import { makePullRequestChecks } from '../../domain/pull-request-checks.ts'
 import type { PullRequestCheck } from '../../domain/pull-request-checks.ts'
-import { PULL_REQUEST_FILES_FIRST_PAGES, PULL_REQUEST_FILES_PAGE_LIMIT, withinPatchLimit } from '../../domain/pull-request-files.ts'
+import { PULL_REQUEST_FILES_FIRST_PAGES, PULL_REQUEST_FILES_LIMIT, PULL_REQUEST_FILES_PAGE_LIMIT, withinPatchLimit } from '../../domain/pull-request-files.ts'
 import type { PullRequestFiles, PullRequestFilesReadRequest } from '../../domain/pull-request-files.ts'
 import { mergePullRequestFilterOptions } from '../../domain/pull-request-filter-options.ts'
 import type { PullRequestFilters } from '../../domain/pull-request-filters.ts'
@@ -25,11 +25,13 @@ import type { PullRequestTarget } from '../../domain/pull-request-target.ts'
 import type { PullRequestListEntry } from '../../domain/pull-request.ts'
 import { gitHubReferenceSearchQuery } from '../../domain/writing-completion.ts'
 import type { CompletionKind } from '../../domain/writing-completion.ts'
-import { ForgePullRequestNotFound, ForgeRepositoryNotFound, ForgeRequestFailed, ForgeSignInRequired } from '../forge/forge-strategy.ts'
+import { ForgePullRequestNotFound, ForgeRepositoryNotFound, ForgeSignInRequired } from '../../forge/forge.ts'
+import { gitHubRequestFailed } from './github-forge-error.ts'
 import type {
   BranchPullRequestAnswer,
   BranchPullRequestRequest,
   ForgeError,
+  ForgeLinks,
   ForgeStrategy,
   PullRequestActivityCursors,
   PullRequestActivityRead,
@@ -41,7 +43,7 @@ import type {
   PullRequestSearchReadEnd,
   PullRequestSearchRequest,
   RepositoryLookup,
-} from '../forge/forge-strategy.ts'
+} from '../../forge/forge.ts'
 import { deleteGitHubHeadBranch } from './github-branch-deletion.ts'
 import type { GitHubBranchDeletionContext } from './github-branch-deletion.ts'
 import {
@@ -181,6 +183,27 @@ const gitHubCapabilities: ForgeCapabilities = {
   mergeMethods: ['merge', 'squash', 'rebase'],
 }
 
+const GITHUB_PULL_REQUEST_ADDRESS = /^\/([^/\s]+)\/([^/\s]+)\/pull\/([1-9]\d*)\/?$/u
+const GITHUB_PULL_REQUEST_FILES_ADDRESS = /^\/([^/\s]+)\/([^/\s]+)\/pull\/([1-9]\d*)\/(files|changes)\/?$/u
+
+const gitHubRemarkAnchor = (pattern: RegExp, prefix: string, use: 'anchor' | 'line') => ({
+  pattern: pattern.source,
+  flags: pattern.flags,
+  prefix,
+  use,
+})
+
+const gitHubLinks: ForgeLinks = {
+  pullRequestAddress: { pattern: GITHUB_PULL_REQUEST_ADDRESS.source, flags: GITHUB_PULL_REQUEST_ADDRESS.flags },
+  pullRequestFilesAddress: { pattern: GITHUB_PULL_REQUEST_FILES_ADDRESS.source, flags: GITHUB_PULL_REQUEST_FILES_ADDRESS.flags },
+  remarkAnchors: [
+    gitHubRemarkAnchor(/^issuecomment-([1-9]\d*)$/iu, 'issuecomment-', 'anchor'),
+    gitHubRemarkAnchor(/^pullrequestreview-([1-9]\d*)$/iu, 'pullrequestreview-', 'anchor'),
+    gitHubRemarkAnchor(/^discussion_r([1-9]\d*)$/iu, 'discussion_r', 'anchor'),
+    gitHubRemarkAnchor(/^r([1-9]\d*)$/iu, 'discussion_r', 'line'),
+  ],
+}
+
 /**
  * Search results per page. GitHub serves up to 100, but a full page of pull requests with their labels, review requests
  * and check rollup took ~6 s on a busy repository (measured 2026-12-13), close to GitHub's 10 s GraphQL timeout (a 502).
@@ -302,7 +325,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
           message: error.message,
           hint: error.reason === 'cli-missing' ? `Install the GitHub CLI (https://cli.github.com), then run \`gh auth login --hostname ${host}\`.` : signInHint,
         })
-      : new ForgeRequestFailed({ host, message: error.message })
+      : gitHubRequestFailed({ host, message: error.message })
 
   const [viewerLogin] = yield* Effect.cachedInvalidateWithTTL(Effect.mapError(port.viewerLogin, toForgeError), exit =>
     Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero,
@@ -312,12 +335,20 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
     const [owner = '', name = ''] = slug.split('/')
     const response = yield* Effect.mapError(port.graphql(GITHUB_FORK_PARENT_QUERY, { owner, name }), toForgeError)
     const data = yield* decodeForkParentData(response.data).pipe(
-      Effect.mapError(() => new ForgeRequestFailed({ host, message: `GitHub repository answer unreadable: ${response.errors[0]?.message ?? slug}` })),
+      Effect.mapError(() =>
+        gitHubRequestFailed({
+          host,
+          message: `GitHub repository answer unreadable: ${response.errors[0]?.message ?? slug}`,
+        }),
+      ),
     )
     if (data.repository === null) {
       const notFound = response.errors.find(error => error.type === 'NOT_FOUND')
       if (notFound === undefined) {
-        return yield* new ForgeRequestFailed({ host, message: `GitHub repository answer unreadable: ${response.errors[0]?.message ?? slug}` })
+        return yield* gitHubRequestFailed({
+          host,
+          message: `GitHub repository answer unreadable: ${response.errors[0]?.message ?? slug}`,
+        })
       }
       return { _tag: 'NotVisible', message: `GitHub shows no repository ${host}/${slug}: ${notFound.message}` }
     }
@@ -352,7 +383,12 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
         .pipe(Effect.retry({ times: 1, while: isGitHubTimeout }), Effect.mapError(toForgeError))
       rateLimit = Option.orElse(response.rateLimit, () => rateLimit)
       const data = yield* decodeSearchData(response.data).pipe(
-        Effect.mapError(error => new ForgeRequestFailed({ host, message: `GitHub search answer unreadable: ${response.errors[0]?.message ?? error.message}` })),
+        Effect.mapError(error =>
+          gitHubRequestFailed({
+            host,
+            message: `GitHub search answer unreadable: ${response.errors[0]?.message ?? error.message}`,
+          }),
+        ),
       )
       const { issueCount } = data.search
       const nodes = data.search.nodes
@@ -391,7 +427,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
       }))
     }
     const cursor = yield* decodeSearchCursor(request.after.value).pipe(
-      Effect.mapError(() => new ForgeRequestFailed({ host, message: 'GitHub page cursor unreadable: start the list again without a cursor' })),
+      Effect.mapError(() => gitHubRequestFailed({ host, message: 'GitHub page cursor unreadable: start the list again without a cursor' })),
     )
 
     return cursor.map((search): PendingSearch => ({
@@ -451,7 +487,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
     port.graphql(query, variables).pipe(Effect.retry({ times: 1, while: isGitHubTimeout }), Effect.mapError(toForgeError))
 
   const unreadableAnswer = (what: string, response: GitHubGraphqlResponse, reason: string) =>
-    new ForgeRequestFailed({ host, message: `GitHub ${what} answer unreadable: ${response.errors[0]?.message ?? reason}` })
+    gitHubRequestFailed({ host, message: `GitHub ${what} answer unreadable: ${response.errors[0]?.message ?? reason}` })
 
   const pullRequestFilterOptions = Effect.fn('github strategy pull request filter options')(function* (request: PullRequestFilterOptionsRequest) {
     const asked = request.repositories.slice(0, GITHUB_FILTER_OPTIONS_REPOSITORY_LIMIT)
@@ -667,7 +703,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
       ),
     )
     return yield* decodeFilesPage(response.body).pipe(
-      Effect.mapError(error => new ForgeRequestFailed({ host, message: `GitHub changed files answer unreadable: ${error.message}` })),
+      Effect.mapError(error => gitHubRequestFailed({ host, message: `GitHub changed files answer unreadable: ${error.message}` })),
     )
   })
 
@@ -712,13 +748,16 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
   ) {
     if (request.page !== undefined) {
       if (request.page < 1 || request.page > PULL_REQUEST_FILES_PAGE_LIMIT) {
-        return yield* new ForgeRequestFailed({
+        return yield* gitHubRequestFailed({
           host,
           message: `GitHub changed files request refused: page ${request.page} is outside 1 to ${PULL_REQUEST_FILES_PAGE_LIMIT}`,
         })
       }
       if (request.expectedHeadSha === undefined) {
-        return yield* new ForgeRequestFailed({ host, message: 'GitHub changed files request refused: expectedHeadSha is missing' })
+        return yield* gitHubRequestFailed({
+          host,
+          message: 'GitHub changed files request refused: expectedHeadSha is missing',
+        })
       }
       return yield* readLaterFilesPage(pullRequest, request.page, request.expectedHeadSha)
     }
@@ -822,7 +861,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
   const runMutation = Effect.fnUntraced(function* (...sending: Parameters<typeof sendMutation>) {
     const outcome = yield* sendMutation(...sending)
 
-    return outcome._tag === 'Unconfirmed' ? yield* new ForgeRequestFailed({ host, message: outcome.message, unknown: true }) : outcome
+    return outcome._tag === 'Unconfirmed' ? yield* gitHubRequestFailed({ host, message: outcome.message, unknown: true }) : outcome
   })
 
   const viewedFilesContext: GitHubViewedFilesContext = { runReadQuery, sendMutation, readActionTarget, unreadableAnswer, missingPullRequest }
@@ -1011,7 +1050,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
       pagesRead += 1
     }
     if (activity === undefined) {
-      return yield* new ForgeRequestFailed({ host, message: 'GitHub discussion answer unreadable: no page read' })
+      return yield* gitHubRequestFailed({ host, message: 'GitHub discussion answer unreadable: no page read' })
     }
 
     const commentsTruncated = cursors.comments !== null
@@ -1048,7 +1087,10 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
 
     return (
       toReviewThreadCommentsPage(data) ??
-      (yield* new ForgeRequestFailed({ host, message: `GitHub shows no such review thread on ${pullRequest.repository}#${pullRequest.number}` }))
+      (yield* gitHubRequestFailed({
+        host,
+        message: `GitHub shows no such review thread on ${pullRequest.repository}#${pullRequest.number}`,
+      }))
     )
   })
 
@@ -1064,7 +1106,10 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
       }
       const answer = toPullRequestReactors(data, login)
       if (answer === null) {
-        return yield* new ForgeRequestFailed({ host, message: `GitHub shows no reactions for ${pullRequest.repository}#${pullRequest.number}` })
+        return yield* gitHubRequestFailed({
+          host,
+          message: `GitHub shows no reactions for ${pullRequest.repository}#${pullRequest.number}`,
+        })
       }
       return answer
     }
@@ -1075,7 +1120,10 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
     }
     const answer = toPullRequestRemarkReactors(data, login)
     if (answer === null) {
-      return yield* new ForgeRequestFailed({ host, message: `GitHub shows no such reaction subject on ${pullRequest.repository}#${pullRequest.number}` })
+      return yield* gitHubRequestFailed({
+        host,
+        message: `GitHub shows no such reaction subject on ${pullRequest.repository}#${pullRequest.number}`,
+      })
     }
 
     return answer
@@ -1282,9 +1330,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
           return Effect.succeed({ _tag: 'Blocked', message })
         }
         return Effect.fail(
-          unknownRestFailure(error)
-            ? new ForgeRequestFailed({ host, message: unconfirmedMessage(pullRequest, 'the reviewers of', error) })
-            : toForgeError(error),
+          unknownRestFailure(error) ? gitHubRequestFailed({ host, message: unconfirmedMessage(pullRequest, 'the reviewers of', error) }) : toForgeError(error),
         )
       }),
     )
@@ -1351,7 +1397,7 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
           return Effect.succeed({ _tag: 'Blocked', message })
         }
         return Effect.fail(
-          unknownRestFailure(error) ? new ForgeRequestFailed({ host, message: unconfirmedMessage(pullRequest, 'the edit of', error) }) : toForgeError(error),
+          unknownRestFailure(error) ? gitHubRequestFailed({ host, message: unconfirmedMessage(pullRequest, 'the edit of', error) }) : toForgeError(error),
         )
       }),
     )
@@ -1362,6 +1408,8 @@ export const makeGitHubStrategy = Effect.fnUntraced(function* (port: GitHubPort,
     sshOnlyHosts: host === 'github.com' ? [GITHUB_SSH_OVER_HTTPS_PORT_HOST] : [],
     forgeName: GITHUB_FORGE_NAME,
     capabilities: gitHubCapabilities,
+    fileListLimit: PULL_REQUEST_FILES_LIMIT,
+    links: gitHubLinks,
     viewer: Effect.map(viewerLogin, login => ({ login })),
     lookUpRepository: repository => Cache.get(repositoryLookups, repositorySlug(repository)),
     listPullRequests,
