@@ -27,8 +27,10 @@ import {
   wireChanges,
 } from './shared-panel-state.ts'
 
+/** `thread` or `project` names whose panel it is; with neither it is the installation's. */
 interface PanelPlace {
-  readonly thread: string
+  readonly thread?: string
+  readonly project?: string
   readonly kind: string
   readonly id: string
 }
@@ -104,8 +106,9 @@ const follow = Effect.fnUntraced(function* (client: TransportClient, at: PanelPl
 
 const isAccess = Schema.is(Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) }))
 
-/** Asks once whether the person may write in the thread. Only a clear "no" counts. */
-const askRights = Effect.fnUntraced(function* (client: TransportClient, thread: string, state: State) {
+/** Asks once whether the person may write in the thread. Only a clear "no" counts; for another owner the server decides. */
+const askRights = Effect.fnUntraced(function* (client: TransportClient, thread: string | undefined, state: State) {
+  if (thread === undefined) return yield* SubscriptionRef.update(state, now => rights(now, true))
   yield* until(state, now => now.fresh)
   const access = yield* client
     .invokeById('threads.access', { thread }, { readOnly: true, maxAge: 10_000 })
@@ -186,10 +189,15 @@ const runSession = (client: TransportClient, at: PanelPlace, state: State, merge
 
 /** Counts one more view of the panel, and starts its session when there is none. */
 const join = Effect.fnUntraced(function* (client: TransportClient, options: PanelOptions) {
-  const at = { thread: options.thread, kind: options.kind, id: options.id }
+  const at: PanelPlace = {
+    ...(options.thread === undefined ? {} : { thread: options.thread }),
+    ...(options.project === undefined ? {} : { project: options.project }),
+    kind: options.kind,
+    id: options.id,
+  }
   const mine = sessions.get(client) ?? new Map<string, State>()
   sessions.set(client, mine)
-  const name = JSON.stringify([at.thread, at.kind, at.id])
+  const name = JSON.stringify([at.thread ?? null, at.project ?? null, at.kind, at.id])
   while (true) {
     const made = yield* SubscriptionRef.make({ ...emptyPanel, startsFrom: options.startsFrom ?? null })
     const state = mine.get(name) ?? made

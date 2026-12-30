@@ -5,7 +5,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'sharedPanels.get',
-    title: 'Read the shared panels of a thread',
+    title: 'Read the shared panels of a thread, a project or the installation',
     render: {
       _tag: 'Table',
       rows: 'panels',
@@ -15,7 +15,7 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'UPDATED', value: '{updatedAt|time}' },
         { label: 'VALUES', value: '{values|json}' },
       ],
-      empty: 'nothing is set in the shared panels of this thread',
+      empty: 'nothing is set in these shared panels',
     },
   },
   {

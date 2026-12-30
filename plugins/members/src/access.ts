@@ -96,6 +96,14 @@ const filteredWhenUnscoped = new Set(['runs.list', 'runs.watch', 'agent.events']
 const namesNoThread = new Set(['sharedPanels.kinds'])
 
 /**
+ * Shared values of no thread and no project are the installation's (a board whose thread was deleted lands there): only
+ * whoever manages the installation reads or changes them, never everybody of the project the caller happens to be in.
+ */
+const installationPanels = new Set(['sharedPanels.get', 'sharedPanels.watch', 'sharedPanels.set'])
+/** No role pattern names it, so only the installation's owners and the organization's admins pass. */
+const installationPanel = 'sharedPanels.ofInstallation'
+
+/**
  * Operations whose input names a portal, not a thread. The portals plugin resolves the portal's thread and calls
  * `threads.access` as the caller itself (the same members decision, one lookup later), so refusing here for a missing
  * thread input would refuse a guest's gateway ticket or a paired device's channel before the portal could answer. The
@@ -947,6 +955,10 @@ export const makeAccess = (options: AccessOptions) => {
         )
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation) || namesNoThread.has(operation)))
         return Verdict.allow
+      if (installationPanels.has(operation) && decoded?.thread === undefined && decoded?.project === undefined) {
+        const decision = decide({ snapshot, invocation, operation: installationPanel, right: 'manage', thread: undefined, project: null })
+        return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+      }
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
       // Decided before anything is copied: a fork its maker could not open would stay behind with nobody to use it.

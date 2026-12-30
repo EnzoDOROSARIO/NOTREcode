@@ -223,11 +223,14 @@ export const artifactPages = Effect.gen(function* () {
     ...sharePanel({
       kind: pageKind,
       plugin: 'artifacts',
+      // A page is a thread's: one named for a project or the installation stands for nothing.
       resolve: ({ thread, id }) =>
-        Effect.map(store.pageOf({ thread, artifact: id }), found => {
-          if (found === undefined) return undefined
-          return found.newest ? { panel: found.page } : { panel: found.page, closed: 'A newer version of this page is below' }
-        }),
+        thread === undefined
+          ? Effect.undefined
+          : Effect.map(store.pageOf({ thread, artifact: id }), found => {
+              if (found === undefined) return undefined
+              return found.newest ? { panel: found.page } : { panel: found.page, closed: 'A newer version of this page is below' }
+            }),
     }),
     purge.contribution,
   ]

@@ -6,6 +6,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
+  ownerOf,
+  type PanelOwner,
   SharedPanelFailure,
   SharedPanelRefused,
   sharedPanelsSet,
@@ -25,7 +27,13 @@ import { makeSharedPanelStore, migrations, type SharedPanelStore } from './store
 /** A call changed a panel: which one and its newest revision, never a value. */
 const changedTopic = EventTopic.make({
   name: 'sharedPanels.changed',
-  schema: Schema.Struct({ thread: Schema.String, kind: Schema.String, panel: Schema.String, revision: Schema.Int }),
+  schema: Schema.Struct({
+    scope: Schema.Literals(['thread', 'project', 'installation']),
+    owner: Schema.String,
+    kind: Schema.String,
+    panel: Schema.String,
+    revision: Schema.Int,
+  }),
 })
 
 /** The owner of a kind asks open views to ask it again. */
@@ -78,6 +86,12 @@ const requireThread = Effect.fn('shared-panels thread')(function* (thread: strin
   )
 })
 
+/** The thread or project a call names, as the owner of the kind is asked about it. */
+const namedOf = (input: { readonly thread?: string; readonly project?: string }) => ({
+  ...(input.thread === undefined ? {} : { thread: input.thread }),
+  ...(input.project === undefined ? {} : { project: input.project }),
+})
+
 /** Follows one id: every entry of its panel once, then what changed, and the panel it stands for when that changes. */
 const follow = (options: {
   readonly at: typeof sharedPanelsWatch.input.Type
@@ -88,19 +102,22 @@ const follow = (options: {
 }) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { thread, kind, id } = options.at
+      const { kind, id } = options.at
+      const named = namedOf(options.at)
+      const owner = ownerOf(named)
+      const isMine = (other: PanelOwner) => other.scope === owner.scope && other.owner === owner.owner
       // Subscribe before reading, so a change in between is in the first read or has a later notice.
       const changed = yield* options.bus.subscribe(changedTopic)
       const refreshed = yield* options.bus.subscribe(refreshedTopic)
 
-      const place = Effect.map(check({ thread, kind, id, changes: [] }), found =>
+      const place = Effect.map(check({ ...named, kind, id, changes: [] }), found =>
         found._tag === 'Unknown' ? { panel: null, closed: null } : { panel: found.panel, closed: found.closed },
       )
       let shown: Effect.Success<typeof place> = yield* place
       let cursor = 0
 
       const read = Effect.fnUntraced(function* (all: boolean) {
-        const entries = shown.panel === null ? [] : yield* options.store.entries({ thread, kind, panel: shown.panel, after: all ? 0 : cursor })
+        const entries = shown.panel === null ? [] : yield* options.store.entries({ ...owner, kind, panel: shown.panel, after: all ? 0 : cursor })
 
         cursor = entries.at(-1)?.revision ?? (all ? 0 : cursor)
         return { _tag: 'Values', ...shown, all, entries } satisfies SharedPanelsWatchElement
@@ -138,8 +155,9 @@ const follow = (options: {
           return asked.some(element => element.all) ? asked : [yield* read(true)]
         }
         const notice = delivery.value
-        if (notice.thread !== thread || notice.kind !== kind) return []
-        if (!('revision' in notice)) return yield* askAgain
+        if (notice.kind !== kind) return []
+        if (!('revision' in notice)) return isMine(ownerOf(notice)) ? yield* askAgain : []
+        if (!isMine(notice)) return []
 
         return notice.panel === shown.panel && notice.revision > cursor ? yield* readNew : []
       })
@@ -161,12 +179,12 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       const bus = yield* EventBus
       const ceiling = { ...defaultCeiling, ...options.ceiling }
 
-      // One permit per thread, so an owner that is slow in one thread holds no other. It is there for the purge alone: a
+      // One permit per owner, so an owner that is slow in one thread holds no other. It is there for the purge alone: a
       // write looks whether its thread exists and stores under the permit, and the purge removes under it, so a write
       // never lands after its thread was purged. Between processes the database transaction is what is correct.
-      const locks = yield* RcMap.make({ lookup: (_thread: string) => Semaphore.make(1) })
-      const alone = <A, E, R>(thread: string, effect: Effect.Effect<A, E, R>) =>
-        Effect.scoped(Effect.flatMap(RcMap.get(locks, thread), lock => lock.withPermit(effect)))
+      const locks = yield* RcMap.make({ lookup: (_owner: string) => Semaphore.make(1) })
+      const alone = <A, E, R>(owner: PanelOwner, effect: Effect.Effect<A, E, R>) =>
+        Effect.scoped(Effect.flatMap(RcMap.get(locks, `${owner.scope}:${owner.owner}`), lock => lock.withPermit(effect)))
 
       const purge = followThreadPurge({
         plugin: 'shared-panels',
@@ -175,7 +193,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         notes: {
           purging: store.purging,
           settled: store.settled,
-          remove: threads => Effect.forEach(threads, thread => alone(thread, store.remove(thread)), { discard: true }),
+          remove: threads => Effect.forEach(threads, thread => alone({ scope: 'thread', owner: thread }, store.remove(thread)), { discard: true }),
           unsettled: store.unsettled,
         },
       })
@@ -183,13 +201,15 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
 
       const get = Effect.fn('shared-panels get')(function* (input: typeof sharedPanelsGet.input.Type) {
         const kinds = new Set((yield* invoke(sharedPanelsKinds, {})).map(each => each.kind))
-        const panels = yield* store.panels(input)
+        const panels = yield* store.panels({ ...ownerOf(input), kind: input.kind, panel: input.panel })
 
         return { panels: panels.map(each => ({ ...each, owner: kinds.has(each.kind) ? ('on' as const) : ('off' as const) })) }
       })
 
       const set = Effect.fn('shared-panels set')(function* (input: typeof sharedPanelsSet.input.Type) {
-        const { thread, kind, id, changes } = input
+        const { thread, project, kind, id, changes } = input
+        const named = namedOf(input)
+        const owner = ownerOf(named)
         const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind)
         if (declared === undefined) return yield* unknownKind(kind)
         if (declared.writers === 'people' && !(yield* callerIsPerson)) {
@@ -204,7 +224,8 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const writer = JSON.stringify([participant.id, participant.installation ?? null])
 
         const { startsFrom } = declared
-        const unordered = startsFrom === null ? [] : changes.filter(change => change.key.startsWith(startsFrom) && (change.from === undefined || change.value === undefined))
+        const unordered =
+          startsFrom === null ? [] : changes.filter(change => change.key.startsWith(startsFrom) && (change.from === undefined || change.value === undefined))
         if (unordered.length > 0) {
           return yield* new SharedPanelRefused({
             reason: 'bad-value',
@@ -214,10 +235,13 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         }
 
         const writeAlone = Effect.gen(function* () {
-          yield* requireThread(thread)
-          const found = yield* check({ thread, kind, id, changes: changes.map(({ key, value }) => ({ key, ...(value === undefined ? {} : { value }) })) })
+          if (thread !== undefined) yield* requireThread(thread)
+          const found = yield* check({ ...named, kind, id, changes: changes.map(({ key, value }) => ({ key, ...(value === undefined ? {} : { value }) })) })
           if (found._tag === 'Unknown') {
-            return yield* unknownPanel(`This thread has no ${kind} behind this panel.`, 'Open the thread again and use the panel it shows now.')
+            return yield* unknownPanel(
+              `${thread === undefined ? (project === undefined ? 'This installation' : 'This project') : 'This thread'} has no ${kind} behind this panel.`,
+              'Open it again and use the panel it shows now.',
+            )
           }
           if (found.closed !== null) {
             return yield* new SharedPanelRefused({
@@ -234,7 +258,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
             })
           }
 
-          const at = { thread, kind, panel: found.panel }
+          const at = { ...owner, kind, panel: found.panel }
           const limits = {
             keys: Math.min(declared.limits.keys, ceiling.keys),
             valueBytes: Math.min(declared.limits.valueBytes, ceiling.valueBytes),
@@ -260,7 +284,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
             }),
           )
         })
-        return yield* alone(thread, writeAlone)
+        return yield* alone(owner, writeAlone)
       })
 
       return [

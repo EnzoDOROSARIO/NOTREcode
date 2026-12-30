@@ -1,4 +1,10 @@
-import { type SharedPanelEntry, SharedPanelFailure, SharedPanelRefused, type sharedPanelsSet } from '@notrecode/runtime-contracts/shared-panel-feed'
+import {
+  type PanelOwner,
+  type SharedPanelEntry,
+  SharedPanelFailure,
+  SharedPanelRefused,
+  type sharedPanelsSet,
+} from '@notrecode/runtime-contracts/shared-panel-feed'
 import type { PanelLimits } from '@notrecode/runtime-contracts/shared-panels'
 import type { Migration } from '@notrecode/storage'
 import { Array, Effect, Equal, Schema } from 'effect'
@@ -9,8 +15,7 @@ import { SqlClient } from 'effect/sql'
  * value, so a client that was away learns of the removal. `shared_panel_write` holds the last call of each client, which
  * is how a call whose answer was lost is known when it comes again.
  *
- * `scope` is always `thread` and `owner` the thread's id: a panel of something larger than a thread fits later without a
- * new table.
+ * `scope` is whose panel it is: `thread` or `project` with its id in `owner`, or `installation` with an empty `owner`.
  */
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -92,8 +97,7 @@ const toEntry = (row: typeof EntryRow.Type) =>
     revision: row.revision,
   }))
 
-interface PanelAt {
-  readonly thread: string
+interface PanelAt extends PanelOwner {
   readonly kind: string
   readonly panel: string
 }
@@ -118,7 +122,7 @@ const isSame = (entry: SharedPanelEntry, change: Change) =>
   change.value === undefined ? entry.value === undefined : entry.value !== undefined && Equal.equals(entry.value, change.value)
 
 export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
-  const within = (at: PanelAt) => sql`scope = 'thread' AND owner = ${at.thread} AND kind = ${at.kind} AND panel = ${at.panel}`
+  const within = (at: PanelAt) => sql`scope = ${at.scope} AND owner = ${at.owner} AND kind = ${at.kind} AND panel = ${at.panel}`
 
   /** Every key whose newest change came after a revision, removed ones too, oldest change first. */
   const entries = Effect.fn('shared-panels entries')(function* (input: PanelAt & { readonly after: number }) {
@@ -129,15 +133,16 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     return yield* Effect.forEach(rows, toEntry)
   }, Effect.mapError(failureOf))
 
-  /** The panels of a thread that hold a value, with their values. */
-  const panels = Effect.fn('shared-panels list')(function* (input: {
-    readonly thread: string
-    readonly kind?: string | undefined
-    readonly panel?: string | undefined
-  }) {
+  /** The panels of an owner that hold a value, with their values. */
+  const panels = Effect.fn('shared-panels list')(function* (
+    input: PanelOwner & {
+      readonly kind?: string | undefined
+      readonly panel?: string | undefined
+    },
+  ) {
     const rows = yield* Effect.flatMap(
       sql`SELECT kind, panel, key, value, revision, updated_at FROM shared_panel_value WHERE ${sql.and([
-        sql`scope = 'thread' AND owner = ${input.thread}`,
+        sql`scope = ${input.scope} AND owner = ${input.owner}`,
         ...(input.kind === undefined ? [] : [sql`kind = ${input.kind}`]),
         ...(input.panel === undefined ? [] : [sql`panel = ${input.panel}`]),
       ])} ORDER BY kind, panel, key`,
@@ -273,7 +278,7 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
         for (const [index, { key, text }] of texts.entries()) {
           revision += 1
           yield* sql`INSERT INTO shared_panel_value (scope, owner, kind, panel, key, value, revision, client, updated_at)
-            VALUES ('thread', ${input.thread}, ${input.kind}, ${input.panel}, ${key}, ${text}, ${revision}, ${client}, ${input.at})
+            VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${key}, ${text}, ${revision}, ${client}, ${input.at})
             ON CONFLICT (scope, owner, kind, panel, key) DO UPDATE SET
               value = excluded.value, revision = excluded.revision, client = excluded.client, updated_at = excluded.updated_at`
           const value = fresh[index]?.value
@@ -294,7 +299,7 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
 
       // Also a call that changed nothing: sent again after somebody else's change, it would change something.
       yield* sql`INSERT INTO shared_panel_write (scope, owner, kind, panel, writer, client, count, gave_way, at)
-        VALUES ('thread', ${input.thread}, ${input.kind}, ${input.panel}, ${input.writer}, ${input.client}, ${input.count},
+        VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${input.writer}, ${input.client}, ${input.count},
           ${yield* encodeKeys(gaveWay)}, ${input.at})
         ON CONFLICT (scope, owner, kind, panel, writer, client) DO UPDATE SET
           count = excluded.count, gave_way = excluded.gave_way, at = excluded.at`

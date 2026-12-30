@@ -112,6 +112,57 @@ describe('the values of a shared panel follow the rights on their thread', { tim
     ),
   )
 
+  it.live("a project's panel follows the roles in the project; the installation's is only for whoever manages it", () =>
+    boot(
+      Effect.gen(function* () {
+        const made = yield* scene
+        const write = (who: Invocation, owner: { readonly project?: string }, count: number) =>
+          made.said(who, 'sharedPanels.set', {
+            ...owner,
+            kind: 'counter',
+            id: 'votes',
+            changes: [{ key: 'count', value: count }],
+            write: { client: who.participant.id, count },
+          })
+        const look = (who: Invocation, owner: { readonly project?: string }) =>
+          made.kernel
+            .streamEncoded('sharedPanels.watch', { ...owner, kind: 'counter', id: 'votes' })
+            .pipe(
+              Stream.take(1),
+              Stream.runCollect,
+              Effect.match({ onSuccess: all => JSON.stringify(all), onFailure: ({ _tag }) => _tag }),
+              withInvocation(who),
+            )
+        const project = { project: 'garden' }
+        assert.include(yield* write(alice, project, 1), '"saved":true', 'a member of the project')
+        assert.include(yield* look(dave, project), '"value":1', 'another member reads it')
+        for (const [name, who] of [
+          ['no organization', carol],
+          ['guest', guest],
+        ] as const) {
+          assert.strictEqual(yield* look(who, project), 'OperationDenied', name)
+          assert.strictEqual(yield* write(who, project, 9), 'OperationDenied', name)
+        }
+
+        const installation = {}
+        assert.include(yield* write(root, installation, 1), '"saved":true', 'the owner of the installation')
+        assert.include(yield* look(root, installation), '"value":1', 'the owner reads it')
+        for (const [name, who] of [
+          ['member', alice],
+          ['viewer', bob],
+          ['no organization', carol],
+          ['guest', guest],
+        ] as const) {
+          assert.strictEqual(yield* look(who, installation), 'OperationDenied', name)
+          assert.strictEqual(yield* made.said(who, 'sharedPanels.get', installation), 'OperationDenied', name)
+          assert.strictEqual(yield* write(who, installation, 9), 'OperationDenied', name)
+        }
+        assert.strictEqual(yield* made.said(alice, 'sharedPanels.get', { thread: made.shared.id, project: 'garden' }), 'InvalidInput', 'one owner a call')
+      }),
+      withCounter,
+    ),
+  )
+
   it.live('an open panel ends when the right to read its thread is taken', () =>
     boot(
       Effect.gen(function* () {

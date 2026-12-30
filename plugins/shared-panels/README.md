@@ -241,15 +241,17 @@ A plugin that declares a panel does not depend on this one: without it, the decl
 
 | Operation              | Kind         | What                                                                                                      |
 | ---------------------- | ------------ | --------------------------------------------------------------------------------------------------------- |
-| `sharedPanels.get`     | query        | Every key and value set in a thread, by kind and panel. Agents read it as a tool.                         |
+| `sharedPanels.get`     | query        | Every key and value set in a thread, a project or the installation, by kind and panel. Agents read it.    |
 | `sharedPanels.kinds`   | query        | Which kinds of panels are shared, by which plugin, who may write, and the limits.                         |
 | `sharedPanels.watch`   | subscription | One panel: every value, then each change. Only an open panel uses it.                                     |
 | `sharedPanels.set`     | mutation     | Sets or removes keys of one panel. An open view and a built-in plugin's server code use it.               |
 | `sharedPanels.check`   | query        | Internal: asks the plugin that owns a kind which stored values an id stands for, and if it takes a value. |
 | `sharedPanels.refresh` | mutation     | Internal: tells open views to ask the owner of their kind again.                                          |
 
-Reading needs the right to read the thread, changing needs the right to write in it (`queue`). `sharedPanels.kinds` names
-no thread and holds nothing that anybody set. Values are data: a ticked box is never an approval or an answer to an agent.
+A panel belongs to a thread (`thread`), a project (`project`) or the installation (neither); naming both is refused.
+Reading needs the right to read its owner, changing needs the right to write in it (`queue`); an installation's panel is
+only for whoever manages the installation. `sharedPanels.kinds` names no owner and holds nothing that anybody set. Values
+are data: a ticked box is never an approval or an answer to an agent.
 
 ## Settings
 

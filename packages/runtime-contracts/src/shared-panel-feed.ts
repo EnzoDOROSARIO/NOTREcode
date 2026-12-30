@@ -16,7 +16,32 @@ export const PanelId = Schema.String.check(Schema.isBetweenLength(1, 200)).annot
 
 export const PanelKey = Schema.String.check(Schema.isBetweenLength(1, 200)).annotate({ description: 'One item of the panel: 1 to 200 characters.' })
 
-export const PanelThread = Schema.NonEmptyString.annotate({ description: 'The thread the panel belongs to.' })
+const PanelThread = Schema.NonEmptyString.annotate({ description: 'The thread the panel belongs to.' })
+
+const PanelProject = Schema.NonEmptyString.annotate({
+  description: "The project the panel belongs to, for a panel of no thread. With neither `thread` nor `project` it is the installation's.",
+})
+
+/** Whose panel it is: a thread's, else a project's, else the installation's. */
+export const panelOwnerFields = { thread: Schema.optionalKey(PanelThread), project: Schema.optionalKey(PanelProject) }
+
+export const oneOwner = Schema.makeFilter(
+  (input: { readonly thread?: string; readonly project?: string }) =>
+    input.thread === undefined || input.project === undefined || 'name a thread or a project, not both: the panel of a thread follows its thread',
+)
+
+export interface PanelOwner {
+  readonly scope: 'thread' | 'project' | 'installation'
+  /** The id of the thread or project; empty for the installation. */
+  readonly owner: string
+}
+
+export const ownerOf = (input: { readonly thread?: string | undefined; readonly project?: string | undefined }): PanelOwner =>
+  input.thread !== undefined
+    ? { scope: 'thread', owner: input.thread }
+    : input.project !== undefined
+      ? { scope: 'project', owner: input.project }
+      : { scope: 'installation', owner: '' }
 
 /** The call is understood and not carried out; `hint` names the next step. It may name a key, never a value. */
 export class SharedPanelRefused extends Schema.TaggedError<SharedPanelRefused>()('SharedPanelRefused', {
@@ -55,8 +80,8 @@ export const sharedPanelsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Follow one shared panel of a thread: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
-  input: Schema.Struct({ thread: PanelThread, kind: PanelKind, id: PanelId }),
+    'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
+  input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId }).check(oneOwner),
   output: SharedPanelsWatchElement,
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
   // The first element always holds every entry, so a restart loses nothing.
@@ -72,7 +97,7 @@ const Change = Schema.Struct({
   }),
   from: Schema.optionalKey(PanelCount).annotate({
     description:
-      "The revision of this key the change was made on, 0 for a new key. Needed for the keys a kind names in `startsFrom`: such a change is taken only while that revision is still the stored one, whoever changed it since, and gives way otherwise. Other keys ignore it.",
+      'The revision of this key the change was made on, 0 for a new key. Needed for the keys a kind names in `startsFrom`: such a change is taken only while that revision is still the stored one, whoever changed it since, and gives way otherwise. Other keys ignore it.',
   }),
 })
 
@@ -83,7 +108,7 @@ export const sharedPanelsSet = defineOperation({
   description:
     'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved.',
   input: Schema.Struct({
-    thread: PanelThread,
+    ...panelOwnerFields,
     kind: PanelKind,
     id: PanelId,
     changes: Schema.Array(Change).check(
@@ -101,7 +126,7 @@ export const sharedPanelsSet = defineOperation({
           'Goes up with each call of this client on this panel. A client sends one call at a time to a panel, and sends a lost one again unchanged, with the same count, so it is known and not carried out twice.',
       }),
     }),
-  }),
+  }).check(oneOwner),
   output: Schema.Struct({
     panel: Schema.String,
     /** In the order of the call. */
