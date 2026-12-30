@@ -60,9 +60,9 @@ What each can do, costs and leaves out is in [the research page](../../research/
         `deploy/test/relay-host.system.test.ts` resolves the handed-over credential to the admitted device ^cfagcred
   - [x] Revoking a paired device ends its open session at once and survives a restart: `deploy/src/pairing-host.ts`,
         `deploy/test/relay-host.system.test.ts` (red before, fleet `a1bbb5d04944eb2c`; green after, `8fccaa119f6895bb`) ^cfagrevk
-  - [ ] Open item before any deploy ^cfagaddr
+  - [x] A per-address limit in front of the relay room: `deploy/src/room-gate.ts` with the work service's throttle, bound in `deploy/alchemy.cloudflare.ts`; `deploy/test/room-gate.test.ts` (fleet `2808ef8931d2f5f6`) ^cfagaddr
   - [ ] Care for the seed: a backup, a way to rotate it, and a word about losing the rendezvous with the row ^cfagseed
-- [ ] The Cloudflare stack keeps its deploy records in NOTREcode's own state store (`notrecode-state`, already made for the task server), never in the account's default store, so its first deploy needs no bootstrap and touches no other project (ask ewctfffv) ^cfagstat
+- [x] The Cloudflare stack keeps its deploy records in NOTREcode's own state store (`notrecode-state`, already made for the task server), never in the account's default store, so its first deploy needs no bootstrap and touches no other project (ask ewctfffv): `deploy/alchemy.cloudflare.ts` names `StateStore.workerName`, handover `999d8cff83fbb1ff` ^cfagstat
 - [ ] One outside security read of the deploy stack and the task server, by a read-only council seat, before either is called ready; its findings go by mail, not into this file (ask ewctfffv) ^cfagsecr
 - [ ] The exact deploy steps for the owner's yes: each command, what it changes on the account, how to undo it, and what other projects need afterwards. Starts when every line above that needs no outside action is on main (ask ewctfffv) ^cfagstep
 - [ ] One real task in a Sandbox: clone, change, test and push one repository; measure the start, the cost and what a sudden stop loses. Starts after step 1's limits and pairing, and only with the owner's yes to the cost and the key (asks sge6gstm, b0v7h22f) ^cfagsbx2
