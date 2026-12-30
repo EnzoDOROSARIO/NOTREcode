@@ -699,6 +699,11 @@ package name. A file that gets to a change only through others is picked when at
 rest and `system.reach.log` names them, after the count per change. Landing 3947 (2026-12-25) left out all 29 system files that import what
 it changed, because more than three led to each change.
 
+A change to what builds the CLI bundle leads to the bundled CLI tests through no import: their helper joins the path of
+`apps/cli/build.ts` from parts. `bundled-cli-tests.ts` declares the bundler's own files and the five
+`apps/cli/test/bundle-*.system.test.ts` no gate always runs, and `reached --after-push` puts those five on the list for the run
+after the push. The other system files that start a server from the bundle stay unlinked.
+
 A file counts as changed only when the test itself did. `system-own.ts` parses the file before and after the line: when
 only its path or its module specifiers differ (`import`, `export … from`, `import(…)`), it is planned like a reached one.
 Everything else is the line's own: a changed assertion or comment, a path in a plain string, a file that does not parse.

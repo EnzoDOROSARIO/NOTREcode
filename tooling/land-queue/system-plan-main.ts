@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { BundledCliTests } from './bundled-cli-tests.ts'
 import { CutFirst } from './cut-first.ts'
 import { chooseDeferred } from './deferred-choice.ts'
 import { type DeferredKind, SystemDeferred } from './system-deferred.ts'
@@ -15,7 +16,7 @@ node tooling/land-queue/system-plan-main.ts order --book <tsv> [--within <s>] [-
 node tooling/land-queue/system-plan-main.ts projects -- <system files>
 node tooling/land-queue/system-plan-main.ts kinds
 node tooling/land-queue/system-plan-main.ts prices --book <tsv> --results <vitest results json> -- <test files>
-node tooling/land-queue/system-plan-main.ts reached --base <commit> [--note <file>]
+node tooling/land-queue/system-plan-main.ts reached --base <commit> [--note <file>] [--after-push <file>]
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 node tooling/land-queue/system-plan-main.ts defer --changed <file> [--cut-first 0|1] [--system <file>] [--direct <file>] [--linked <file>] [--moved <file>] [--unrun <file>]
 
@@ -31,7 +32,8 @@ projects  prints <vitest project><TAB><file> for each file, as the checkout in t
 kinds     prints the deferred kinds in the order the after-push runner keeps, one line
 prices    prints <file><TAB><seconds><TAB>recorded|assumed for each named file: its recorded test seconds, or the fallback
 reached  prints the system files that lead to what changed since --base without having changed (system-reach.ts), and on
-        stderr each change too many of them lead to, then each file left out for that; --note gets the verdict's clause
+        stderr each change too many of them lead to, then each file left out for that; --note gets the verdict's clause, --after-push one
+        reached<TAB><file> line for each bundled CLI test a change to the bundler owes (bundled-cli-tests.ts)
 record  folds a system step's vitest JSON report into the book
 defer   prints the after-push list: every system file and the closest 300 other left-out files, the rest as skipped<TAB>file.
         Files with no known link (--unrun) take places only with --cut-first 1; otherwise they print as unit<TAB>file and
@@ -204,6 +206,9 @@ const program = Effect.gen(function* () {
     const { run, left } = split
     const note = flags.get('--note') ?? ''
     if (note !== '') yield* fs.writeFileString(note, SystemReach.note(split))
+    const afterPush = flags.get('--after-push') ?? ''
+    const owed = BundledCliTests.owed({ changed, tracked: files, gate: new Set([...run, ...changed]) })
+    if (afterPush !== '') yield* fs.writeFileString(afterPush, owed.map(file => `reached\t${file}\n`).join(''))
     for (const line of left) yield* Console.error(line)
     for (const file of split.through) yield* Console.error(`not run\t${file}`)
     for (const file of run) yield* Console.log(file)

@@ -122,6 +122,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // A plugin's server side that imports its drawings puts the UI framework in every server's memory (10 MB, 2026-12-24).
   'tooling/composition/test/server-start.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
+  // The bundler's own files and the bundled CLI tests, as the tree has them: no import links the two (2026-12-30).
+  'tooling/land-queue/test/bundled-cli-tests.test.ts',
   'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/quarantine/test/quarantine.test.ts',
   // Every guard that parses the sources, over one reading: vocabulary, tooltips, YumCSS bindings, panel params, hints,

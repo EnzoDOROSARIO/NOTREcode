@@ -1854,7 +1854,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in (*.system.test.ts) echo "$t" ;; esac; done)
   # And the system files that import a changed module without having changed (system-reach.ts): the unit selection never
   # names one. No answer adds none, as before; $G/system.reach.log says why, and names each change more lead to through others.
-  SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" --note "$G/system.reach-note" 2>"$G/system.reach.log")"
+  # $G/system.after-push: the bundled CLI tests a change to the bundler owes, for the run after the push (bundled-cli-tests.ts).
+  rm -f "$G/system.after-push"
+  SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" --note "$G/system.reach-note" --after-push "$G/system.after-push" 2>"$G/system.reach.log")"
   SYSTEM_REACHED=$(echo $SYSTEM_REACHED)
   # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
   # drops from them a file whose path or module specifiers alone changed, and packs the others inside the wall before any
@@ -2112,7 +2114,7 @@ deferred_system_files() { # deferred_system_files → the lines of this gate's l
   if [ -f "$G/system.reused" ]; then cat "$(deferred_kept "${MEMBERS[0]}")" 2>/dev/null; return 0; fi
   deferred_kinds
   {
-    cat "$G/system.deferred.plan" 2>/dev/null
+    cat "$G/system.deferred.plan" "$G/system.after-push" 2>/dev/null
     if [ -f "$G/system.untested" ]; then
       ran_files "$G/system.log" >"$G/system.ran" 2>/dev/null || : >"$G/system.ran"
       tr ' ' '\n' <"$G/system.extra.files" 2>/dev/null | awk -v ran="$G/system.ran" 'BEGIN { while ((getline f < ran) > 0) done[f] = 1 } NF && !($0 in done) { print "cut\t" $0 }'

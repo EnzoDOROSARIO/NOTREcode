@@ -21,7 +21,7 @@ git init -q --bare "$T/origin.git"
 git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/land-queue tooling/land-shard tooling/land-line apps/cli/test
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
-for f in guard.test.ts reached.system.test.ts apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smoke.system.test.ts; do echo "// $f" >"$f"; done
+for f in guard.test.ts reached.system.test.ts apps/cli/build.ts apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smoke.system.test.ts apps/cli/test/bundle-processes.system.test.ts; do echo "// $f" >"$f"; done
 fake_guards guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 BASE_SHA=$(git rev-parse HEAD)
@@ -189,6 +189,12 @@ book apps/cli/test/bundle-pty.system.test.ts=1000 apps/cli/test/bundle-smoke.sys
 LAND_SYSTEM_MAX_FILE=120 run_gate
 check "a reached system file over the per-file cap is frozen in cut.files and named in the cut clause" '[ "$GATERV" = 0 ] && [ "$(cut -f1,2 "$G/cut.files")" = "$(printf "reached\treached.system.test.ts")" ] && echo "$GATETIME" | grep -qF "cut 1 test file(s): reached.system.test.ts; 1 queued to run after the push within a daily time limit"'
 book apps/cli/test/bundle-pty.system.test.ts=1000 apps/cli/test/bundle-smoke.system.test.ts=1000 renamed.system.test.ts=200000
+
+# 6d. A line that changes the CLI bundler leads to the bundled CLI tests through no import: they go on the after-push list.
+check "a line that leaves the bundler alone lists none of its tests" '! grep -q bundle-processes "$T/landed.list"'
+echo '// changed' >>apps/cli/build.ts && git commit -qam bundler; run_gate
+check "a change to the bundler puts its bundled CLI test on the landing's list, and the gate does not run it" '[ "$GATERV" = 0 ] && grep -q "^reached	apps/cli/test/bundle-processes.system.test.ts$" "$T/landed.list" && ! grep -q bundle-processes "$T/system-runs"'
+git reset -q --hard HEAD~1
 
 # 7. A refused gate left files out, and the repeat reuses its green system step, so it never plans: the list is carried over.
 mkdir -p "${KEPT%/*}"; printf 'branch\tone\nown\tkit/renamed.system.test.ts\n' >"$KEPT"
