@@ -174,9 +174,10 @@ describe('a reference task on the real CLI', () => {
         // The path the read below must land under, taken from the attachment rather than written into the test twice.
         const referenceNote = `${path.relative(dirs.project, reference.path)}/api-note.md`
 
-        // The attachment seam, before the turn: the prompt carries the note's absolute path and never the note's text.
+        // The attachment seam, before the turn: the prompt carries the note's absolute path and never the note's text. On the
+        // turn's own model: a context is drawn for a model, and this home has no other.
         const context = yield* json(Context)(
-          (yield* ok(yield* notre(home, ['ops', 'run', 'agent.context', JSON.stringify({ threadId: thread.id }), '--json']))).stdout,
+          (yield* ok(yield* notre(home, ['ops', 'run', 'agent.context', JSON.stringify({ threadId: thread.id }), '--json'], scripted))).stdout,
         )
         assert.include(context.instructions, `notrecode:references/${thread.id}`, 'the reference document is in the thread’s instructions')
         assert.include(context.system, `- api-note: ${reference.path} — the partner API note`, 'the agent finds the note by the path it was attached with')
