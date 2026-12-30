@@ -275,7 +275,9 @@ describe('the board reads its trunk revisions incrementally', () => {
 
           yield* scratch.jj('commit', '-m', 'feat(board): the first one\n\nWork-Item: bbbb0000')
           yield* scratch.jj('bookmark', 'set', 'main', '-r', '@-')
-          assert.strictEqual((yield* read).value.rows.find(row => row.id === 'bbbb0000')?.commits?.length, 1, 'its first landing is on the board')
+          // A call that asks for current commits waits for the refresh that followed the landing.
+          const landed = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart, changelog: false, waitMs: 30_000 })
+          assert.strictEqual(landed.rows.find(row => row.id === 'bbbb0000')?.commits?.length, 1, 'its first landing is on the board')
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
     60_000,
