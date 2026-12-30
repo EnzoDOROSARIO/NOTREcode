@@ -17,7 +17,8 @@ import {
 import { type PanelLimits, sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh, sharedPanelsSeed } from '@notrecode/runtime-contracts/shared-panels'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, RcMap, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, RcMap, Schema, Semaphore, Stream } from 'effect'
+import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { operations, sharedPanelsGet } from './contracts.ts'
 import { entries as exposures } from './exposures.ts'
@@ -92,6 +93,16 @@ const namedOf = (input: { readonly thread?: string; readonly project?: string })
   ...(input.project === undefined ? {} : { project: input.project }),
 })
 
+/** Where a person writes their own values, and where they are stored. */
+const mine = 'me/'
+
+/** Who an id under `person/` stands for: what the invocation says, never the input. */
+interface Person {
+  readonly id: string
+  readonly participant: string
+  readonly installation: string | null
+}
+
 /** Follows one id: every entry of its panel once, then what changed, and the panel it stands for when that changes. */
 const follow = (options: {
   readonly at: typeof sharedPanelsWatch.input.Type
@@ -99,6 +110,8 @@ const follow = (options: {
   readonly bus: EventBusShape
   /** The most keys any panel keeps here. */
   readonly ceiling: number
+  /** The person who watches, for a kind that keeps values per person. */
+  readonly you: Effect.Effect<Person | undefined, SharedPanelFailure, Kernel | typeof CurrentInvocation.Identifier>
 }) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -109,6 +122,8 @@ const follow = (options: {
       // Subscribe before reading, so a change in between is in the first read or has a later notice.
       const changed = yield* options.bus.subscribe(changedTopic)
       const refreshed = yield* options.bus.subscribe(refreshedTopic)
+      const person = yield* options.you
+      const you = person === undefined ? null : `person/${person.id}/`
 
       const place = Effect.map(check({ ...named, kind, id, changes: [] }), found =>
         found._tag === 'Unknown' ? { panel: null, closed: null } : { panel: found.panel, closed: found.closed },
@@ -120,7 +135,7 @@ const follow = (options: {
         const entries = shown.panel === null ? [] : yield* options.store.entries({ ...owner, kind, panel: shown.panel, after: all ? 0 : cursor })
 
         cursor = entries.at(-1)?.revision ?? (all ? 0 : cursor)
-        return { _tag: 'Values', ...shown, all, entries } satisfies SharedPanelsWatchElement
+        return { _tag: 'Values', ...shown, all, entries, you } satisfies SharedPanelsWatchElement
       })
       const readNew = Effect.gen(function* () {
         // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: `read` below moves `cursor`
@@ -143,7 +158,7 @@ const follow = (options: {
         if (shown.panel !== before.panel) return [yield* read(true)]
 
         // Only the words changed: the entries the view holds are still right.
-        return shown.closed === before.closed ? [] : [{ _tag: 'Values', ...shown, all: false, entries: [] } satisfies SharedPanelsWatchElement]
+        return shown.closed === before.closed ? [] : [{ _tag: 'Values', ...shown, all: false, entries: [], you } satisfies SharedPanelsWatchElement]
       })
 
       const first = yield* read(true)
@@ -178,6 +193,41 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       const store = makeSharedPanelStore(sql)
       const bus = yield* EventBus
       const ceiling = { ...defaultCeiling, ...options.ceiling }
+      const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+      const utf8 = new TextEncoder()
+
+      /** The person a call writes for: 16 hex digits of the hash of who they are and where, so a key stays short. */
+      const personOf = Effect.fn('shared-panels person')(function* () {
+        const { participant } = yield* CurrentInvocation
+        const installation = participant.installation ?? null
+        const hex = yield* digest.digestHex(Digest.sha256, utf8.encode(JSON.stringify([participant.id, installation]))).pipe(
+          Effect.mapError(
+            () =>
+              new SharedPanelFailure({
+                message: 'the values of this person could not be told apart from those of others',
+                hint: 'Try again; nothing was changed.',
+              }),
+          ),
+        )
+
+        return { id: hex.slice(0, 16), participant: participant.id, installation } satisfies Person
+      })
+      /** The watcher of a kind that keeps values per person, when a person watches. */
+      const watcherOf = (kind: string) =>
+        Effect.gen(function* () {
+          const kinds = yield* invoke(sharedPanelsKinds, {}).pipe(
+            Effect.mapError(
+              error =>
+                new SharedPanelFailure({
+                  message: `the kinds of shared panels could not be read (${error._tag})`,
+                  hint: 'Open the panel again; nothing was changed.',
+                }),
+            ),
+          )
+          const declared = kinds.find(each => each.kind === kind)
+          if (declared?.personal !== true || !(yield* callerIsPerson)) return undefined
+          return yield* personOf()
+        })
 
       // One permit per owner, so an owner that is slow in one thread holds no other. It is there for the purge alone: a
       // write looks whether its thread exists and stores under the permit, and the purge removes under it, so a write
@@ -220,8 +270,12 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
       const get = Effect.fn('shared-panels get')(function* (input: typeof sharedPanelsGet.input.Type) {
         const kinds = new Set((yield* invoke(sharedPanelsKinds, {})).map(each => each.kind))
         const panels = yield* store.panels({ ...ownerOf(input), kind: input.kind, panel: input.panel })
+        const people = yield* store.people(ownerOf(input))
 
-        return { panels: panels.map(each => ({ ...each, owner: kinds.has(each.kind) ? ('on' as const) : ('off' as const) })) }
+        return {
+          panels: panels.map(each => ({ ...each, owner: kinds.has(each.kind) ? ('on' as const) : ('off' as const) })),
+          people: people.map(({ person, participant, installation }) => ({ person, participant, installation })),
+        }
       })
 
       /** What one panel of a kind may keep here: what its plugin asks for, at most the ceiling. */
@@ -271,8 +325,52 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         )
       })
 
+      /**
+       * `me/<name>` becomes the key of the person who calls; a key of another person, or `me/` from a program, is refused,
+       * so nobody writes another's values.
+       */
+      const ownKeys = Effect.fn('shared-panels own keys')(function* (kind: string, changes: (typeof sharedPanelsSet.input.Type)['changes']) {
+        const touches = changes.some(change => change.key.startsWith(mine) || change.key.startsWith('person/'))
+        if (!touches) return { changes, person: undefined }
+        if (!(yield* callerIsPerson)) {
+          return yield* new SharedPanelRefused({
+            reason: 'people-only',
+            message: `Only a person writes their own values in a panel of the kind "${kind}", and ${changes.find(change => change.key.startsWith(mine) || change.key.startsWith('person/'))?.key ?? 'a key'} is one.`,
+            hint: 'Ask the user to set it in the thread; read the values of every person with sharedPanels.get.',
+          })
+        }
+        const person = yield* personOf()
+        const prefix = `person/${person.id}/`
+        const others = changes.filter(change => change.key.startsWith('person/') && !change.key.startsWith(prefix))
+        if (others.length > 0) {
+          return yield* new SharedPanelRefused({
+            reason: 'bad-value',
+            message: `${others.map(change => `"${change.key}"`).join(', ')} belong to another person, so nothing of this call was saved.`,
+            hint: 'Write your own values as `me/<name>`.',
+          })
+        }
+        const renamed = changes.map(change => (change.key.startsWith(mine) ? { ...change, key: `${prefix}${change.key.slice(mine.length)}` } : change))
+        const long = renamed.filter(change => change.key.length > 200)
+        if (long.length > 0) {
+          return yield* new SharedPanelRefused({
+            reason: 'bad-value',
+            message: `A key is 200 characters at most, and stored as ${long.map(change => `"${change.key}"`).join(', ')} it is longer, so nothing of this call was saved.`,
+            hint: `Give it a shorter name: \`me/\` stands for \`${prefix}\`.`,
+          })
+        }
+        if (new Set(renamed.map(change => change.key)).size < renamed.length) {
+          return yield* new SharedPanelRefused({
+            reason: 'bad-value',
+            message: 'The call names one of your keys twice, once as `me/`, so nothing of it was saved.',
+            hint: 'Name each key once, as `me/<name>`.',
+          })
+        }
+
+        return { changes: renamed, person }
+      })
+
       const set = Effect.fn('shared-panels set')(function* (input: typeof sharedPanelsSet.input.Type) {
-        const { thread, project, kind, id, changes } = input
+        const { thread, project, kind, id } = input
         const named = namedOf(input)
         const owner = ownerOf(named)
         const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind)
@@ -288,6 +386,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const { participant } = yield* CurrentInvocation
         const writer = JSON.stringify([participant.id, participant.installation ?? null])
 
+        const { changes, person } = declared.personal ? yield* ownKeys(kind, input.changes) : { changes: input.changes, person: undefined }
         const { startsFrom } = declared
         const unordered =
           startsFrom === null ? [] : changes.filter(change => change.key.startsWith(startsFrom) && (change.from === undefined || change.value === undefined))
@@ -330,6 +429,8 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
                 changes,
                 together: input.together === true,
                 startsFrom,
+                conditions: found.conditions,
+                person,
                 limits,
                 at: now,
               })
@@ -344,7 +445,11 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
 
       return [
         contribute(sharedPanelsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
-        contribute(sharedPanelsWatch).impl({ name: 'sqlite', strength: 'default', run: at => follow({ at, store, bus, ceiling: ceiling.keys }) }),
+        contribute(sharedPanelsWatch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: at => follow({ at, store, bus, ceiling: ceiling.keys, you: watcherOf(at.kind) }),
+        }),
         contribute(sharedPanelsSet).impl({ name: 'sqlite', strength: 'default', run: set }),
         contribute(sharedPanelsSeed).impl({ name: 'sqlite', strength: 'default', run: seed }),
         contribute(sharedPanelsKinds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) }),

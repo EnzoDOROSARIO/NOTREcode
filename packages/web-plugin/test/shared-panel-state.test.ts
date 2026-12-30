@@ -58,7 +58,7 @@ describe('a panel whose id stands for another one now', () => {
   it('drops a message that was still being sent again and tells the person why its changes stayed here', () => {
     const sending: Call = { count: 2, changes: new Map([['a', change(1)]]), single: false, lost: false, together: false, fulls: 0 }
     const state: PanelState = { ...emptyPanel, panel: 'one', sending, failed: { message: 'x' } }
-    const next = received(state, { _tag: 'Values', panel: 'two', closed: null, all: false, entries: [] })
+    const next = received(state, { _tag: 'Values', panel: 'two', closed: null, all: false, entries: [], you: null })
     assert.isUndefined(next.failed)
     assert.deepStrictEqual(noticeOf(next), {
       kind: 'failed',

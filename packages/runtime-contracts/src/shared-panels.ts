@@ -50,7 +50,26 @@ const SharedPanelKind = Schema.Struct({
   startsFrom: Schema.NullOr(Schema.NonEmptyString),
   /** What becomes of a thread's panels when the thread is deleted for good: `removed`, or moved to the installation. */
   whenThreadGoes: Schema.Literals(['removed', 'installation']),
+  /** Each person keeps their own values under `me/`, stored as `person/<id>/`. */
+  personal: Schema.Boolean,
 })
+
+/**
+ * What must hold, inside the write, for a call to be saved; the store checks it in the same transaction, so nothing
+ * written in between slips past it. A call that fails one is refused with the reason `condition` and the condition's
+ * `refused`, which says in plain words why nothing of it was saved.
+ */
+export const PanelCondition = Schema.Union([
+  Schema.TaggedStruct('Unset', {
+    key: PanelKey,
+    or: Schema.Array(Schema.Json).annotate({ description: 'The values it may hold instead of none.' }),
+    refused: Schema.String,
+  }).annotate({ description: 'The key holds no value, or one of `or`.' }),
+  Schema.TaggedStruct('Revision', { key: PanelKey, revision: PanelCount, refused: Schema.String }).annotate({
+    description: 'The key was last changed by this revision; 0 for a key never set.',
+  }),
+])
+export type PanelCondition = typeof PanelCondition.Type
 
 export const sharedPanelsKinds = defineOperation({
   id: 'sharedPanels.kinds',
@@ -75,7 +94,12 @@ export const sharedPanelsCheck = defineOperation({
   }).check(oneOwner),
   output: Schema.Union([
     Schema.TaggedStruct('Unknown', {}),
-    Schema.TaggedStruct('Panel', { panel: Schema.String, closed: Schema.NullOr(Schema.String), bad: Schema.Array(PanelKey) }),
+    Schema.TaggedStruct('Panel', {
+      panel: Schema.String,
+      closed: Schema.NullOr(Schema.String),
+      bad: Schema.Array(PanelKey),
+      conditions: Schema.Array(PanelCondition),
+    }),
   ]),
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
   // Each owner answers for its own kind, so two owners of one kind are a conflict the kernel refuses to load.
@@ -127,6 +151,23 @@ type Resolve = (input: {
   readonly id: string
 }) => Effect.Effect<Resolved | undefined, unknown, Kernel>
 
+/** What a kind says about one call, beside the Schema of each value. */
+interface Admitted {
+  /** The keys whose values it does not take. */
+  readonly bad?: ReadonlyArray<string>
+  /** What the store checks inside the write. */
+  readonly conditions?: ReadonlyArray<PanelCondition>
+}
+
+type Admit = (input: {
+  readonly thread?: string | undefined
+  readonly project?: string | undefined
+  readonly id: string
+  readonly panel: string
+  /** With the keys as they are stored: `person/<id>/…` for `me/…`. */
+  readonly changes: ReadonlyArray<{ readonly key: string; readonly value?: Schema.Json }>
+}) => Effect.Effect<Admitted, unknown, Kernel>
+
 /** Shares one kind of panel: put what it returns in the plugin's list of contributions. */
 export const sharePanel = (options: {
   readonly kind: string
@@ -156,6 +197,18 @@ export const sharePanel = (options: {
    * `SharedPanels.refresh` after its answer changed. It never calls `sharedPanels.set`, which waits for this answer.
    */
   readonly resolve?: Resolve
+  /**
+   * Each person keeps their own values: a person writes `me/<name>`, which is stored as `person/<id>/<name>`, `<id>`
+   * standing for that person on this installation. Everybody who reads the panel sees every person's values; an agent
+   * never writes them.
+   */
+  readonly personal?: boolean
+  /**
+   * Looks at a call as a whole, after `resolve`: the values its kind does not take beyond their Schema, and the
+   * conditions the store checks inside the write, such as "not answered yet". Derive the conditions from the keys the
+   * call changes, so that no client can leave one out. It runs before the write and never calls `sharedPanels.set`.
+   */
+  readonly admit?: Admit
 }): ReadonlyArray<EachContribution> => {
   const declared = {
     kind: options.kind,
@@ -164,6 +217,7 @@ export const sharePanel = (options: {
     limits: { ...defaultLimits, ...options.limits },
     startsFrom: options.startsFrom ?? null,
     whenThreadGoes: options.whenThreadGoes ?? ('removed' as const),
+    personal: options.personal === true,
   }
   const resolve: Resolve = options.resolve ?? (input => Effect.succeed({ panel: input.id }))
   const { value } = options
@@ -188,8 +242,21 @@ export const sharePanel = (options: {
     const refused = yield* Effect.filter(input.changes, change =>
       change.value === undefined ? Effect.succeed(false) : Effect.map(accepts(change.key, change.value), taken => !taken),
     )
+    const admitted: Admitted =
+      options.admit === undefined || input.changes.length === 0
+        ? {}
+        : yield* options.admit({ thread: input.thread, project: input.project, id: input.id, panel: found.panel, changes: input.changes }).pipe(
+            Effect.mapError(
+              error =>
+                new SharedPanelFailure({
+                  message: `the plugin "${options.plugin}" could not look at this change of a ${options.kind} (${labelOf(error)})`,
+                  hint: `Try again. If it goes on, look at the plugin with \`notre plugins info ${options.plugin}\`.`,
+                }),
+            ),
+          )
+    const bad = new Set([...refused.map(change => change.key), ...(admitted.bad ?? [])])
 
-    return { _tag: 'Panel' as const, panel: found.panel, closed: found.closed ?? null, bad: refused.map(change => change.key) }
+    return { _tag: 'Panel' as const, panel: found.panel, closed: found.closed ?? null, bad: [...bad], conditions: admitted.conditions ?? [] }
   })
 
   return [

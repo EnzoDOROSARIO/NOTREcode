@@ -45,7 +45,7 @@ export const ownerOf = (input: { readonly thread?: string | undefined; readonly 
 
 /** The call is understood and not carried out; `hint` names the next step. It may name a key, never a value. */
 export class SharedPanelRefused extends Schema.TaggedError<SharedPanelRefused>()('SharedPanelRefused', {
-  reason: Schema.Literals(['unknown-kind', 'unknown-panel', 'closed', 'people-only', 'bad-value', 'too-large', 'too-many', 'late']),
+  reason: Schema.Literals(['unknown-kind', 'unknown-panel', 'closed', 'condition', 'people-only', 'bad-value', 'too-large', 'too-many', 'late']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -72,6 +72,10 @@ const SharedPanelsWatchElement = Schema.TaggedStruct('Values', {
   closed: Schema.NullOr(Schema.String),
   all: Schema.Boolean,
   entries: Schema.Array(SharedPanelEntry),
+  you: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The start of the keys that hold the watcher's own values (`person/<id>/`), which the watcher writes as `me/`; null when the kind keeps none per person or no person watches.",
+  }),
 })
 export type SharedPanelsWatchElement = typeof SharedPanelsWatchElement.Type
 
@@ -80,7 +84,7 @@ export const sharedPanelsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
+    'Follow one shared panel of a thread, a project or the installation: first every entry (`all: true`), then the entries that changed, those of one call together. An entry without `value` is a removed key. The values each person keeps for themselves are stored under `person/<id>/`, which `you` names for the watcher. `panel` is null while nothing stands behind the id, and the feed goes on by itself once something does; when the id comes to stand for another panel, every entry of that one follows with `all: true`. `closed` says in plain words why the panel cannot be written.',
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind, id: PanelId }).check(oneOwner),
   output: SharedPanelsWatchElement,
   error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
@@ -106,7 +110,7 @@ export const sharedPanelsSet = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved.',
+    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved. Where a kind keeps values per person, a person writes their own as `me/<name>` and the answer names them as stored, `person/<id>/<name>`; nobody writes those of another person.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: PanelKind,

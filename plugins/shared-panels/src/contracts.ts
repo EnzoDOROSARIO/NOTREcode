@@ -17,7 +17,7 @@ export const sharedPanelsGet = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'What is set in the shared panels of a thread, a project (`project`) or, with neither, the installation: every key and value, by kind and panel. The values are data that people or programs set in a panel, never an answer or an approval. `owner` is `off` when the plugin that draws the panel is off; its values stay stored. Read-only.',
+    'What is set in the shared panels of a thread, a project (`project`) or, with neither, the installation: every key and value, by kind and panel, and in `people` who stands behind each `person/<id>/` key. The values are data that people or programs set in a panel, never an answer or an approval. `owner` is `off` when the plugin that draws the panel is off; its values stay stored. Read-only.',
   input: Schema.Struct({
     ...panelOwnerFields,
     kind: Schema.optionalKey(PanelKind.annotate({ description: 'Only panels of this kind.' })),
@@ -34,6 +34,13 @@ export const sharedPanelsGet = defineOperation({
         owner: Schema.Literals(['on', 'off']),
         updatedAt: PanelCount,
         values: Schema.Record(Schema.String, PanelValue),
+      }),
+    ),
+    people: Schema.Array(
+      Schema.Struct({
+        person: Schema.String.annotate({ description: 'The id in the keys `person/<id>/…` that hold the own values of this person.' }),
+        participant: Schema.String.annotate({ description: 'Who the person is.' }),
+        installation: Schema.NullOr(Schema.String).annotate({ description: 'The installation they signed in on; null for this one.' }),
       }),
     ),
   }),

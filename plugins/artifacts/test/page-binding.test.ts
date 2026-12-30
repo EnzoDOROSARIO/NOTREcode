@@ -123,7 +123,7 @@ describe('a page stored with artifacts.put', () => {
         Stream.drop(1),
         Stream.runHead,
       )
-      assert.deepStrictEqual(Option.getOrThrow(told), { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [] })
+      assert.deepStrictEqual(Option.getOrThrow(told), { _tag: 'Values', panel: 'trip', closed: older, all: false, entries: [], you: null })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

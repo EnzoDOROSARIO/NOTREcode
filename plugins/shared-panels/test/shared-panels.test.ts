@@ -33,10 +33,10 @@ const start = (plugins: ReadonlyArray<Plugin<Services>> = [owner()], bus?: Event
   })
 
 /** The same on a connection of its own to one file. */
-const startAt = (filename: string, bus?: EventBusShape) =>
+const startAt = (filename: string, bus?: EventBusShape, plugins: ReadonlyArray<Plugin<Services>> = [owner()]) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(SqlitePlatform.node({ filename }))
-    return yield* start([owner()], bus).pipe(Effect.provideContext(context))
+    return yield* start(plugins, bus).pipe(Effect.provideContext(context))
   })
 
 const panel = { thread: 't1', kind: 'board', id: 'one' }
@@ -84,11 +84,11 @@ const get = (kernel: KernelShape, input: typeof sharedPanelsGet.input.Type = { t
 
 const valuesOf = (kernel: KernelShape) => Effect.map(get(kernel), answer => answer.panels[0]?.values)
 
-const watch = (kernel: KernelShape, at: Partial<typeof panel> = {}) =>
+const watch = (kernel: KernelShape, at: Partial<typeof panel> = {}, as: Invocation = alice) =>
   Effect.gen(function* () {
     const elements = yield* Queue.unbounded<typeof sharedPanelsWatch.output.Type, unknown>()
     yield* kernel.stream(sharedPanelsWatch, { ...panel, ...at }).pipe(
-      Stream.provideService(CurrentInvocation, alice),
+      Stream.provideService(CurrentInvocation, as),
       Stream.runForEach(element => Queue.offer(elements, element)),
       Effect.catch(error => Queue.fail(elements, error)),
       Effect.forkScoped,
@@ -97,7 +97,7 @@ const watch = (kernel: KernelShape, at: Partial<typeof panel> = {}) =>
     return { first: yield* Queue.take(elements), next: Queue.take(elements) }
   })
 
-const empty = { _tag: 'Values', panel: 'one', closed: null, all: true, entries: [] } as const
+const empty = { _tag: 'Values', panel: 'one', closed: null, all: true, entries: [], you: null } as const
 
 describe('what is kept', () => {
   it.effect('a value set through one connection reaches a second and is there after a new kernel opens the file', () =>
@@ -744,6 +744,144 @@ describe('the first values of a panel', () => {
       assert.isTrue((yield* seed(kernel, [{ key: 'a', value: 1 }])).seeded)
       const closed = yield* refusal(kernel, { client: 'laptop', count: 1, changes: [{ key: 'a', value: 2 }] })
       assert.strictEqual(closed.reason, 'closed')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('what must hold inside the write', () => {
+  /** A card: once `answered` holds a value, nothing but `answered` itself changes. */
+  const card = owner({
+    admit: input =>
+      Effect.succeed({
+        conditions: input.changes.some(change => change.key !== 'answered')
+          ? [{ _tag: 'Unset' as const, key: 'answered', or: [], refused: 'This card was answered.' }]
+          : [],
+      }),
+  })
+
+  it.effect('a condition the kind derives from the keys refuses the whole call with its words, and keeps the rest', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([card])
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'name', value: 'Ada' }] })
+      yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: 'answered', value: ['Send'] }] })
+
+      const refused = yield* refusal(kernel, {
+        client: 'phone',
+        count: 1,
+        changes: [
+          { key: 'name', value: 'Grace' },
+          { key: 'note', value: 1 },
+        ],
+      })
+      assert.strictEqual(refused.reason, 'condition')
+      assert.include(refused.message, 'This card was answered.')
+      assert.deepStrictEqual(yield* valuesOf(kernel), { name: 'Ada', answered: ['Send'] })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('is read in the transaction: a value another process stores after the check and before the write refuses it', () =>
+    withDatabaseFile('shared-panels.db', filename =>
+      Effect.gen(function* () {
+        const checked = yield* Deferred.make<void>()
+        const go = yield* Deferred.make<void>()
+        // This process looks at the call, then waits while the other one answers the card.
+        const slow = owner({
+          admit: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(checked, undefined)
+              yield* Deferred.await(go)
+
+              return { conditions: [{ _tag: 'Unset' as const, key: 'answered', or: [], refused: 'This card was answered.' }] }
+            }),
+        })
+        const one = yield* startAt(filename, undefined, [slow])
+        const two = yield* startAt(filename, undefined, [card])
+
+        const late = yield* Effect.forkScoped(Effect.exit(set(one, { client: 'laptop', count: 1, changes: [{ key: 'name', value: 'Ada' }] })))
+        yield* Deferred.await(checked)
+        yield* set(two, { client: 'phone', count: 1, changes: [{ key: 'answered', value: ['Send'] }] })
+        yield* Deferred.succeed(go, undefined)
+
+        const exit = yield* Fiber.join(late)
+        assert.isTrue(Exit.isFailure(exit))
+        assert.deepStrictEqual(yield* valuesOf(two), { answered: ['Send'] })
+      }),
+    ),
+  )
+
+  it.effect('a revision named in a condition must still be the stored one, 0 for a key never set', () =>
+    Effect.gen(function* () {
+      let revision = 0
+      const kernel = yield* start([
+        owner({ admit: () => Effect.sync(() => ({ conditions: [{ _tag: 'Revision' as const, key: 'title', revision, refused: 'The title changed.' }] })) }),
+      ])
+      assert.isTrue((yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'title', value: 'Trip' }] })).changes[0]?.saved)
+      assert.strictEqual((yield* refusal(kernel, { client: 'laptop', count: 2, changes: [{ key: 'title', value: 'Walk' }] })).reason, 'condition')
+      revision = 1
+      assert.isTrue((yield* set(kernel, { client: 'laptop', count: 3, changes: [{ key: 'title', value: 'Walk' }] })).changes[0]?.saved)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('values each person keeps', () => {
+  const bob = human('bob')
+  const votes = owner({ personal: true, writers: 'anyone' })
+
+  it.effect('`me/` is stored under the person who writes, two people keep their own, and each watcher is told its own keys', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([votes])
+      const alices = yield* watch(kernel)
+      const bobs = yield* watch(kernel, {}, bob)
+      assert.match(alices.first.you ?? '', /^person\/[0-9a-f]{16}\/$/u)
+      assert.notStrictEqual(alices.first.you, bobs.first.you)
+
+      const saved = yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'me/vote', value: 'yes' }] })
+      assert.strictEqual(saved.changes[0]?.entry.key, `${alices.first.you}vote`)
+      yield* set(kernel, { client: 'phone', count: 1, changes: [{ key: 'me/vote', value: 'no' }], as: bob })
+
+      assert.deepStrictEqual(yield* valuesOf(kernel), { [`${alices.first.you}vote`]: 'yes', [`${bobs.first.you}vote`]: 'no' })
+      const { people } = yield* get(kernel)
+      assert.deepStrictEqual(
+        people.map(each => [`person/${each.person}/`, each.participant]).sort(),
+        [
+          [alices.first.you, alice.participant.id],
+          [bobs.first.you, bob.participant.id],
+        ].sort(),
+      )
+      // Their own keys, written as stored, are theirs too.
+      const again = yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: `${alices.first.you}vote`, value: 'maybe' }] })
+      assert.isTrue(again.changes[0]?.saved)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('nobody writes the values of another person, and a program writes no person’s values, also for a person', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([votes])
+      const bobs = yield* watch(kernel, {}, bob)
+      const other = yield* refusal(kernel, { client: 'laptop', count: 1, changes: [{ key: `${bobs.first.you}vote`, value: 'yes' }] })
+      assert.strictEqual(other.reason, 'bad-value')
+      for (const as of [agent('coder'), agent('coder', { onBehalfOf: alice.participant })]) {
+        assert.strictEqual((yield* refusal(kernel, { client: 'agent', count: 1, changes: [{ key: 'me/vote', value: 'yes' }], as })).reason, 'people-only')
+      }
+      const twice = yield* refusal(kernel, {
+        client: 'laptop',
+        count: 2,
+        changes: [
+          { key: 'me/vote', value: 'yes' },
+          { key: `${(yield* watch(kernel)).first.you}vote`, value: 'no' },
+        ],
+      })
+      assert.strictEqual(twice.reason, 'bad-value')
+      assert.isUndefined(yield* valuesOf(kernel))
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a kind that keeps no values per person stores `me/` as it is and tells no watcher keys of its own', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      assert.isNull((yield* watch(kernel)).first.you)
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'me/vote', value: 'yes' }] })
+      assert.deepStrictEqual(yield* valuesOf(kernel), { 'me/vote': 'yes' })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
