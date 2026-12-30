@@ -7,7 +7,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform, temporaryDatabase, withDatabaseFile } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { SharedPanelFailure, SharedPanelRefused, sharedPanelsSet, sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { SharedPanels, sharedPanelsKinds, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
+import { SharedPanels, sharedPanelsKinds, sharedPanelsSeed, sharePanel } from '@notrecode/runtime-contracts/shared-panels'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Exit, Fiber, Layer, Queue, Schema, Stream } from 'effect'
@@ -481,8 +481,22 @@ describe('a change made from a revision', () => {
   it.effect('a change held back while the connection was gone follows the same rule, and the other keys keep theirs', () =>
     Effect.gen(function* () {
       const kernel = yield* start([shapes])
-      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'shape:box', value: box({}), from: 0 }, { key: 'view:grid', value: 20 }] })
-      yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: 'shape:box', value: box({ x: 5 }), from: 1 }, { key: 'view:grid', value: 10 }] })
+      yield* set(kernel, {
+        client: 'laptop',
+        count: 1,
+        changes: [
+          { key: 'shape:box', value: box({}), from: 0 },
+          { key: 'view:grid', value: 20 },
+        ],
+      })
+      yield* set(kernel, {
+        client: 'laptop',
+        count: 2,
+        changes: [
+          { key: 'shape:box', value: box({ x: 5 }), from: 1 },
+          { key: 'view:grid', value: 10 },
+        ],
+      })
       const away = yield* set(kernel, {
         client: 'phone',
         count: 1,
@@ -525,7 +539,11 @@ describe('a change made from a revision', () => {
         apart.changes.map(change => change.saved),
         [false, true],
       )
-      assert.deepStrictEqual((yield* watcher.next).entries, [{ key: 'shape:label', value: { id: 'label' }, revision: 3 }], 'nothing of the refused group was told')
+      assert.deepStrictEqual(
+        (yield* watcher.next).entries,
+        [{ key: 'shape:label', value: { id: 'label' }, revision: 3 }],
+        'nothing of the refused group was told',
+      )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -668,6 +686,64 @@ describe('which thread', () => {
       const ended = yield* Effect.flip(Effect.flatten(Fiber.join(slow)))
       assert.instanceOf(ended, SharedPanelFailure)
       assert.isTrue(Exit.isSuccess(yield* Effect.exit(set(kernel, { ...write, count: 2 }))))
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('the first values of a panel', () => {
+  const seed = (kernel: KernelShape, values: ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>, at: Partial<typeof panel> = {}) =>
+    kernel.invoke(sharedPanelsSeed, { ...panel, ...at, values }).pipe(withInvocation(alice))
+
+  it.effect('are stored all at once, reach an open view, and a second copy changes nothing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start()
+      const watcher = yield* watch(kernel)
+      assert.deepStrictEqual(watcher.first, empty)
+
+      const values = Array.from({ length: 600 }, (_, index) => ({ key: `item/${String(index)}`, value: index }))
+      const first = yield* seed(kernel, values)
+      assert.deepStrictEqual(first, { panel: 'one', seeded: true, revision: 600 })
+      const told = yield* watcher.next
+      assert.strictEqual(told.entries.length, 600)
+
+      // Made again, as when two people open the board at once: the copy that came first stays.
+      const second = yield* seed(kernel, [{ key: 'item/0', value: 'other' }])
+      assert.deepStrictEqual(second, { panel: 'one', seeded: false, revision: 600 })
+      assert.strictEqual((yield* valuesOf(kernel))?.['item/0'], 0)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('are not stored into a panel somebody wrote in, nor past its limits, nor when its owner refuses one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([owner({ limits: { keys: 2 }, value: key => (key === 'bad' ? undefined : Schema.Json) })])
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'a', value: 1 }] })
+      assert.isFalse((yield* seed(kernel, [{ key: 'b', value: 2 }])).seeded)
+
+      const tooMany = yield* Effect.flip(
+        seed(
+          kernel,
+          [1, 2, 3].map(index => ({ key: String(index), value: index })),
+          { id: 'two' },
+        ),
+      )
+      assert.instanceOf(tooMany, SharedPanelRefused)
+      assert.strictEqual(tooMany.reason, 'too-many')
+      const bad = yield* Effect.flip(seed(kernel, [{ key: 'bad', value: 1 }], { id: 'two' }))
+      assert.instanceOf(bad, SharedPanelRefused)
+      assert.strictEqual(bad.reason, 'bad-value')
+      assert.deepStrictEqual(
+        (yield* get(kernel)).panels.map(each => each.panel),
+        ['one'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('are stored into a panel its owner keeps closed while it copies', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([owner({ resolve: ({ id }) => Effect.succeed({ panel: id, closed: 'This board is being copied.' }) })])
+      assert.isTrue((yield* seed(kernel, [{ key: 'a', value: 1 }])).seeded)
+      const closed = yield* refusal(kernel, { client: 'laptop', count: 1, changes: [{ key: 'a', value: 2 }] })
+      assert.strictEqual(closed.reason, 'closed')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

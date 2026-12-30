@@ -38,5 +38,6 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'an open panel writes what people set in it; an agent writing it would change the panel behind their back',
   },
   { _tag: 'Internal', operation: 'sharedPanels.check', reason: 'asks the plugin that owns a kind which panel an id stands for, before a read or a write' },
+  { _tag: 'Internal', operation: 'sharedPanels.seed', reason: 'the plugin that owns a kind copies what it kept before into a panel that holds nothing' },
   { _tag: 'Internal', operation: 'sharedPanels.refresh', reason: 'the plugin that owns a kind calls it after an id came to stand for another panel' },
 ]

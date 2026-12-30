@@ -313,6 +313,42 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     Effect.mapError(error => (error._tag === 'SharedPanelRefused' ? error : failureOf(error))),
   )
 
+  /**
+   * The first values of a panel that holds nothing yet, all in one transaction, each with its own revision. A panel with
+   * a row already, a removed key too, is left alone: the copy was made before, or somebody wrote meanwhile.
+   */
+  const seed = Effect.fn('shared-panels seed')(
+    function* (
+      input: PanelAt & {
+        readonly writer: string
+        readonly values: ReadonlyArray<{ readonly key: string; readonly value: Schema.Json }>
+        readonly limits: PanelLimits
+        readonly at: number
+      },
+    ) {
+      const here = within(input)
+      const held = (yield* Effect.flatMap(
+        sql`SELECT COUNT(*) AS keys, COALESCE(MAX(revision), 0) AS newest, 0 AS bytes FROM shared_panel_value WHERE ${here}`,
+        decodeTotals,
+      ))[0] ?? { keys: 0, bytes: 0, newest: 0 }
+      if (held.keys > 0) return { seeded: false, revision: held.newest }
+
+      const texts = yield* Effect.forEach(input.values, ({ key, value }) => Effect.map(encodeValue(value), (text: string | null) => ({ key, text })))
+      yield* checkLimits({ limits: input.limits, before: { keys: 0, bytes: 0 }, replaced: [], texts })
+      const client = yield* encodeKeys([input.writer, 'seed'])
+      let revision = 0
+      for (const { key, text } of texts) {
+        revision += 1
+        yield* sql`INSERT INTO shared_panel_value (scope, owner, kind, panel, key, value, revision, client, updated_at)
+          VALUES (${input.scope}, ${input.owner}, ${input.kind}, ${input.panel}, ${key}, ${text}, ${revision}, ${client}, ${input.at})`
+      }
+
+      return { seeded: true, revision }
+    },
+    sql.withTransaction,
+    Effect.mapError(error => (error._tag === 'SharedPanelRefused' ? error : failureOf(error))),
+  )
+
   /** Notes the threads a deletion is about to start on, so a deletion that stops half way is not forgotten. */
   const purging = Effect.fn('shared-panels purging')(function* (threads: ReadonlyArray<string>) {
     if (!Array.isReadonlyArrayNonEmpty(threads)) return
@@ -345,7 +381,7 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
     Effect.mapError(failureOf),
   )
 
-  return { entries, panels, write, purging, settled, unsettled, remove }
+  return { entries, panels, write, seed, purging, settled, unsettled, remove }
 }
 
 export type SharedPanelStore = ReturnType<typeof makeSharedPanelStore>

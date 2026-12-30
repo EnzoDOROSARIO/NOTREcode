@@ -4,7 +4,17 @@ import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Predicate, Schema } from 'effect'
-import { oneOwner, PanelId, PanelKey, PanelKind, panelOwnerFields, SharedPanelFailure, SharedPanelRefused } from './shared-panel-feed.ts'
+import {
+  oneOwner,
+  PanelCount,
+  PanelId,
+  PanelKey,
+  PanelKind,
+  panelOwnerFields,
+  PanelValue,
+  SharedPanelFailure,
+  SharedPanelRefused,
+} from './shared-panel-feed.ts'
 
 /**
  * A panel whose values everybody who looks at it shares. A plugin declares a kind of panel with `sharePanel` and gets
@@ -77,6 +87,27 @@ export const sharedPanelsRefresh = defineOperation({
     "Tells every open view of a kind in a thread, a project or the installation to ask its owner again which panel it stands for. Runs only when the owning plugin's answer changed; it stores nothing.",
   input: Schema.Struct({ ...panelOwnerFields, kind: PanelKind }).check(oneOwner),
   output: Schema.Void,
+})
+
+export const sharedPanelsSeed = defineOperation({
+  id: 'sharedPanels.seed',
+  kind: 'mutation',
+  description:
+    "Gives a panel that holds nothing yet its first values, all of them in one transaction, as the plugin that owns its kind copies what it kept before. A panel that holds anything is left as it is and answers `seeded: false`, so a copy made twice is made once. The panel's own limits apply and the owner's check sees every value; a closed panel is seeded too, because the owner closes it while it copies. Runs only when the plugin that owns the kind copies its own data.",
+  input: Schema.Struct({
+    ...panelOwnerFields,
+    kind: PanelKind,
+    id: PanelId,
+    values: Schema.Array(Schema.Struct({ key: PanelKey, value: PanelValue })).check(
+      Schema.makeFilter(values => new Set(values.map(each => each.key)).size === values.length || 'name each key once'),
+    ),
+  }).check(oneOwner),
+  output: Schema.Struct({
+    panel: Schema.String,
+    seeded: Schema.Boolean,
+    revision: PanelCount.annotate({ description: 'The newest revision of the panel after the call; 0 when it holds nothing.' }),
+  }),
+  error: Schema.Union([SharedPanelRefused, SharedPanelFailure]),
 })
 
 interface Resolved {

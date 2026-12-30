@@ -14,7 +14,7 @@ import {
   sharedPanelsWatch,
   type SharedPanelsWatchElement,
 } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { type PanelLimits, sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh } from '@notrecode/runtime-contracts/shared-panels'
+import { type PanelLimits, sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh, sharedPanelsSeed } from '@notrecode/runtime-contracts/shared-panels'
 import { followThreadPurge, isThreadNotFound } from '@notrecode/runtime-contracts/thread-purge'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, RcMap, Schema, Semaphore, Stream } from 'effect'
@@ -206,6 +206,53 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         return { panels: panels.map(each => ({ ...each, owner: kinds.has(each.kind) ? ('on' as const) : ('off' as const) })) }
       })
 
+      /** What one panel of a kind may keep here: what its plugin asks for, at most the ceiling. */
+      const limitsOf = (declared: PanelLimits): PanelLimits => ({
+        keys: Math.min(declared.keys, ceiling.keys),
+        valueBytes: Math.min(declared.valueBytes, ceiling.valueBytes),
+        totalBytes: Math.min(declared.totalBytes, ceiling.totalBytes),
+      })
+
+      const refusedValues = (kind: string, plugin: string, bad: ReadonlyArray<string>) =>
+        new SharedPanelRefused({
+          reason: 'bad-value',
+          message: `A panel of the kind "${kind}" does not take the value of ${bad.map(key => `"${key}"`).join(', ')}, so nothing of this call was saved.`,
+          hint: `Send a value of the form the plugin "${plugin}" describes.`,
+        })
+
+      const seed = Effect.fn('shared-panels seed')(function* (input: typeof sharedPanelsSeed.input.Type) {
+        const { thread, kind, id, values } = input
+        const named = namedOf(input)
+        const owner = ownerOf(named)
+        const declared = (yield* invoke(sharedPanelsKinds, {})).find(each => each.kind === kind)
+        if (declared === undefined) return yield* unknownKind(kind)
+        const { participant } = yield* CurrentInvocation
+        const writer = JSON.stringify([participant.id, participant.installation ?? null])
+
+        return yield* alone(
+          owner,
+          Effect.gen(function* () {
+            if (thread !== undefined) yield* requireThread(thread)
+            // A closed panel is seeded all the same: its owner keeps it closed while it copies.
+            const found = yield* check({ ...named, kind, id, changes: values })
+            if (found._tag === 'Unknown')
+              return yield* unknownPanel(`There is no ${kind} behind this panel.`, 'Name the thing the panel stands for, then try again.')
+            if (found.bad.length > 0) return yield* refusedValues(kind, declared.plugin, found.bad)
+
+            const at = { ...owner, kind, panel: found.panel }
+            const now = yield* Clock.currentTimeMillis
+            return yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                const seeded = yield* store.seed({ ...at, writer, values, limits: limitsOf(declared.limits), at: now })
+                if (seeded.seeded && seeded.revision > 0) yield* bus.publish(changedTopic, { ...at, revision: seeded.revision })
+
+                return { panel: found.panel, ...seeded }
+              }),
+            )
+          }),
+        )
+      })
+
       const set = Effect.fn('shared-panels set')(function* (input: typeof sharedPanelsSet.input.Type) {
         const { thread, project, kind, id, changes } = input
         const named = namedOf(input)
@@ -250,20 +297,10 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
               hint: 'Use the panel the thread shows now; this one only shows what was set.',
             })
           }
-          if (found.bad.length > 0) {
-            return yield* new SharedPanelRefused({
-              reason: 'bad-value',
-              message: `A panel of the kind "${kind}" does not take the value of ${found.bad.map(key => `"${key}"`).join(', ')}, so nothing of this call was saved.`,
-              hint: `Send a value of the form the plugin "${declared.plugin}" describes.`,
-            })
-          }
+          if (found.bad.length > 0) return yield* refusedValues(kind, declared.plugin, found.bad)
 
           const at = { ...owner, kind, panel: found.panel }
-          const limits = {
-            keys: Math.min(declared.limits.keys, ceiling.keys),
-            valueBytes: Math.min(declared.limits.valueBytes, ceiling.valueBytes),
-            totalBytes: Math.min(declared.limits.totalBytes, ceiling.totalBytes),
-          }
+          const limits = limitsOf(declared.limits)
           const now = yield* Clock.currentTimeMillis
           // Not interruptible: a caller that goes away right after the commit must not keep the others from hearing of it.
           return yield* Effect.uninterruptible(
@@ -291,6 +328,7 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         contribute(sharedPanelsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
         contribute(sharedPanelsWatch).impl({ name: 'sqlite', strength: 'default', run: at => follow({ at, store, bus, ceiling: ceiling.keys }) }),
         contribute(sharedPanelsSet).impl({ name: 'sqlite', strength: 'default', run: set }),
+        contribute(sharedPanelsSeed).impl({ name: 'sqlite', strength: 'default', run: seed }),
         contribute(sharedPanelsKinds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) }),
         // An owner's answer for its own kind is stronger, so this one is left with the kinds nobody declared.
         contribute(sharedPanelsCheck).impl({ name: 'undeclared', strength: 'default', run: input => Effect.fail(unknownKind(input.kind)) }),

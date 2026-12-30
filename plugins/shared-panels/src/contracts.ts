@@ -9,7 +9,7 @@ import {
   sharedPanelsSet,
   sharedPanelsWatch,
 } from '@notrecode/runtime-contracts/shared-panel-feed'
-import { sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh } from '@notrecode/runtime-contracts/shared-panels'
+import { sharedPanelsCheck, sharedPanelsKinds, sharedPanelsRefresh, sharedPanelsSeed } from '@notrecode/runtime-contracts/shared-panels'
 import { Schema } from 'effect'
 
 export const sharedPanelsGet = defineOperation({
@@ -40,4 +40,4 @@ export const sharedPanelsGet = defineOperation({
   error: SharedPanelFailure,
 })
 
-export const operations = [sharedPanelsGet, sharedPanelsWatch, sharedPanelsSet, sharedPanelsKinds, sharedPanelsCheck, sharedPanelsRefresh]
+export const operations = [sharedPanelsGet, sharedPanelsWatch, sharedPanelsSet, sharedPanelsSeed, sharedPanelsKinds, sharedPanelsCheck, sharedPanelsRefresh]

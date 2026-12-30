@@ -99,7 +99,7 @@ const namesNoThread = new Set(['sharedPanels.kinds'])
  * Shared values of no thread and no project are the installation's (a board whose thread was deleted lands there): only
  * whoever manages the installation reads or changes them, never everybody of the project the caller happens to be in.
  */
-const installationPanels = new Set(['sharedPanels.get', 'sharedPanels.watch', 'sharedPanels.set'])
+const installationPanels = new Set(['sharedPanels.get', 'sharedPanels.watch', 'sharedPanels.set', 'sharedPanels.seed'])
 /** No role pattern names it, so only the installation's owners and the organization's admins pass. */
 const installationPanel = 'sharedPanels.ofInstallation'
 
@@ -310,6 +310,7 @@ const outlivesThread = new Set([
   'drafts.append',
   'notreui.state.put',
   'sharedPanels.set',
+  'sharedPanels.seed',
   'notreui.saved.save',
   'threads.side.open',
   'threads.side.ask',
