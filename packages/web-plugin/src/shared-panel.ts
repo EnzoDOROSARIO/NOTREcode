@@ -6,11 +6,13 @@ import {
   answered,
   type Call,
   changed,
+  changedTogether,
   connection,
   emptyPanel,
   isIdle,
   isLive,
   isReady,
+  type Merge,
   noticeOf,
   type PanelError,
   type PanelNotice,
@@ -31,12 +33,21 @@ interface PanelPlace {
   readonly id: string
 }
 
+interface PanelOptions extends PanelPlace {
+  /** The kind's `startsFrom`: its keys are changed from the revision they were made on, and give way otherwise. */
+  readonly startsFrom?: string
+  /** For those keys: puts this person's change on top of the value that was kept instead, three times at most. */
+  readonly merge?: Merge
+}
+
 export interface SharedPanel {
   /** What to draw: the latest at once, then each change. `loaded` is false until the first values came or are known to be missing. */
   readonly values: Stream.Stream<{ readonly loaded: boolean; readonly values: Readonly<Record<string, Schema.Json>> }>
   /** Shows the value at once and saves it. Returns when it is shown, not when it is saved. `pressed: false`: no person pressed for it. */
   readonly set: (key: string, value: Schema.Json, options?: { readonly pressed?: boolean }) => Effect.Effect<void>
   readonly remove: (key: string, options?: { readonly pressed?: boolean }) => Effect.Effect<void>
+  /** Shows the values at once and saves them all together, or none of them (a box and its label). */
+  readonly setTogether: (values: ReadonlyArray<readonly [string, Schema.Json]>, options?: { readonly pressed?: boolean }) => Effect.Effect<void>
   /** The one thing to tell the person about their changes, null while there is nothing to tell. */
   readonly notice: Stream.Stream<PanelNotice | null>
 }
@@ -103,11 +114,25 @@ const askRights = Effect.fnUntraced(function* (client: TransportClient, thread: 
   yield* SubscriptionRef.update(state, now => rights(now, mayWrite))
 })
 
-const sendCall = Effect.fn('shared-panel send')(function* (client: TransportClient, at: PanelPlace, writer: string, state: State, call: Call) {
+const sendCall = Effect.fn('shared-panel send')(function* (
+  client: TransportClient,
+  at: PanelPlace,
+  writer: string,
+  state: State,
+  call: Call,
+  merge: Merge | undefined,
+) {
   yield* Effect.annotateCurrentSpan({ kind: at.kind, count: call.count, changes: call.changes.size })
-  const answer = client.invoke(sharedPanelsSet, { ...at, changes: wireChanges(call), write: { client: writer, count: call.count } }).pipe(
+  const { startsFrom } = SubscriptionRef.getUnsafe(state)
+  const input = {
+    ...at,
+    changes: wireChanges(call, startsFrom),
+    ...(call.together ? { together: true } : {}),
+    write: { client: writer, count: call.count },
+  }
+  const answer = client.invoke(sharedPanelsSet, input).pipe(
     Effect.match({
-      onSuccess: saved => (now: PanelState) => answered(now, call, saved),
+      onSuccess: saved => (now: PanelState) => answered(now, call, saved, merge),
       onFailure: error => (now: PanelState) => refused(now, call, error),
     }),
   )
@@ -122,7 +147,7 @@ const sendCall = Effect.fn('shared-panel send')(function* (client: TransportClie
 })
 
 /** Sends what waits, one call at a time. */
-const sendAll = Effect.fnUntraced(function* (client: TransportClient, at: PanelPlace, state: State) {
+const sendAll = Effect.fnUntraced(function* (client: TransportClient, at: PanelPlace, state: State, merge: Merge | undefined) {
   const writer = Intent.fresh()
   while (true) {
     yield* until(state, now => isReady(now) || now.paused)
@@ -135,7 +160,7 @@ const sendAll = Effect.fnUntraced(function* (client: TransportClient, at: PanelP
       yield* SubscriptionRef.update(state, now => ({ ...now, paused: false }))
     } else if (yield* isConnected(client)) {
       const call = yield* SubscriptionRef.modify(state, take)
-      if (call !== undefined) yield* sendCall(client, at, writer, state, call)
+      if (call !== undefined) yield* sendCall(client, at, writer, state, call, merge)
     } else {
       // The connection went and this state does not know it yet.
       yield* until(state, now => !now.connected || now.fulls > fulls)
@@ -144,11 +169,11 @@ const sendAll = Effect.fnUntraced(function* (client: TransportClient, at: PanelP
 })
 
 /** Runs until no view is open and nothing waits, longer than the view that started it: closing one loses no change. */
-const runSession = (client: TransportClient, at: PanelPlace, state: State, end: Effect.Effect<void>) =>
+const runSession = (client: TransportClient, at: PanelPlace, state: State, merge: Merge | undefined, end: Effect.Effect<void>) =>
   Effect.gen(function* () {
     yield* Effect.forkScoped(follow(client, at, state))
     yield* Effect.forkScoped(askRights(client, at.thread, state))
-    yield* Effect.forkScoped(sendAll(client, at, state))
+    yield* Effect.forkScoped(sendAll(client, at, state, merge))
     yield* Effect.forkScoped(Effect.andThen(Effect.sleep(patience), SubscriptionRef.update(state, waitedLong)))
     let ended = false
     while (!ended) {
@@ -160,19 +185,21 @@ const runSession = (client: TransportClient, at: PanelPlace, state: State, end: 
   }).pipe(Effect.scoped)
 
 /** Counts one more view of the panel, and starts its session when there is none. */
-const join = Effect.fnUntraced(function* (client: TransportClient, at: PanelPlace) {
+const join = Effect.fnUntraced(function* (client: TransportClient, options: PanelOptions) {
+  const at = { thread: options.thread, kind: options.kind, id: options.id }
   const mine = sessions.get(client) ?? new Map<string, State>()
   sessions.set(client, mine)
   const name = JSON.stringify([at.thread, at.kind, at.id])
   while (true) {
-    const made = yield* SubscriptionRef.make(emptyPanel)
+    const made = yield* SubscriptionRef.make({ ...emptyPanel, startsFrom: options.startsFrom ?? null })
     const state = mine.get(name) ?? made
     mine.set(name, state)
     const joined = yield* SubscriptionRef.modify(state, now => (now.ended ? [false, now] : [true, { ...now, views: now.views + 1 }]))
     const forget = Effect.sync(() => {
       if (mine.get(name) === state) mine.delete(name)
     })
-    if (joined && state === made) yield* Effect.forkDetach(runSession(client, at, state, forget))
+    // The first view's merge serves the session: every view of one kind shares its code.
+    if (joined && state === made) yield* Effect.forkDetach(runSession(client, at, state, options.merge, forget))
     if (joined) return state
     yield* forget
   }
@@ -182,7 +209,7 @@ const join = Effect.fnUntraced(function* (client: TransportClient, at: PanelPlac
  * Opens a panel whose values everybody who looks at it shares (`sharePanel` declares its kind on the server). A change
  * is shown at once; saving it, sending it again after a lost connection and giving way to a newer one happen here.
  */
-export const openSharedPanel = Effect.fnUntraced(function* (at: PanelPlace): Effect.fn.Return<SharedPanel, never, KernelClient | Scope.Scope> {
+export const openSharedPanel = Effect.fnUntraced(function* (at: PanelOptions): Effect.fn.Return<SharedPanel, never, KernelClient | Scope.Scope> {
   // The page's one connection: two islands that show the same panel share its session.
   const client = Connection.of(yield* KernelClient)
   const state = yield* Effect.acquireRelease(join(client, at), joined => SubscriptionRef.update(joined, now => ({ ...now, views: now.views - 1 })))
@@ -200,6 +227,18 @@ export const openSharedPanel = Effect.fnUntraced(function* (at: PanelPlace): Eff
     ),
     set: (key, value, options) => change(key, value, options?.pressed ?? true),
     remove: (key, options) => change(key, undefined, options?.pressed ?? true),
+    setTogether: Effect.fnUntraced(function* (values, options) {
+      const pressed = options?.pressed ?? true
+      const connected = yield* isConnected(client)
+      yield* SubscriptionRef.update(state, now =>
+        changedTogether(
+          now,
+          values.map(([key, value]) => [key, { value, held: !pressed || !connected || !isLive(now) }] as const),
+          pressed,
+          true,
+        ),
+      )
+    }),
     notice: SubscriptionRef.changes(state).pipe(
       Stream.map(noticeOf),
       Stream.changesWith((one, two) => Equal.equals(one, two)),

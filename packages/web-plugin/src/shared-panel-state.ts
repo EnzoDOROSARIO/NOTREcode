@@ -15,6 +15,12 @@ interface Change {
   readonly held: boolean
   /** Why this change was refused for good: shown until the key changes again or the server has a newer value. */
   readonly refused?: string
+  /** The value it was made on, which a merge compares with the kept one. */
+  readonly was?: Schema.Json
+  /** Changes of one group are saved all together or not at all. */
+  readonly group?: number
+  /** How many times it was merged onto a newer value and sent again. */
+  readonly tries?: number
 }
 type Changes = ReadonlyMap<string, Change>
 
@@ -25,6 +31,8 @@ export interface Call {
   readonly single: boolean
   /** Nobody knows whether it was stored, so it goes out again with the same count. */
   readonly lost: boolean
+  /** It holds a group: all of it is saved or none. */
+  readonly together: boolean
   /** `PanelState.fulls` when it went out. */
   readonly fulls: number
 }
@@ -59,6 +67,10 @@ export interface PanelState {
   readonly off: string | undefined
   /** What the server said when the feed failed, until it brings every entry again. */
   readonly unread: string | undefined
+  /** The keys that start with it are changed from their revision (`sharePanel`'s `startsFrom`), null for none. */
+  readonly startsFrom: string | null
+  /** The last group that was made. */
+  readonly groups: number
   /** The change is still sent again by itself. */
   readonly failed: { readonly message: string } | undefined
   readonly gaveWay: boolean
@@ -98,12 +110,13 @@ export const emptyPanel: PanelState = {
   off: undefined,
   unread: undefined,
   failed: undefined,
+  startsFrom: null,
+  groups: 0,
   gaveWay: false,
   views: 0,
   ended: false,
 }
 
-const without = (changes: Changes, key: string): Changes => new Map([...changes].filter(([each]) => each !== key))
 const heldBack = (changes: Changes): Changes => new Map([...changes].map(([key, change]) => [key, { ...change, held: true }]))
 const revisionOf = (server: PanelState['server'], key: string) => server.get(key)?.revision ?? 0
 
@@ -159,13 +172,31 @@ export const isReady = (state: PanelState) =>
 export const isIdle = (state: PanelState) => state.views === 0 && (!isPending(state) || state.off !== undefined)
 
 export const changed = (state: PanelState, key: string, change: { readonly value?: Schema.Json; readonly held: boolean }, pressed: boolean): PanelState =>
-  settle({
-    ...state,
-    gaveWay: pressed ? false : state.gaveWay,
-    local: without(state.local, key),
-    singles: without(state.singles, key),
-    waiting: new Map([...without(state.waiting, key), [key, { ...change, base: revisionOf(state.server, key) }]]),
+  changedTogether(state, [[key, change]], pressed, false)
+
+/** Several changes at once; with `together`, they are saved all or none. */
+export const changedTogether = (
+  state: PanelState,
+  changes: ReadonlyArray<readonly [string, { readonly value?: Schema.Json; readonly held: boolean }]>,
+  pressed: boolean,
+  together: boolean,
+): PanelState => {
+  const keys = new Set(changes.map(([key]) => key))
+  const group = together ? state.groups + 1 : undefined
+  const made = changes.map(([key, change]): readonly [string, Change] => {
+    const was = state.server.get(key)?.value
+    return [key, { ...change, base: revisionOf(state.server, key), ...(was === undefined ? {} : { was }), ...(group === undefined ? {} : { group }) }]
   })
+  const others = (from: Changes) => new Map([...from].filter(([key]) => !keys.has(key)))
+  return settle({
+    ...state,
+    groups: group ?? state.groups,
+    gaveWay: pressed ? false : state.gaveWay,
+    local: others(state.local),
+    singles: others(state.singles),
+    waiting: new Map([...others(state.waiting), ...made]),
+  })
+}
 
 export const connection = (state: PanelState, connected: boolean): PanelState =>
   connected ? { ...state, connected } : { ...state, connected, fresh: false, silent: true, unread: undefined, ...waitingHeldBack(state) }
@@ -231,6 +262,15 @@ export const unfollowed = (state: PanelState, error: PanelError | undefined): Pa
   return { ...next, off: offOf(error) ?? state.off, unread: error._tag === 'Disconnected' ? undefined : describeError(error) }
 }
 
+/** How many waiting changes go in one call: at most `callSize`, cut between groups unless one group is larger. */
+const cut = (source: ReadonlyArray<readonly [string, Change]>) => {
+  if (source.length <= callSize) return source.length
+  const groupAt = (index: number) => source[index]?.[1].group
+  let size = callSize
+  while (size > 0 && groupAt(size) !== undefined && groupAt(size) === groupAt(size - 1)) size -= 1
+  return size === 0 ? callSize : size
+}
+
 /** The next call: a lost one first, unchanged, then the ones sent alone, then all that waits. */
 export const take = (state: PanelState): readonly [Call | undefined, PanelState] => {
   if (!isReady(state)) return [undefined, state]
@@ -240,28 +280,76 @@ export const take = (state: PanelState): readonly [Call | undefined, PanelState]
   }
   const single = state.singles.size > 0
   const source = [...(single ? state.singles : state.waiting)]
-  const size = single ? 1 : callSize
+  const size = single ? 1 : cut(source)
   const count = state.count + 1
-  const call: Call = { count, changes: new Map(source.slice(0, size)), single, lost: false, fulls: state.fulls }
+  const changes: Changes = new Map(source.slice(0, size))
+  const together = [...changes.values()].some(change => change.group !== undefined)
+  const call: Call = { count, changes, single, lost: false, together, fulls: state.fulls }
   const rest: Changes = new Map(source.slice(size))
   return [call, { ...state, count, sending: call, ...(single ? { singles: rest } : { waiting: rest }) }]
 }
 
 /** The changes of a call as the server takes them. */
-export const wireChanges = (call: Call) =>
-  [...call.changes].map(([key, { value, base, held }]) => ({ key, ...(value === undefined ? {} : { value }), ...(held ? { held: base } : {}) }))
+export const wireChanges = (call: Call, startsFrom: string | null) =>
+  [...call.changes].map(([key, { value, base, held }]) => ({
+    key,
+    ...(value === undefined ? {} : { value }),
+    ...(startsFrom !== null && key.startsWith(startsFrom) ? { from: base } : held ? { held: base } : {}),
+  }))
+
+/**
+ * Puts this person's change on top of the value that was kept instead, or says that both changed the same: `undefined`.
+ * `was` is what the change was made on.
+ */
+export type Merge = (change: {
+  readonly key: string
+  readonly mine: Schema.Json
+  readonly was: Schema.Json | undefined
+  readonly kept: Schema.Json
+}) => Schema.Json | undefined
+
+/** How many times a change is put on top of a newer value and sent again. */
+const mergeTries = 3
 
 interface Answer {
   readonly panel: string
   readonly changes: ReadonlyArray<{ readonly saved: boolean; readonly entry: SharedPanelEntry }>
 }
 
-export const answered = (state: PanelState, call: Call, answer: Answer): PanelState => {
+/** Changes from a revision that were not saved, sent again: each one made anew on the kept value, or only held back by its group. */
+const again = (state: PanelState, call: Call, answer: Answer, merge: Merge | undefined): Changes => {
+  const { startsFrom } = state
+  if (startsFrom === null) return none
+  const next = new Map<string, Change>()
+  const failed = new Set<number | string>()
+  for (const { saved, entry } of answer.changes) {
+    const mine = call.changes.get(entry.key)
+    if (saved || mine === undefined || !entry.key.startsWith(startsFrom) || state.waiting.has(entry.key)) continue
+    const tries = (mine.tries ?? 0) + 1
+    // Its group gave way elsewhere: nobody changed this one, it goes again as it is.
+    const merged =
+      entry.revision === mine.base
+        ? mine.value
+        : mine.value === undefined || entry.value === undefined || merge === undefined || tries > mergeTries
+          ? undefined
+          : merge({ key: entry.key, mine: mine.value, was: mine.was, kept: entry.value })
+    if (merged === undefined) failed.add(mine.group ?? entry.key)
+    else {
+      const was = entry.value
+      next.set(entry.key, { ...mine, value: merged, base: entry.revision, tries, ...(was === undefined ? {} : { was }) })
+    }
+  }
+  return new Map([...next].filter(([key, change]) => !failed.has(change.group ?? key)))
+}
+
+export const answered = (state: PanelState, call: Call, answer: Answer, merge?: Merge): PanelState => {
   // It was given up meanwhile, and the feed brings what it did.
   if (state.sending?.count !== call.count) return state
+  const retried = again(state, call, answer, merge)
   const gaveWay = answer.changes.some(
     // A call sent again is answered with what is there now, which somebody may have set since.
-    ({ saved, entry }) => (!saved || !Equal.equals(entry.value, call.changes.get(entry.key)?.value)) && !state.waiting.has(entry.key),
+    ({ saved, entry }) =>
+      (!saved || !Equal.equals(entry.value, call.changes.get(entry.key)?.value)) && !state.waiting.has(entry.key) && !retried.has(entry.key),
   )
   return settle(
     dropPassed({
@@ -274,6 +362,7 @@ export const answered = (state: PanelState, call: Call, answer: Answer): PanelSt
             )
           : state.server,
       sending: undefined,
+      waiting: new Map([...retried, ...state.waiting]),
       off: undefined,
       gaveWay: state.gaveWay || gaveWay,
       failed: undefined,
@@ -306,8 +395,9 @@ export const refused = (state: PanelState, call: Call, error: PanelError): Panel
     }
   }
   if (error._tag === 'InvalidInput' || (error._tag === 'SharedPanelRefused' && error.reason !== 'unknown-kind')) {
-    // The same call would be refused for ever. One of its changes may be the reason, so each goes alone, once.
-    if (call.changes.size > 1) {
+    // The same call would be refused for ever. One of its changes may be the reason, so each goes alone, once; a group
+    // is never taken apart.
+    if (call.changes.size > 1 && !call.together) {
       const singles = new Map([...call.changes].filter(([key]) => !state.waiting.has(key)))
       return { ...state, sending: undefined, singles, failed: undefined }
     }
