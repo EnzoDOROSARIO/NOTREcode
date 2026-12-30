@@ -29,7 +29,7 @@ export const adapters: ReadonlyArray<string> = [
   // Its test's child prints V8's flag tag, the one value that says which flags are on.
   "packages/host/test/fixtures/heap-growth-child.ts: from 'node:v8",
   // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes` and `Host.loadAverage`: no Effect service lists the machine's interfaces, memory or CPU counters; a wildcard bind is reachable at each of them.
-  "packages/host/src/node.ts: from 'node:os",
+  "packages/host/src/os-node.ts: from 'node:os",
   // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
   "packages/host/src/process-name.ts: from 'node:fs",
   // `SourceRevision`: a module load hook is Node's own loader API and answers synchronously, before any Effect runtime loads,
@@ -48,7 +48,7 @@ export const adapters: ReadonlyArray<string> = [
   // prototype is the one place all of them pass, and no Effect service sees them.
   "packages/sdk/test/fixtures-read-cost.ts: from 'node:sqlite",
   // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
-  "packages/storage/src/cold-segments.ts: from 'node:zlib",
+  "packages/storage/src/zstd-node.ts: from 'node:zlib",
   // The database's log is copied on a thread of its own: no Effect service starts a worker from text, and the thread loads
   // nothing but Node's own SQLite.
   "packages/storage/src/log-copier.ts: from 'node:worker_threads",
@@ -128,7 +128,7 @@ export const adapters: ReadonlyArray<string> = [
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
   // The reclaim step's free-space check before it rewrites pages: `statfs` again, which Effect's `FileSystem` lacks.
-  "plugins/runs/src/database-vacuum.ts: import('node:fs/promises",
+  "plugins/runs/src/free-space-node.ts: from 'node:fs/promises",
   // The key holder sends to https only, and Effect's HTTP server has no TLS listener: its test service is a real one.
   "plugins/secret-sharing/test/fixtures/test-service.ts: from 'node:https",
   // The keychain-write test's stand-in for `/usr/bin/security` is a node program the backend spawns: it keeps items in
@@ -518,9 +518,11 @@ export const hostAdapters: ReadonlyArray<string> = [
   'packages/host/src/file-stamp.ts',
   // `capHeapGrowth`: V8's heap flags of a running process.
   'packages/host/src/heap-growth.ts',
-  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes`, `Host.loadAverage` and
-  // `Host.niceness`: the machine's interfaces, memory and CPU counters, and a process's priority.
+  // The Host adapter itself: the process global, read through `globalThis`.
   'packages/host/src/node.ts',
+  // `Host.networkAddresses`, `Host.totalMemory`, `Host.freeMemory`, `Host.cpuTimes`, `Host.loadAverage` and
+  // `Host.niceness`: the machine's interfaces, memory and CPU counters, and a process's priority (`#os` outside a Worker).
+  'packages/host/src/os-node.ts',
   // `titleProcess`: a process's own name, written to `/proc/self/comm` on Linux.
   'packages/host/src/process-name.ts',
   // `pinModules`: the module load hook that keeps a process on the revision it started from. Node asks it synchronously,

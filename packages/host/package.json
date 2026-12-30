@@ -4,6 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#os": {
+      "workerd": "./src/os-absent.ts",
+      "default": "./src/os-node.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./browser-command": "./src/browser-command.ts",

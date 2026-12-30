@@ -1,8 +1,6 @@
 import { Effect, Queue, Stream } from 'effect'
-// The host is the one place that reads what the machine is: no Effect service lists its network interfaces, its
-// physical memory or its CPU counters.
-// oxlint-disable-next-line no-restricted-imports -- listNetworkAddresses, totalMemory, freeMemory, cpuTimes, loadAverage, niceness and hostname have no Effect equivalent; Bun and Node both expose node:os
-import { cpus, freemem, getPriority, hostname, loadavg, networkInterfaces, totalmem } from 'node:os'
+// `node:os` in Node and Bun, `os-absent.ts` in a Worker build: see the `imports` of this package.
+import { MachineReads } from '#os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
@@ -32,7 +30,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** Every interface address Node reports, keeping the interface order; tolerates a runtime without `node:os` (throws there). */
 const addresses = (): ReadonlyArray<HostAddress> => {
   try {
-    return Object.values(networkInterfaces()).flatMap(entries =>
+    return Object.values(MachineReads.networkInterfaces()).flatMap(entries =>
       (entries ?? []).flatMap(entry =>
         entry.family === 'IPv4' || entry.family === 'IPv6' ? [{ address: entry.address, family: entry.family, internal: entry.internal } as const] : [],
       ),
@@ -86,21 +84,21 @@ export const nodeHost: HostShape = {
   }),
   totalMemory: Effect.sync(() => {
     try {
-      return totalmem()
+      return MachineReads.totalmem()
     } catch {
       return 0
     }
   }),
   freeMemory: Effect.sync(() => {
     try {
-      return freemem()
+      return MachineReads.freemem()
     } catch {
       return 0
     }
   }),
   cpuTimes: Effect.sync(() => {
     try {
-      const cores = cpus()
+      const cores = MachineReads.cpus()
       const totalMs = cores.reduce((sum, { times }) => sum + times.user + times.nice + times.sys + times.idle + times.irq, 0)
       return { cores: cores.length, busyMs: totalMs - cores.reduce((sum, { times }) => sum + times.idle, 0), totalMs }
     } catch {
@@ -109,7 +107,7 @@ export const nodeHost: HostShape = {
   }),
   loadAverage: Effect.sync(() => {
     try {
-      const [one, five, fifteen] = loadavg()
+      const [one, five, fifteen] = MachineReads.loadavg()
       if (one === undefined || five === undefined || fifteen === undefined || current()?.platform === 'win32') return undefined
       return [one, five, fifteen] as const
     } catch {
@@ -160,7 +158,7 @@ export const nodeHost: HostShape = {
   niceness: pid =>
     Effect.sync(() => {
       try {
-        return getPriority(pid)
+        return MachineReads.getPriority(pid)
       } catch {
         return undefined
       }
@@ -168,7 +166,7 @@ export const nodeHost: HostShape = {
   networkAddresses: Effect.sync(addresses),
   hostname: Effect.sync(() => {
     try {
-      return testMachineName(current()?.env ?? {}) || hostname() || undefined
+      return testMachineName(current()?.env ?? {}) || MachineReads.hostname() || undefined
     } catch {
       return undefined
     }

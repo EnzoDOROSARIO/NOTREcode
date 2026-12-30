@@ -101,6 +101,11 @@ required because a model with no price counts as free: a spending limit over it 
 `agent.run`, `runs.get`, `messages.list`, `budgets.list` and `budgets.status`; a deployment that leaves it off carries its
 code in the bundle but registers none of it.
 
+A shared module that needs a `node:` builtin the Worker lacks keeps it behind a subpath import with a `workerd` condition
+in its package's `imports` (`#os` in `@notrecode/host`, `#zstd` in `@notrecode/storage`, `#free-space` in
+`@notrecode/runs`): the Node file holds the one static `node:` import, the Worker file answers unknown or a typed refusal
+with its next step, and the bundle test checks no Node file enters the Worker. Use that for the next case, not a Layer split.
+
 ### VPS without root: release binary + user unit (the simple path)
 
 This is the path for a host you do not administer: no root, no Node, no pnpm, no checkout. It runs the release binary as

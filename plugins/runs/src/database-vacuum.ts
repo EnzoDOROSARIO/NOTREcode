@@ -4,6 +4,8 @@ import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { SqlClient } from 'effect/sql'
 import { JournalError } from './contracts.ts'
 import { type runsCompactDatabase, type runsReclaimSpace } from './storage-contracts.ts'
+// `statfs` in Node and Bun, unknown in a Worker build: see the `imports` of this package.
+import { freeBytes } from '#free-space'
 
 const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ file: Schema.String })))
 
@@ -71,11 +73,7 @@ export const makeDatabaseVacuum = Effect.fn('database vacuum make')(function* ()
     incremental: Effect.map(Effect.flatMap(sql.unsafe('PRAGMA auto_vacuum'), decodeAutoVacuum), ([row]) => row?.auto_vacuum === incrementalMode),
     databaseBytes: databaseSize(file).pipe(Effect.provideService(FileSystem.FileSystem, fs.value)),
     freeDiskBytes: Effect.tryPromise({
-      try: async () => {
-        const { statfs } = await import('node:fs/promises')
-        const info = await statfs(path.value.dirname(file))
-        return info.bavail * info.bsize
-      },
+      try: () => freeBytes(path.value.dirname(file)),
       catch: error =>
         new JournalError({
           operation: 'freeDiskBytes',

@@ -113,6 +113,10 @@ describe('Worker bundle: which modules keep their side effects', () => {
           const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-graph-' })
           const bundle = yield* bundleWorker({ entry: path.join(deploy, 'src', 'worker.ts'), file: path.join(directory, 'worker.js'), minify: true })
           assert.deepStrictEqual(bundle.imports, [], 'the shipped Worker bundle imports nothing external, node: included')
+          // The `workerd` condition of each package's `imports` picks the Worker answer: no Node side is in the graph.
+          for (const node of ['packages/host/src/os-node.ts', 'packages/storage/src/zstd-node.ts', 'plugins/runs/src/free-space-node.ts']) {
+            assert.notInclude(bundle.moduleIds, path.join(root, node), `${node} stays out of the Worker`)
+          }
           const owned = bundle.moduleIds.filter(
             id => id.startsWith(`${root}${path.sep}packages${path.sep}`) || id.startsWith(`${root}${path.sep}plugins${path.sep}`),
           )

@@ -4,6 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#free-space": {
+      "workerd": "./src/free-space-absent.ts",
+      "default": "./src/free-space-node.ts"
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
