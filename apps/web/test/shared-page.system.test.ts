@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
+import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { Cause, Effect, Schema } from 'effect'
 import { bothViewports, desktop, phone, platform, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-testing'
 
@@ -86,6 +87,7 @@ const pluginOff = {
   other: 'Changes here are not saved: this server does not save them for you now. Ask its owner to turn on the plugin shared-panels.',
 }
 const onlyRead = 'Changes here are not saved: you can read this thread, but not write in it.'
+const withoutScripts = 'Changes on this page are not saved: its scripts could not run here. Reload the page to try again.'
 
 /** The page in the last frame that `selector` finds: the newest card, or the one frame of the full screen. */
 const pageIn = (page: Page, selector: string) => page.locator(selector).last().contentFrame()
@@ -323,6 +325,27 @@ describe('web: a page that keeps what people set on it, in two browsers', () => 
           const control = yield* Effect.promise(() => watched.context().newPage())
           yield* Effect.promise(() => control.goto(`${outside}/control`).catch(() => null))
           assert.deepStrictEqual(reached, [`${outside}/control`], 'only the request of this test left')
+          yield* Effect.promise(() => control.close())
+
+          // When the frame's own document cannot load, the page is still drawn, without its scripts, and its card says so.
+          const blocked = (url: URL) => url.pathname === PageFrame.path
+          yield* Effect.promise(() => watched.context().route(blocked, route => route.abort()))
+          yield* visit(watched, trip)
+          yield* inBothSchemes(
+            watched,
+            desktop,
+            'without-scripts',
+            Effect.gen(function* () {
+              yield* waitStep({ page: watched, step: 'the page is drawn without scripts', locator: pageIn(watched, cardFrame).getByText('Towels') })
+              yield* waitStep({
+                page: watched,
+                step: 'the card says that changes are not saved',
+                locator: watched.locator('[data-artifact-notice]', { hasText: withoutScripts }).last(),
+                timeout: 30_000,
+              })
+            }),
+          )
+          yield* Effect.promise(() => watched.context().unroute(blocked))
 
           // The same page without the plugin: it draws, and its card says that nothing is saved and what turns the plugin on.
           yield* call('owner', 'plugins.disable', { id: 'shared-panels' })
