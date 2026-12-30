@@ -38,7 +38,12 @@ const challengeOf = (sent: ReadonlyArray<string>) => {
 }
 
 /** Answers a host's challenge with `signer`'s key on the `owner`'s rendezvous. */
-const answerChallenge = (host: ReturnType<typeof recordingPeer>, connection: { readonly receive: (text: string) => Effect.Effect<void, never, Signature.Signature | Digest.Digest> }, owner: Effect.Success<typeof keyPair>, signer = owner) =>
+const answerChallenge = (
+  host: ReturnType<typeof recordingPeer>,
+  connection: { readonly receive: (text: string) => Effect.Effect<void, never, Signature.Signature | Digest.Digest> },
+  owner: Effect.Success<typeof keyPair>,
+  signer = owner,
+) =>
   Effect.gen(function* () {
     const signature = yield* Signature.Signature
     const sig = yield* Effect.orDie(signature.sign(signer.privateKey, Rendezvous.challengePayload(owner.rendezvous, challengeOf(host.sent))))
@@ -151,7 +156,10 @@ describe('relay hub', () => {
       const owner = yield* keyPair
       const waiting = [recordingPeer(), recordingPeer(), recordingPeer(), recordingPeer()]
       for (const host of waiting) yield* hub.connectHost(owner.rendezvous, host.peer)
-      assert.isTrue(waiting.every(host => host.closed.length === 0), 'the four pending hosts stay open')
+      assert.isTrue(
+        waiting.every(host => host.closed.length === 0),
+        'the four pending hosts stay open',
+      )
 
       const fifth = recordingPeer()
       yield* hub.connectHost(owner.rendezvous, fifth.peer)

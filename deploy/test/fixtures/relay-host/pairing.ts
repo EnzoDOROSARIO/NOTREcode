@@ -81,7 +81,9 @@ const exchange = Effect.gen(function* () {
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     )
-    const reconnect = yield* Effect.flip(connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials))))
+    const reconnect = yield* Effect.flip(
+      connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials))),
+    )
     const revoked = yield* store.byId(decision.device.id)
 
     return {

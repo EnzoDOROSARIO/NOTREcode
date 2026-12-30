@@ -60,10 +60,12 @@ export class RelayRoom {
       const enqueue = (size: number, effect: Effect.Effect<void, never, Signature.Signature | Digest.Digest>) => {
         queuedFrames += 1
         queuedBytes += size
-        queue = queue.then(() => runtime.runPromise(effect)).finally(() => {
-          queuedFrames -= 1
-          queuedBytes -= size
-        })
+        queue = queue
+          .then(() => runtime.runPromise(effect))
+          .finally(() => {
+            queuedFrames -= 1
+            queuedBytes -= size
+          })
       }
       server.addEventListener('message', event => {
         if (dropped) return
