@@ -75,9 +75,8 @@ Comment reactions and emoji; email digests; comments inside rich text formatting
 ## Council
 
 Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds kept in `.tmp/council/2026-12-30/r1` and
-`r2` of the planning workspace (`council:check` passed both). The DeepSeek Flash seat could not run: its client on the
-planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
-the skill's bar, so these scores wait on one Flash round.
+`r2` of the planning workspace (`council:check` passed both). Two seats: the DeepSeek Flash seat was skipped by the
+orchestrator's decision (2026-12-30), and the owner read the plans on these two.
 
 | Round                 | Opus | Astra | Median |
 | --------------------- | ---- | ----- | ------ |

@@ -1442,10 +1442,10 @@ From [one-work-model](work/one-work-model.md).
 
 Plans [34](34-duplicate-systems.md)–[41](41-duplicates-refactor.md); all `CANDIDATE` until the owner validates.
 
-| Item                                                | Status   | Why                                                                                                      | Date       |
-| --------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- | ---------- |
-| Merging synced data between peers with no server    | DEFERRED | The engine is server-authoritative (plan 35 SE2); plan 04 req. 6 keeps offline merge possible, not built | 2026-12-30 |
-| Rich text and a ProseMirror binding for shared text | DEFERRED | Plan 39 ships plain text first                                                                           | 2026-12-30 |
-| A query language over synced data                   | DEFERRED | Reads stay operations; nothing asks for client-side queries yet                                          | 2026-12-30 |
-| Comment reactions and email digests                 | DEFERRED | Plan 37 moves the stores first                                                                           | 2026-12-30 |
-| Whether backlog and workstream stay two boards      | OPEN     | A product question for the owner (plan 34 D16); only their tracker sync merges                           | 2026-12-30 |
+| Item                                                | Status   | Why                                                                                                                                                                                                               | Date       |
+| --------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Merging synced data between peers with no server    | DEFERRED | The engine is server-authoritative (plan 35 SE2); plan 04 req. 6 keeps offline merge possible, not built                                                                                                          | 2026-12-30 |
+| Rich text and a ProseMirror binding for shared text | DEFERRED | Plan 39 ships plain text first                                                                                                                                                                                    | 2026-12-30 |
+| A query language over synced data                   | DEFERRED | Reads stay operations; nothing asks for client-side queries yet                                                                                                                                                   | 2026-12-30 |
+| Comment reactions and email digests                 | DEFERRED | Plan 37 moves the stores first                                                                                                                                                                                    | 2026-12-30 |
+| Whether backlog and workstream stay two boards      | DECIDED  | Workstream builds on backlog, which keeps working alone (plan 34 DS4, council 2026-12-30; the owner may veto). Checklist lines stay where they live, WH44 unchanged (orchestrator 2026-12-30, the owner may veto) | 2026-12-30 |

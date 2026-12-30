@@ -3,7 +3,7 @@
 Status: `CANDIDATE` (2026-12-30) until the owner validates. Runs after the building block each slice moves onto
 (owner, 2026-12-30: refactor the duplicates once the building blocks are done). Audit in [plan 34](34-duplicate-systems.md).
 
-Resume here: nothing built; plans 35–40 land first. Council rounds 1–2 folded in; one Flash round is still owed.
+Resume here: nothing built; plans 35–40 land first. Council rounds 1–2 folded in (two seats, Flash skipped by decision).
 
 ## Order of the plans
 
@@ -35,15 +35,14 @@ code (pre-release rule: no shims).
 
 ## Out of scope
 
-Merging backlog and workstream (plan 34 D16, an owner question); runners, notifications, rosters and federation vs
+Workstream building on backlog (plan 34 DS4, its own slices, not a refactor of a duplicate); runners, notifications, rosters and federation vs
 multiplayer (kept, plan 34 D8, D13–D15); iframe panels (another thread).
 
 ## Council
 
 Seats Claude Opus 5.6 and GPT 6.3 Astra, read-only, invented data only; rounds kept in `.tmp/council/2026-12-30/r1` and
-`r2` of the planning workspace (`council:check` passed both). The DeepSeek Flash seat could not run: its client on the
-planning machine is older than its provider accepts, and no other Flash route had credit. A two-seat round is below
-the skill's bar, so these scores wait on one Flash round.
+`r2` of the planning workspace (`council:check` passed both). Two seats: the DeepSeek Flash seat was skipped by the
+orchestrator's decision (2026-12-30), and the owner read the plans on these two.
 
 | Round                 | Opus | Astra | Median |
 | --------------------- | ---- | ----- | ------ |
