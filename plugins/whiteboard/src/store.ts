@@ -1,4 +1,5 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -51,6 +52,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A board drawn together keeps its shapes in a shared panel; `scene_json` is then empty and the drawing it had moves
+    // to `original_json`, for this board alone. An older version of the plugin that opens such a board reports a storage
+    // error instead of showing an old drawing or saving over the new one.
+    id: '002-whiteboard-shared',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([sql`ALTER TABLE whiteboard_boards ADD COLUMN original_json TEXT`, sql`ALTER TABLE whiteboard_boards ADD COLUMN copied_at INTEGER`]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -65,10 +77,11 @@ const Row = Schema.Struct({
   deleted_at: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
-const SceneRow = Schema.Struct({ ...Row.fields, scene_json: Schema.String })
+const SceneRow = Schema.Struct({ ...Row.fields, scene_json: Schema.String, copied_at: Schema.NullOr(Schema.Number) })
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeSceneRows = Schema.decodeUnknownEffect(Schema.Array(SceneRow))
+const decodeCopiedRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ...Row.fields, copied: Schema.Int })))
 /** Stored rows go through the contract, so a hand-edited or half-written row cannot enter the domain. */
 const decodeSummary = Schema.decodeUnknownEffect(BoardSummary)
 const decodeScene = Schema.decodeUnknownEffect(Schema.fromJsonString(SceneSchema))
@@ -119,7 +132,23 @@ type CreateInput = typeof whiteboardCreate.input.Type
 type UpdateInput = typeof whiteboardUpdate.input.Type
 type DrawInput = typeof whiteboardDraw.input.Type
 
-export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSceneBytes: number }) {
+/** A board as it is stored: its row, and whether its drawing was copied into its shared panel. */
+export interface StoredBoard {
+  readonly summary: BoardSummary
+  readonly copied: boolean
+}
+
+const drawnTogether = () =>
+  new BoardInputInvalid({
+    message: 'this whiteboard is drawn together in its panel now, and this version cannot change it from here',
+    hint: 'open it in the Whiteboards panel and change it there',
+  })
+
+export const makeBoards = Effect.fnUntraced(function* (options: {
+  readonly maxSceneBytes: number
+  /** The drawing of a board that was copied into its shared panel. */
+  readonly sharedScene: (board: BoardSummary) => Effect.Effect<Scene, BoardStorageFailure, Kernel>
+}) {
   const sql = yield* SqlClient.SqlClient
 
   const encodeBounded = Effect.fnUntraced(function* (scene: Scene) {
@@ -156,6 +185,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
   const checkedForWrite = Effect.fnUntraced(function* (id: string, expectedRevision: number | undefined) {
     const row = yield* load(id)
     if (row.deleted_at !== null) return yield* deleted()
+    if (row.copied_at !== null) return yield* drawnTogether()
     if (expectedRevision !== undefined && row.revision !== expectedRevision) return yield* stale(row.revision)
 
     return { row, scene: yield* decodeScene(row.scene_json) }
@@ -185,8 +215,9 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
 
   const read = Effect.fn('whiteboard read')(function* (input: { readonly boardId: string }) {
     const row = yield* load(input.boardId)
-    const scene = yield* decodeScene(row.scene_json)
-    const board: Board = { board: yield* summaryOf(row), scene, texts: SceneModel.texts(scene.elements) }
+    const summary = yield* summaryOf(row)
+    const scene = row.copied_at === null ? yield* decodeScene(row.scene_json) : yield* options.sharedScene(summary)
+    const board: Board = { board: summary, scene, texts: SceneModel.texts(scene.elements) }
 
     return board
   }, asStorageFailure)
@@ -277,5 +308,33 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
       return yield* summaryOf(yield* load(row.id))
     }, asStorageFailure)
 
-  return { list, read, create, update, draw, remove: setDeleted('remove'), restore: setDeleted('restore') }
+  /** The board and, while it was not copied, the drawing its row holds. */
+  const original = Effect.fn('whiteboard original')(function* (boardId: string) {
+    const row = yield* load(boardId)
+    const board: StoredBoard = { summary: yield* summaryOf(row), copied: row.copied_at !== null }
+
+    return { ...board, scene: row.copied_at === null ? yield* decodeScene(row.scene_json) : undefined }
+  }, asStorageFailure)
+
+  /** Whether a board was copied, without its drawing; `undefined` when there is no such board. */
+  const stored = Effect.fn('whiteboard stored')(function* (boardId: string) {
+    const [row] = yield* decodeCopiedRows(
+      yield* sql`SELECT id, project, thread, title, revision, element_count, created_at, updated_at, deleted_at, copied_at IS NOT NULL AS copied
+        FROM whiteboard_boards WHERE id = ${boardId}`,
+    )
+    if (row === undefined) return undefined
+    const board: StoredBoard = { summary: yield* summaryOf(row), copied: row.copied === 1 }
+
+    return board
+  }, asStorageFailure)
+
+  /** Its drawing is in the shared panel now: the row keeps the original beside it, for this board alone. */
+  const markCopied = Effect.fn('whiteboard copied')(function* (boardId: string) {
+    const now = yield* Clock.currentTimeMillis
+    yield* sql`UPDATE whiteboard_boards SET original_json = scene_json, scene_json = '', copied_at = ${now}, revision = revision + 1, updated_at = ${now}
+      WHERE id = ${boardId} AND copied_at IS NULL`
+    return yield* summaryOf(yield* load(boardId))
+  }, asStorageFailure)
+
+  return { list, read, create, update, draw, remove: setDeleted('remove'), restore: setDeleted('restore'), original, stored, markCopied }
 })

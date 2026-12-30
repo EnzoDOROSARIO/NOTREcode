@@ -15,6 +15,7 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@excalidraw/excalidraw": "0.18.0-6917251",
+    "@excalidraw/fractional-indexing": "0.18.0-6917251",
     "@notrecode/artifacts": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -27,7 +28,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/shared-panels": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7"

@@ -13083,6 +13083,9 @@ importers:
       '@excalidraw/excalidraw':
         specifier: 0.18.0-6917251
         version: 0.18.0-6917251(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@excalidraw/fractional-indexing':
+        specifier: 0.18.0-6917251
+        version: 0.18.0-6917251
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../artifacts
@@ -13114,9 +13117,15 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/shared-panels':
+        specifier: workspace:*
+        version: link:../shared-panels
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2

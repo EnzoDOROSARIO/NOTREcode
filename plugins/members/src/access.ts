@@ -175,6 +175,7 @@ const lookedUpWrites = [
   'artifacts.deliver',
   'whiteboard.create',
   'whiteboard.draw',
+  'whiteboard.open',
   'whiteboard.remove',
   'whiteboard.restore',
   'whiteboard.update',

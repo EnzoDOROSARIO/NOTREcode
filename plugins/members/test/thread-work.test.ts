@@ -140,6 +140,7 @@ const drawing = (boardId: string): ReadonlyArray<Call> => [
   ['whiteboard.update', { boardId, expectedRevision: 1, title: 'Plan' }],
   ['whiteboard.draw', { boardId, shapes: [{ kind: 'text', text: 'words' }] }],
   ['whiteboard.restore', { boardId }],
+  ['whiteboard.open', { boardId }],
 ]
 const looking = (boardId: string): ReadonlyArray<Call> => [
   ['whiteboard.read', { boardId }],
@@ -230,7 +231,12 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
     boot(
       Effect.gen(function* () {
         const made = yield* work
-        for (const [name, who] of readers) yield* refused(made, who, changing(made, on(made, 'shared')), true, name)
+        const shared = on(made, 'shared')
+        // A refused open copies nothing into the board's shared panel: the thread's panels stay as they were.
+        const panels = made.read(alice, 'sharedPanels.get', { thread: shared.id, kind: 'whiteboard' })
+        const before = yield* panels
+        for (const [name, who] of readers) yield* refused(made, who, changing(made, shared), true, name)
+        assert.deepStrictEqual(yield* panels, before)
       }),
       withWork,
     ),

@@ -17,4 +17,10 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'whiteboard.remove', destructive: true },
 
   { _tag: 'Tool', operation: 'whiteboard.restore' },
+
+  {
+    _tag: 'View',
+    operation: 'whiteboard.open',
+    reason: 'the Whiteboards panel opens a board to draw on it together; an agent reads it with whiteboard.read and draws with whiteboard.draw',
+  },
 ]

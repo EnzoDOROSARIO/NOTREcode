@@ -252,6 +252,26 @@ export const whiteboardRestore = defineOperation({
   error: ReadError,
 })
 
+/** The kind of the shared panel a board is drawn together in; its id is the board's. */
+export const boardPanelKind = 'whiteboard'
+
+export const whiteboardOpen = defineOperation({
+  id: 'whiteboard.open',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Makes a whiteboard ready to be drawn on together and says where its shared panel is: `thread`, `project` or, with neither, the installation. The first time, it copies the board's drawing into that panel, pictures into the file store, and checks the copy; until then the panel is closed. `shared: false` with `notice` says why the board opens to look at only. Needs the right to draw on the board, since the copy is a write. Runs only when somebody opens the board in the Whiteboards panel.",
+  input: Schema.Struct({ boardId: BoardId }),
+  output: Schema.Struct({
+    board: BoardSummary,
+    thread: Schema.optionalKey(ScopeId),
+    project: Schema.optionalKey(ScopeId),
+    shared: Schema.Boolean,
+    notice: Schema.NullOr(Schema.String),
+  }),
+  error: Schema.Union([BoardNotFound, BoardDeleted, BoardStorageFailure]),
+})
+
 export const whiteboardOperations = [
   whiteboardList,
   whiteboardRead,
@@ -261,6 +281,7 @@ export const whiteboardOperations = [
   whiteboardExport,
   whiteboardRemove,
   whiteboardRestore,
+  whiteboardOpen,
 ] as const
 
 /** The plugin configuration (`plugins.builtin.whiteboard.config`). */

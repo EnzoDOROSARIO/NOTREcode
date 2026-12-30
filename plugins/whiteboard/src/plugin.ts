@@ -10,6 +10,7 @@ import {
   whiteboardDraw,
   whiteboardExport,
   whiteboardList,
+  whiteboardOpen,
   whiteboardOperations,
   whiteboardRead,
   whiteboardRemove,
@@ -19,6 +20,7 @@ import {
 } from './contracts.ts'
 import { renderPng, renderSvg } from './export.ts'
 import { entries as catalogRows } from './exposures.ts'
+import { SharedBoard } from './shared.ts'
 import { makeBoards, migrations } from './store.ts'
 import { boardsPanel } from './ui-metadata.ts'
 
@@ -34,7 +36,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WhiteboardOptions)(options)
       yield* migrate({ plugin: 'whiteboard', migrations: migrations })
-      const boards = yield* makeBoards({ maxSceneBytes: settings.maxSceneBytes ?? defaultMaxSceneBytes })
+      const boards = yield* makeBoards({ maxSceneBytes: settings.maxSceneBytes ?? defaultMaxSceneBytes, sharedScene: SharedBoard.scene })
 
       const impl = { name: 'sqlite', strength: 'default' } as const
       return [
@@ -46,6 +48,8 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
         contribute(whiteboardDraw).impl({ ...impl, run: boards.draw }),
         contribute(whiteboardRemove).impl({ ...impl, run: boards.remove }),
         contribute(whiteboardRestore).impl({ ...impl, run: boards.restore }),
+        contribute(whiteboardOpen).impl({ ...impl, run: SharedBoard.open(boards) }),
+        ...SharedBoard.panel(boards.stored),
         contribute(whiteboardExport).impl({
           ...impl,
           run: input =>

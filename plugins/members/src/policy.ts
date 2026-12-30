@@ -269,6 +269,8 @@ export const defaultOperationRights = {
   'artifacts.copyNamed': 'queue',
   'artifacts.deliver': 'queue',
   'whiteboard.create': 'queue',
+  // Opening a board copies its drawing into the shared panel the first time: a write, like drawing.
+  'whiteboard.open': 'queue',
   'whiteboard.draw': 'queue',
   'whiteboard.restore': 'queue',
   'whiteboard.update': 'queue',
