@@ -1,5 +1,6 @@
 import '../../support/no-network.ts'
 import { describe, expect, it } from '@effect/vitest'
+import { ResolutionError } from '@notrecode/kernel/errors'
 import { DateTime, Deferred, Effect, Fiber, Option, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PullRequestListInput, PullRequestListOutput } from '../../../src/contracts/pull-request-list-contract.ts'
@@ -12,7 +13,7 @@ import type { InMemoryForgeStrategy } from '../../support/in-memory-forge-strate
 import { makePullRequestListEntry, makeRepositoryRef } from '../../support/pull-request-fixtures.ts'
 import { ForgeRegistry, makeForgeRegistry, makeLazyForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
 import type { ForgeRegistryShape } from '../../../src/server/forge/forge-registry.ts'
-import { CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
+import { codeHostMessage, CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
 import { ForgeRequestFailed, ForgeSignInRequired } from '../../../src/forge/forge.ts'
 import type { ForgeStrategy } from '../../../src/forge/forge.ts'
 import { ForgeRateLimits, makeForgeRateLimits } from '../../../src/server/forge/forge-rate-limits.ts'
@@ -171,6 +172,57 @@ describe('PullRequestList.list', () => {
 
       expect(output.problems).toEqual([{ _tag: 'NoCodeHost', message: CodeHostGuidance.genericMessage }])
       expect(output.entries).toEqual([])
+    }),
+  )
+
+  it.effect('says the code hosts could not be read when the hosts read fails', () =>
+    Effect.gen(function* () {
+      const failure = new ResolutionError({
+        operationId: 'prCockpit.forge.hosts',
+        kind: 'UnknownOperation',
+        involved: [],
+        message: 'The host registry is away.',
+      })
+      const registry = makeLazyForgeRegistry(Effect.succeed([]), codeHostMessage(Effect.fail(failure), Effect.succeed(CodeHostGuidance.genericMessage)))
+      const harness = yield* makeHarness({
+        projects: [projectA],
+        origins: { [projectA.path]: octoRepo },
+        forges: [],
+        registry,
+      })
+
+      expect(listed(yield* harness.list()).problems).toEqual([
+        {
+          _tag: 'NoCodeHost',
+          message:
+            'PR Cockpit could not read its code hosts: ResolutionError: The host registry is away. Check the plugins in Settings › Plugins, then select Refresh.',
+        },
+      ])
+    }),
+  )
+
+  it.effect('reads pull requests as soon as a host appears, without an invalidate', () =>
+    Effect.gen(function* () {
+      const forge = makeInMemoryForgeStrategy({
+        viewer: 'ada',
+        pullRequests: [makePullRequestListEntry({ number: 1 })],
+      })
+      const current = yield* Ref.make<ReadonlyArray<ForgeStrategy>>([])
+      const registry = makeLazyForgeRegistry(Ref.get(current))
+      const harness = yield* makeHarness({
+        projects: [projectA],
+        origins: { [projectA.path]: octoRepo },
+        forges: [],
+        registry,
+      })
+
+      expect(listed(yield* harness.list()).problems).toEqual([{ _tag: 'NoCodeHost', message: CodeHostGuidance.genericMessage }])
+
+      yield* Ref.set(current, [forge.strategy])
+      const after = listed(yield* harness.list())
+
+      expect(after.problems).toEqual([])
+      expect(after.entries.map(entry => entry.number)).toEqual([1])
     }),
   )
 

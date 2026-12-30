@@ -39,7 +39,7 @@ import {
 import { ThreadId } from './domain/thread-pull-request-link.ts'
 import { type ForgeStrategy, forgeStrategyOf, prCockpitForgeHosts } from './forge/forge.ts'
 import { ForgeRegistry, makeLazyForgeRegistry } from './server/forge/forge-registry.ts'
-import { CodeHostGuidance } from './server/forge/code-host-guidance.ts'
+import { codeHostMessage, CodeHostGuidance } from './server/forge/code-host-guidance.ts'
 import { listForgeSummaries } from './server/forge/forge-summaries.ts'
 import { describeWireError } from './server/kernel/describe-wire-error.ts'
 import { layerPrCockpitServer } from './server/pr-cockpit-server.ts'
@@ -106,9 +106,13 @@ export const prCockpitPlugin = definePlugin({
         Effect.orElseSucceed((): ReadonlyArray<ForgeStrategy> => []),
       ),
     )
-    const noCodeHostMessage = yield* Effect.cachedWithTTL(
+    const guidance = yield* Effect.cachedWithTTL(
       Effect.flatMap(kernelHandle.ready, kernel => CodeHostGuidance.read(kernel)),
       Duration.seconds(30),
+    )
+    const noCodeHostMessage = codeHostMessage(
+      Effect.flatMap(kernelHandle.ready, kernel => kernel.invoke(prCockpitForgeHosts, {})),
+      guidance,
     )
     const registry = makeLazyForgeRegistry(readForges, noCodeHostMessage)
     const pluginThreads = makeKernelThreadDirectory({

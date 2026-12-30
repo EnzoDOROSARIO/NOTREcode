@@ -1,5 +1,6 @@
 import '../../support/no-network.ts'
 import { describe, expect, it } from '@effect/vitest'
+import { ResolutionError } from '@notrecode/kernel/errors'
 import { Effect, Fiber, Option, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ForgeHost } from '../../../src/domain/forge-repository.ts'
@@ -21,7 +22,9 @@ import {
   makeTimelineCommit,
 } from '../../support/pull-request-fixtures.ts'
 import { ForgeRateLimits, makeForgeRateLimits } from '../../../src/server/forge/forge-rate-limits.ts'
-import { makeForgeRegistry, ForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
+import { codeHostMessage, CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
+import { makeForgeRegistry, makeLazyForgeRegistry, ForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
+import type { ForgeRegistryShape } from '../../../src/server/forge/forge-registry.ts'
 import { ForgeRequestFailed, ForgeSignInRequired } from '../../../src/forge/forge.ts'
 import type { ForgeStrategy } from '../../../src/forge/forge.ts'
 import { ProjectDirectory } from '../../../src/server/projects/project-directory.ts'
@@ -35,10 +38,10 @@ const project: ProjectRef = { path: '/work/octo-repo', name: 'octo-repo' }
 const target = makePullRequestTarget(7)
 const openDetail = makePullRequestDetail({ number: 7, title: 'Add the merge queue', checksState: 'pending' })
 
-const makeHarness = (forges: ReadonlyArray<{ readonly strategy: ForgeStrategy }>) =>
+const makeHarness = (forges: ReadonlyArray<{ readonly strategy: ForgeStrategy }>, registryOverride?: ForgeRegistryShape) =>
   Effect.gen(function* () {
     const refetchSignals = yield* makeRefetchSignals
-    const registry = makeForgeRegistry(forges.map(forge => forge.strategy))
+    const registry = registryOverride ?? makeForgeRegistry(forges.map(forge => forge.strategy))
     const pullRequestList = yield* makePullRequestList.pipe(
       Effect.provideService(Repositories, Repositories.of({ originOf: () => Effect.succeed(octoRepo) })),
       Effect.provideService(ForgeRegistry, registry),
@@ -68,6 +71,26 @@ const forgeWith = (options: Partial<Parameters<typeof makeInMemoryForgeStrategy>
   makeInMemoryForgeStrategy({ viewer: 'ada', forgeName: 'Example forge', details: [openDetail], ...options })
 
 describe('PullRequestDetails.detail', () => {
+  it.effect('says the code hosts could not be read in the UnsupportedHost answer when the hosts read fails', () =>
+    Effect.gen(function* () {
+      const failure = new ResolutionError({
+        operationId: 'prCockpit.forge.hosts',
+        kind: 'UnknownOperation',
+        involved: [],
+        message: 'The host registry is away.',
+      })
+      const registry = makeLazyForgeRegistry(Effect.succeed([]), codeHostMessage(Effect.fail(failure), Effect.succeed(CodeHostGuidance.genericMessage)))
+      const { service } = yield* makeHarness([], registry)
+
+      expect(yield* service.detail(target)).toEqual({
+        _tag: 'UnsupportedHost',
+        host: 'github.com',
+        message:
+          'PR Cockpit could not read its code hosts: ResolutionError: The host registry is away. Check the plugins in Settings › Plugins, then select Refresh.',
+      })
+    }),
+  )
+
   it.effect('answers the pull request in full, with the forge’s name and capabilities', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.UTC(2026, 11, 13, 12, 0, 0))

@@ -224,7 +224,10 @@ export const makePullRequestList: Effect.Effect<PullRequestListShape, never, Rep
     const answers = yield* Cache.makeWith(readList, {
       capacity: 200,
       requireServicesAt: 'lookup',
-      timeToLive: exit => (Exit.isSuccess(exit) && !exit.value.skippedAForge ? LIST_ANSWER_TIME_TO_LIVE : Duration.zero),
+      timeToLive: exit =>
+        Exit.isSuccess(exit) && !exit.value.skippedAForge && !exit.value.output.problems.some(problem => problem._tag === 'NoCodeHost')
+          ? LIST_ANSWER_TIME_TO_LIVE
+          : Duration.zero,
     })
 
     const readThroughCache = (input: PullRequestListInput, initiator: ReadInitiator) =>

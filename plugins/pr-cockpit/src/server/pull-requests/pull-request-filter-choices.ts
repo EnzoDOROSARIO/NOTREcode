@@ -65,7 +65,10 @@ export const makePullRequestFilterChoices: Effect.Effect<PullRequestFilterChoice
           reads.flatMap(({ options }) => options),
           PULL_REQUEST_FILTER_OPTIONS_LIMIT,
         ),
-        problems: reads.flatMap(({ problems }) => problems),
+        problems: [
+          ...scope.problems.filter((problem): problem is Extract<PullRequestListProblem, { readonly _tag: 'NoCodeHost' }> => problem._tag === 'NoCodeHost'),
+          ...reads.flatMap(({ problems }) => problems),
+        ],
       }
       return output
     })

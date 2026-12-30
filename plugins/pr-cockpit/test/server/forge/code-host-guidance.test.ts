@@ -12,7 +12,7 @@ import { TestClock } from 'effect/testing'
 import { ChildProcessSpawner } from 'effect/process'
 import { ForgeHost } from '../../../src/domain/forge-repository.ts'
 import { prCockpitPlugin } from '../../../src/plugin.ts'
-import { CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
+import { codeHostMessage, CodeHostGuidance } from '../../../src/server/forge/code-host-guidance.ts'
 import { makeLazyForgeRegistry } from '../../../src/server/forge/forge-registry.ts'
 import { readWritingCompletion } from '../../../src/server/pull-requests/writing-completion.ts'
 import { makeInMemoryForgeStrategy } from '../../support/in-memory-forge-strategy.ts'
@@ -182,6 +182,35 @@ describe('CodeHostGuidance', () => {
       })
 
       expect(yield* CodeHostGuidance.read(kernel)).toBe(generic)
+    }),
+  )
+
+  it('says when the code hosts could not be read, with the reason and no doubled full stop', () => {
+    const away = new ResolutionError({
+      operationId: 'prCockpit.forge.hosts',
+      kind: 'UnknownOperation',
+      involved: [],
+      message: 'The host registry is away.',
+    })
+
+    expect(CodeHostGuidance.unreadable(away)).toBe(
+      'PR Cockpit could not read its code hosts: ResolutionError: The host registry is away. Check the plugins in Settings › Plugins, then select Refresh.',
+    )
+    expect(CodeHostGuidance.unreadable(failure('prCockpit.forge.hosts'))).toBe(
+      'PR Cockpit could not read its code hosts: ResolutionError: Fake kernel serves no prCockpit.forge.hosts. Check the plugins in Settings › Plugins, then select Refresh.',
+    )
+  })
+
+  it.effect('answers the unreadable text once and today’s guidance on the next read as soon as the hosts read works', () =>
+    Effect.gen(function* () {
+      const hosts = yield* Ref.make<Effect.Effect<unknown, WireError>>(Effect.fail(failure('prCockpit.forge.hosts')))
+      const read = () => Effect.flatMap(Ref.get(hosts), current => codeHostMessage(current, Effect.succeed(CodeHostGuidance.genericMessage)))
+
+      expect(yield* read()).toBe(
+        'PR Cockpit could not read its code hosts: ResolutionError: Fake kernel serves no prCockpit.forge.hosts. Check the plugins in Settings › Plugins, then select Refresh.',
+      )
+      yield* Ref.set(hosts, Effect.succeed([]))
+      expect(yield* read()).toBe(CodeHostGuidance.genericMessage)
     }),
   )
 

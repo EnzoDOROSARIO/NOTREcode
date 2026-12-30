@@ -22,7 +22,11 @@ export const ForgeLinks = Schema.Struct({
   pullRequestAddress: ForgeLinkPattern,
   /** Matched against a URL pathname for a pull request files address; groups 1, 2 and 3 are owner, name and number. */
   pullRequestFilesAddress: ForgeLinkPattern,
-  /** Matched in order against a decoded URL fragment, each answering the prefix the anchor canonicalizes to. */
+  /**
+   * Matched in order against a decoded URL fragment; group 1 is the remark’s number; the canonical anchor is `prefix` +
+   * that number, so `prefix` holds only letters, digits, `_` or `-`; every `line` form needs an `anchor` form that
+   * accepts its canonical anchor.
+   */
   remarkAnchors: Schema.Array(ForgeRemarkAnchorForm),
 })
 export type ForgeLinks = typeof ForgeLinks.Type
