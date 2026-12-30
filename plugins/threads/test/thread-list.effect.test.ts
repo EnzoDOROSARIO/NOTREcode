@@ -5141,9 +5141,9 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
-  // PR #153 group 3, the compact test's 45 px jump on a phone: a subagent made a moment ago came back on a re-read first
-  // page, still empty, before its facts named its parent. It was counted as an empty draft for that moment, and the
-  // folded Empty drafts line under every row lifted a list whose newest rows sit at the bottom by one line.
+  // PR #153 group 3, found while chasing a phone list jump that had another cause: a subagent made a moment ago came
+  // back on a re-read first page, still empty, before its facts named its parent. It was counted as an empty draft for
+  // that moment, and the folded Empty drafts line under every row could lift a list whose newest rows sit at the bottom.
   it.effect('scene: a new subagent a re-read page brings before its facts is never an empty draft while a tree is at work', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 9), thread('works', 8)], { facts: 'pending' })
