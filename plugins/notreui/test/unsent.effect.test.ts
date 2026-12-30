@@ -4,11 +4,13 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
+import { sharedPanelsSet } from '@notrecode/runtime-contracts/shared-panel-feed'
+import { sharedPanelsPlugin } from '@notrecode/shared-panels'
 import { threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { CardKey } from '../src/card-key.ts'
-import { notreuiStatePut, replyPartKind } from '../src/contracts.ts'
+import { replyPartKind } from '../src/contracts.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 
 /**
@@ -24,7 +26,7 @@ const texts = (parts: ReadonlyArray<MessagePart>) => parts.flatMap(part => (part
 describe('notreui unsent card state', () => {
   it.effect('rides along with the person`s next own message, once, and only for cards they changed', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([threadsPlugin, notreuiPlugin()])
+      const kernel = yield* makeKernelWithBus([threadsPlugin, sharedPanelsPlugin(), notreuiPlugin()])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'booking' }).pipe(withInvocation(alice))
       const send = (text: string, extra: ReadonlyArray<MessagePart> = []) =>
         kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }, ...extra] }).pipe(withInvocation(alice))
@@ -34,12 +36,17 @@ describe('notreui unsent card state', () => {
       yield* kernel
         .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `Here.\n\n<!--notreui\n${booking}\n-->\n\n<!--notreui\n${other}\n-->` }] })
         .pipe(withInvocation(bot))
-      const put = (program: string, vars: Record<string, number | boolean>, initials: Record<string, number | boolean>) =>
-        Effect.flatMap(CardKey.of(program, null), cardKey =>
-          kernel.invoke(notreuiStatePut, { threadId: thread.id, cardKey, expectedRevision: 0, card: { vars, initials } }).pipe(withInvocation(alice)),
-        )
-      yield* put(booking, { n: 3, kids: false }, { n: 1, kids: false })
-      yield* put(other, { wifi: true }, { wifi: true })
+      let count = 0
+      const put = (program: string, vars: Record<string, number | boolean>) =>
+        Effect.flatMap(CardKey.of(program, null), cardKey => {
+          count += 1
+          const changes = Object.entries(vars).map(([name, value]) => ({ key: `var/${name}`, value }))
+          return kernel
+            .invoke(sharedPanelsSet, { thread: thread.id, kind: 'notreui-card', id: cardKey, changes, write: { client: 'page', count } })
+            .pipe(withInvocation(alice))
+        })
+      yield* put(booking, { n: 3, kids: false })
+      yield* put(other, { wifi: true })
 
       const viaCard = yield* send('Booking seats: 3', [{ _tag: 'Extension', kind: replyPartKind, data: {} }])
       assert.deepStrictEqual(texts(viaCard.parts), ['Booking seats: 3'], 'a card`s own reply carries nothing more')

@@ -6,6 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
 import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Array, Effect, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { agentOf, alice, bob, boot, type Calls, carol, dave, guest, job, root, sceneWith, type Threads } from './thread-scene.ts'
 
 /**
@@ -154,8 +155,8 @@ const posting = ({ id, draft, board }: On): ReadonlyArray<Call> => [
   ...drawing(board),
   ['drafts.create', { thread: id, title: 'Draft' }],
   ['drafts.append', { draftId: draft, text: 'words' }],
-  ['notreui.state.put', { threadId: id, cardKey: 'id:one', expectedRevision: 0 }],
   ['sharedPanels.set', { thread: id, kind: 'page', id: 'none', changes: [{ key: 'one', value: true }], write: { client: 'phone', count: 1 } }],
+  ['notreui.card.open', { threadId: id, cardKey: 'id:one' }],
   ['threads.side.promote', { thread: id, messageIds: ['none'] }],
 ]
 const reading = ({ id, board }: On): ReadonlyArray<Call> => [
@@ -232,11 +233,22 @@ describe('work in a thread needs the right to do it there', { timeout: 30_000 },
       Effect.gen(function* () {
         const made = yield* work
         const shared = on(made, 'shared')
-        // A refused open copies nothing into the board's shared panel: the thread's panels stay as they were.
-        const panels = made.read(alice, 'sharedPanels.get', { thread: shared.id, kind: 'whiteboard' })
+        // An old card that holds values, as one from before shared panels: an open by somebody with the right copies them.
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO notreui_cards (thread_id, card_key, card, locked, answered, revision, updated_at)
+            VALUES (${shared.id}, 'id:one', ${JSON.stringify({ vars: { n: 2 }, initials: { n: 1 } })}, 1, ${JSON.stringify(['Book'])}, 3, 0)`
+        yield* sql`INSERT INTO notreui_shared (thread_id, shared, updated_at) VALUES (${shared.id}, ${JSON.stringify({ vars: { team: 'blue' }, initials: {} })}, 0)`
+        // A refused open copies nothing into the board's or the card's shared panels: the thread's panels stay as they were.
+        const panels = Effect.all(
+          ['whiteboard', 'notreui-card', 'notreui-thread'].map(kind => made.read(alice, 'sharedPanels.get', { thread: shared.id, kind })),
+        )
         const before = yield* panels
         for (const [name, who] of readers) yield* refused(made, who, changing(made, shared), true, name)
         assert.deepStrictEqual(yield* panels, before)
+        // The old card was really there to copy: its owner's open does.
+        yield* made.read(alice, 'notreui.card.open', { threadId: shared.id, cardKey: 'id:one' })
+        assert.include(JSON.stringify(yield* made.read(alice, 'sharedPanels.get', { thread: shared.id, kind: 'notreui-card' })), '"var/n":2')
+        assert.include(JSON.stringify(yield* made.read(alice, 'sharedPanels.get', { thread: shared.id, kind: 'notreui-thread' })), '"var/team":"blue"')
       }),
       withWork,
     ),

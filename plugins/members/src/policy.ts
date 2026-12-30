@@ -108,8 +108,6 @@ export const defaultOperationRights = {
   'plans.watch': 'read',
   'threads.subscriptionsWatch': 'read',
   'handoff.brief': 'read',
-  'notreui.closed.watch': 'read',
-  'notreui.state.get': 'read',
   // What people set together in a thread is read with the thread. The kinds are what plugins declared, of no thread.
   'sharedPanels.get': 'read',
   'sharedPanels.watch': 'read',
@@ -277,8 +275,9 @@ export const defaultOperationRights = {
   'whiteboard.remove': 'manage',
   'drafts.create': 'queue',
   'drafts.append': 'queue',
-  'notreui.state.put': 'queue',
   'sharedPanels.set': 'queue',
+  // Copies what an older version kept of a card into its shared panels: a write, like `whiteboard.open`.
+  'notreui.card.open': 'queue',
   'questions.ask': 'steer',
   'questions.escalate': 'steer',
   'questions.link': 'steer',

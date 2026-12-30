@@ -1734,10 +1734,10 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     name: 'Pages an agent writes keep what people set in them: after a reload, on every device, live, and readable by the agent',
     priority: 28,
     patterns: [/\bhtml widgets?\b/i, /\bwidget state\b/i, /\bshared state\b/i],
-    operations: ['notreui.state.'],
+    operations: ['sharedPanels.'],
     curated: {
-      notrecode: partial(
-        'plugins/notreui keeps the values of its own cards on the server, without live updates; an HTML page keeps nothing (planned: plans/work/pages-that-remember.md)',
+      notrecode: yes(
+        'stored pages, whiteboards and NOTREui cards keep what people set in shared panels, live in every window and readable with sharedPanels.get (plugins/shared-panels)',
       ),
       'pi-roam': yes(
         '`pi.state`: up to 1 MiB kept across versions, live, last change wins per key; `pi.presence` for who is there (plugin html-widgets, 2026-12-27)',

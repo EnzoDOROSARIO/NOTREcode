@@ -4,21 +4,16 @@ import { Clock, Effect, Record, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'
 import { ProgramCheck } from './check.ts'
-import { NotreUiConflict, NotreUiNotFound, NotreUiStorageFailure, type CardState, SavedCard, ScopeState } from './contracts.ts'
+import { NotreUiNotFound, NotreUiStorageFailure, SavedCard, ScopeState } from './contracts.ts'
 
 /**
- * NOTREui's own SQLite tables, following `plugins/prompt-stash`: what outlives a page. Upstream (`rune-betterui`
- * `init.js`) kept the same three things in the host's session store: each card's `$` state and answer per session
- * (`blocks`), the session's shared `@` state (`shared`) and the pinned snapshots (`saved`).
+ * NOTREui's own SQLite tables, following `plugins/prompt-stash`.
  *
- * - **Cards**, keyed by thread and card key: the `$` scope, the lock and the labels it answered with, and a revision
- *   every write bumps. A write naming an older revision changes nothing and is refused with the current state, so two
- *   pages on one card never overwrite each other blindly.
- * - **Shared**, keyed by thread: the `@` scope every card of the thread reads.
- * - **Saved**, the pinned and imported programs across threads, newest first, at most `maxSaved`.
- *
- * Secret variables (a `type: "password"` field's binding) are never written: the names a caller marks secret are
- * dropped from both scopes before any write, and a pin never carries them.
+ * - **Saved**, the pinned and imported programs across threads, newest first, at most `maxSaved`. Secret variables (a
+ *   `type: "password"` field's binding) are dropped before a pin is written.
+ * - **Cards** and **Shared** are only read now: a card's values and its thread's `@` values live in shared panels
+ *   (`card-panel.ts`), and these rows are what a card opened for the first time copies there. They go once every card
+ *   was copied or is old enough.
  */
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -62,8 +57,7 @@ const ScopeJson = Schema.fromJsonString(ScopeState)
 const VarsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 const AnsweredJson = Schema.fromJsonString(Schema.Array(Schema.String))
 
-const CardRow = Schema.Struct({ card: ScopeJson, locked: Schema.Number, answered: AnsweredJson, revision: Schema.Number })
-const UnansweredRow = Schema.Struct({ card_key: Schema.String, card: ScopeJson })
+const CardRow = Schema.Struct({ card: ScopeJson, locked: Schema.Number, answered: AnsweredJson })
 const SharedRow = Schema.Struct({ shared: ScopeJson })
 const SavedRow = Schema.Struct({
   id: Schema.String,
@@ -76,14 +70,9 @@ const SavedRow = Schema.Struct({
 type SavedRow = typeof SavedRow.Type
 
 const decodeCards = Schema.decodeUnknownEffect(Schema.Array(CardRow))
-const decodeUnanswered = Schema.decodeUnknownEffect(Schema.Array(UnansweredRow))
 const decodeShared = Schema.decodeUnknownEffect(Schema.Array(SharedRow))
 const decodeSaved = Schema.decodeUnknownEffect(Schema.Array(SavedRow))
-const encodeScope = Schema.encodeSync(ScopeJson)
 const encodeVars = Schema.encodeSync(VarsJson)
-const encodeAnswered = Schema.encodeSync(AnsweredJson)
-
-const emptyScope: ScopeState = { vars: {}, initials: {} }
 
 const storageFailure = (cause: { readonly message: string }) =>
   new NotreUiStorageFailure({
@@ -108,18 +97,6 @@ const toSaved = (row: SavedRow): SavedCard => ({
   createdAt: row.created_at,
 })
 
-export interface PutState {
-  readonly threadId: string
-  readonly cardKey: string
-  readonly expectedRevision: number
-  readonly card?: ScopeState | undefined
-  readonly shared?: ScopeState | undefined
-  readonly locked?: boolean | undefined
-  readonly answered?: ReadonlyArray<string> | undefined
-  /** Variable names never stored (a password field's binding), in either scope. */
-  readonly secrets?: ReadonlyArray<string> | undefined
-}
-
 export interface SaveCard {
   readonly title?: string | undefined
   readonly source: string
@@ -131,24 +108,24 @@ export interface SaveCard {
 export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved?: number | undefined } = {}) => {
   const maxSaved = options.maxSaved ?? defaultMaxSaved
 
-  const readState = (threadId: string, cardKey: string) =>
-    Effect.gen(function* () {
-      const cards = yield* sql`SELECT card, locked, answered, revision FROM notreui_cards WHERE thread_id = ${threadId} AND card_key = ${cardKey}`.pipe(
-        Effect.flatMap(decodeCards),
-      )
-      const shared = yield* sql`SELECT shared FROM notreui_shared WHERE thread_id = ${threadId}`.pipe(Effect.flatMap(decodeShared))
-      const card = cards[0]
+  /** What the old table kept of one card, without its secrets: its `$` values, its lock and its answers. */
+  const keptCard = (threadId: string, cardKey: string) =>
+    sql`SELECT card, locked, answered FROM notreui_cards WHERE thread_id = ${threadId} AND card_key = ${cardKey}`.pipe(
+      Effect.flatMap(decodeCards),
+      Effect.map(rows => {
+        const row = rows[0]
+        return row === undefined ? undefined : { vars: row.card.vars, locked: row.locked !== 0, answered: row.answered }
+      }),
+      Effect.mapError(storageFailure),
+    )
 
-      return {
-        threadId,
-        cardKey,
-        card: card?.card ?? emptyScope,
-        shared: shared[0]?.shared ?? emptyScope,
-        locked: card === undefined ? false : card.locked !== 0,
-        answered: card?.answered ?? [],
-        revision: card?.revision ?? 0,
-      } satisfies CardState
-    })
+  /** What the old table kept of a thread's `@` values. */
+  const keptShared = (threadId: string) =>
+    sql`SELECT shared FROM notreui_shared WHERE thread_id = ${threadId}`.pipe(
+      Effect.flatMap(decodeShared),
+      Effect.map(rows => rows[0]?.shared.vars),
+      Effect.mapError(storageFailure),
+    )
 
   const readSaved = () =>
     sql`SELECT id, title, source, vars, thread_id, created_at FROM notreui_saved ORDER BY created_at DESC, rowid DESC`.pipe(
@@ -164,49 +141,6 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
       sql.withTransaction,
       Effect.mapError(error => (error instanceof SqlError || Schema.isSchemaError(error) ? storageFailure(error) : error)),
     ) as Effect.Effect<A, Exclude<E, SqlError | Schema.SchemaError> | NotreUiStorageFailure>
-
-  const getState = (input: { readonly threadId: string; readonly cardKey: string }): Effect.Effect<CardState, NotreUiStorageFailure> =>
-    inTransaction(readState(input.threadId, input.cardKey))
-
-  /** The `$` scope of every card of the thread that holds state and has not answered, by card key. */
-  const unanswered = (threadId: string): Effect.Effect<ReadonlyMap<string, ScopeState>, NotreUiStorageFailure> =>
-    sql`SELECT card_key, card FROM notreui_cards WHERE thread_id = ${threadId} AND locked = 0 AND answered = ${encodeAnswered([])}`.pipe(
-      Effect.flatMap(decodeUnanswered),
-      Effect.map(rows => new Map(rows.map(row => [row.card_key, row.card]))),
-      Effect.mapError(storageFailure),
-    )
-
-  const putState = (input: PutState): Effect.Effect<CardState, NotreUiStorageFailure | NotreUiConflict> =>
-    inTransaction(
-      Effect.gen(function* () {
-        const current = yield* readState(input.threadId, input.cardKey)
-        if (current.revision !== input.expectedRevision)
-          return yield* new NotreUiConflict({
-            message: `the card changed since it was read: revision ${String(current.revision)}, not ${String(input.expectedRevision)}`,
-            hint: 'adopt the current state this error carries and apply the change again',
-            current,
-          })
-        const secrets = input.secrets ?? []
-        const at = yield* Clock.currentTimeMillis
-        const next: CardState = {
-          ...current,
-          card: withoutSecrets(input.card ?? current.card, secrets),
-          shared: withoutSecrets(input.shared ?? current.shared, secrets),
-          locked: input.locked ?? current.locked,
-          answered: [...(input.answered ?? current.answered)],
-          revision: current.revision + 1,
-        }
-        yield* sql`INSERT INTO notreui_cards (thread_id, card_key, card, locked, answered, revision, updated_at)
-          VALUES (${input.threadId}, ${input.cardKey}, ${encodeScope(next.card)}, ${next.locked ? 1 : 0}, ${encodeAnswered(next.answered)}, ${next.revision}, ${at})
-          ON CONFLICT (thread_id, card_key) DO UPDATE SET
-            card = excluded.card, locked = excluded.locked, answered = excluded.answered, revision = excluded.revision, updated_at = excluded.updated_at`
-        if (input.shared !== undefined)
-          yield* sql`INSERT INTO notreui_shared (thread_id, shared, updated_at) VALUES (${input.threadId}, ${encodeScope(next.shared)}, ${at})
-            ON CONFLICT (thread_id) DO UPDATE SET shared = excluded.shared, updated_at = excluded.updated_at`
-
-        return next
-      }),
-    )
 
   const listSaved = (input: {
     readonly search?: string | undefined
@@ -267,5 +201,5 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
       }),
     )
 
-  return { getState, putState, unanswered, listSaved, save, remove }
+  return { keptCard, keptShared, listSaved, save, remove }
 }

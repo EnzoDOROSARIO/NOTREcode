@@ -63,10 +63,13 @@ scroll inside their own box at phone width.
 ## State, replies and locking
 
 - `$name = value` declares card state, `@name = value` state shared by every card of the thread. A press or a field
-  writes through its binding; the card stores its state with `notreui.state.put` (revision-checked: a write another
-  page beat is refused with the current state, which the card adopts) and reads it back with `notreui.state.get`, so a
-  card keeps what was typed and picked across reloads and pages. A card is keyed by its `Card({id: "…"})` or, without
-  one, by the hash of its program.
+  writes through its binding into a shared panel (`plugins/shared-panels`): kind `notreui-card` with the card key as
+  its id for `$` values (`var/<name>`), and kind `notreui-thread`, id `vars`, for `@` values. Every window of the
+  thread sees a change at once, a reload keeps it, and `sharedPanels.get` reads it. `notreui.card.open` runs once per
+  drawn card: the first time it copies what an older version kept in the plugin's tables. A page may set `var/` keys
+  and unlock (`locked: false`); only the send of a message answers, locks or closes a card, and a password field is
+  never kept. Without the shared-panels plugin a card still works but forgets what was typed. A card is keyed by its
+  `Card({id: "…"})` or, without one, by the hash of its program.
 - Actions: `set`, `toggle`, `push`, `toggleIn`, `remove`, `reset()`, `copy`, `open(https URL)`, `seq`, and
   `reply(text, mode)`. A reply posts the text as the person's next message (`messages.send`) and starts a turn
   (`agent.run`). In `once` mode (the default) the card locks first: controls disable, the answer shows in a strip with
@@ -74,9 +77,7 @@ scroll inside their own box at phone width.
 - **Closed** (Rune's `retired`): once the person writes their own message in the thread, a card nobody answered before
   it turns read-only and shows a muted "Closed" where the answer strip would be; Expand, Pin and Copy program still
   work, and an answered card keeps its strip. A card's reply carries a `notreui.reply` part, so it closes neither its
-  card nor the others. Decided from the thread's messages, nothing stored: one `notreui.closed.watch` per thread view
-  (every card on the page shares it) reads the messages that carry a card and the last one the person wrote, then
-  follows `messages.watch`.
+  card nor the others. The send of that message writes `closed: true` into the panel of every card still open.
 - **Unsent**: what the person changed on a card and never sent is not lost when their own message closes it. That
   message carries one line per such card for the agent alone (`audience: 'agent'`, not drawn in their bubble),
   `[NOTREui card "Title", changed but not sent: n = 3]` (only values that
@@ -124,8 +125,9 @@ A program that draws nothing is shown as its source. Buttons and fields are left
 
 ## Operations
 
-`notreui.check`, `notreui.state.get`, `notreui.state.put`, `notreui.saved.list`, `notreui.saved.save`,
-`notreui.saved.remove` (`src/contracts.ts`), stored in the plugin's own SQLite tables (`src/store.ts`).
+`notreui.check`, `notreui.suggest`, `notreui.card.open`, `notreui.saved.list`, `notreui.saved.save`,
+`notreui.saved.remove` (`src/contracts.ts`). Saved cards live in the plugin's own SQLite tables (`src/store.ts`); a
+card's values live in shared panels (`src/card-panel.ts`).
 
 ## Not ported
 

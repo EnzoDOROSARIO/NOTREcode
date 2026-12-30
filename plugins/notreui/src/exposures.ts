@@ -31,18 +31,8 @@ export const entries: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'View',
-    operation: 'notreui.state.get',
-    reason: 'a card island reads its own state while drawing; an agent learns what was picked from the reply message instead',
-  },
-  {
-    _tag: 'View',
-    operation: 'notreui.state.put',
-    reason: 'a card island writes what the person typed or picked; an agent writing it would change a card behind their back',
-  },
-  {
-    _tag: 'View',
-    operation: 'notreui.closed.watch',
-    reason: 'a card island follows it to draw Closed once the person writes after it; an agent reads the thread’s messages instead',
+    operation: 'notreui.card.open',
+    reason: 'a card island makes its panels ready while drawing; an agent reads what was set with sharedPanels.get',
   },
   {
     _tag: 'Tool',

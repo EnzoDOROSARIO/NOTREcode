@@ -50,6 +50,8 @@ will want that too".
 - [ ] `whiteboard.list` shows, for a board drawn together, the revision and the number of shapes of its panel: today it shows those of the row, from when the board was copied, while `read`, `draw` and `update` give the panel's. Starts when slice 2 is on main (from pagekeep) ^pgrvsn4b
 - [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
 - [ ] A vote card whose personal values a guest who may only read does not see, as an option of the card's kind; until then the card says that everybody who can read the thread sees each vote. Raised by both seats of slice 3's council; starts with slice 3's guests test (from pgcards2) ^pgbaxt3k
+- [ ] A page keeps one value per person and says "your vote": `notre.state` writes `me/` keys, the page is told which `person/<id>/` keys are its own (`you` on `sharedPanels.watch`), the page kind of `artifacts` declares `personal`, and its description teaches agents to use it for votes and names. The server side is in slice 3's first revision; the page side was left out to keep the card line small. Starts when that revision is on main (from pgcards2) ^pgmyvt3k
+- [ ] The old NOTREui tables (`notreui_cards`, `notreui_shared`) are removed, after copying into shared panels the cards nobody opened since slice 3; until then `notreui.card.open` copies a card the first time it is drawn. Starts two weeks after slice 3 is on main (from pgcards2) ^pgntab7x
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
@@ -642,6 +644,17 @@ A card's lock and its answer are checked on the server inside the write, or a se
 
 The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the council archive as `pages-slice3`.
 
+**Slice 3 progress**
+
+| Line | State |
+| --- | --- |
+| Conditions checked inside the write (refused with reason `condition`), values per person (`me/` rewritten to `person/<id>/`, `you` on the feed, `people` on `get`) | Written, unit tests green on m1 (run `9b2e26ffd7ad0e3d`) |
+| `whiteboard.open` needs the right to draw, since it writes the copy | Fixed in slice 2's line, with the thread rights test |
+| NOTREui cards in shared panels: one panel per card and one for the thread's `@` values; the send of a message answers, locks and closes; `notreui.card.open` copies an old card once; the old state and closed operations are gone | Written, unit tests; m1 run pending |
+| A page's own values ("your vote") | Its own line, `^pgmyvt3k` |
+
+**Resume here (slice 3):** run the NOTREui and members tests on m1, then the preflight on the tip, then hand over.
+
 **Slice 4, what is settled before its council:**
 
 1. **One operation, nothing stored.** `sharedPanels.show` says where this tab points and what it looks at; `watch` gives it to the
@@ -655,6 +668,24 @@ The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the c
 5. **Following adds to what we have** (`plugins/presence/src/web/follow.ts`): the same press on a face, the same frame and Stop, and your
    own scroll or key ends it, also inside a page's frame, which has to report it. Presence knows five places by name today and
    needs the kind and the id. Nobody is moved who did not choose it (multiplayer D2, D7).
+
+**Slice 4, what its council changed** (Opus 6.5, DeepSeek Flash 6; `.tmp/shared-panels/2026-12-30/council-s4/round.json`):
+
+1. **The watch names a session.** `sharedPanels.watch` takes an optional `session`, random per watch and view, so `show` is
+   tied to it and two views of one board stay apart. Only a watch with a session gets `People`: a values-only client and an
+   agent pay nothing. The client sends `show` again after each new first `Values`.
+2. **Who and where travel apart.** `People` (the whole list) goes out when somebody comes or leaves; a move sends only the
+   mover's entry (`Moved`). Clients narrow on `_tag`.
+3. **`hide-where` shows no face in a panel**, as presence's thread list and Here now already leave such a person out;
+   `invisible` likewise. Following a person whose place goes hidden ends instead of freezing.
+4. **`at` is `{point?, item?, offset?, view?, selection?}`**: a board sends board coordinates, its selection and its view,
+   followed fit-contain; a page sends an item and how far down it (0 to 1).
+5. **Presence's focus gets a typed `shared: {kind, id}`**, filled only for a panel of that same thread.
+6. **A page's frame:** the host stops following when focus moves into the frame; the page's own report of a scroll or key
+   refines it; a scroll the host made while following never stops it. Rejected: stopping when the pointer rests over the
+   frame, since moving across a page is not acting.
+7. Deferred to plans/31: `People` lives in one server process, so several processes or a peer see part of the room; a
+   per-kind "hide my cursor" setting.
 
 **Slice 5, a page that prepares a message.** `notre.compose(text)` after a press puts the text in the thread's composer, where the person
 reads, changes and sends it. A text already there is kept. It works for a person only, in the composer of the thread the card is in, is limited in length and

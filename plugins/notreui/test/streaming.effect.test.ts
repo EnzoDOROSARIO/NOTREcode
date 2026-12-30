@@ -20,7 +20,7 @@ import { upstreamPrograms } from './upstream-programs.ts'
 
 /**
  * A card drawn while its comment streams: what each cut of a program reads as, and the one card the page keeps from the
- * first characters to the stored state.
+ * first characters to what its shared panel holds.
  */
 
 const rootOf = (source: string, open: boolean): Value =>
@@ -200,7 +200,7 @@ describe('the card while its reply streams', () => {
       yield* settled(element, () => island()?.getAttribute('aria-busy') === 'false')
       assert.strictEqual(island(), first, 'one card from the first characters to the stored state')
       assert.isNull(element.querySelector('[data-notreui-building]'))
-      assert.includeMembers(asked, ['notreui.state.get'])
+      assert.includeMembers(asked, ['notreui.card.open'])
       const chip = [...element.querySelectorAll('button')].find(button => button.textContent?.includes('Why did Friday spike?'))
       assert.isFalse(chip?.disabled)
     }).pipe(Effect.scoped),

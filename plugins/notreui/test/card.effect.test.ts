@@ -3,18 +3,24 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute } from '@notrecode/kernel/contribution'
-import { makeKernel } from '@notrecode/kernel/kernel'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { human } from '@notrecode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
+import { sharedPanelsPlugin } from '@notrecode/shared-panels'
+import { sharedPanelsGet } from '@notrecode/shared-panels/contracts'
+import { sharedPanelsWatch } from '@notrecode/runtime-contracts/shared-panel-feed'
+import { threadsPlugin } from '@notrecode/threads'
+import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { notreuiSavedList, notreuiStateGet } from '../src/contracts.ts'
+import { notreuiCardOpen, notreuiSavedList, replyPartKind } from '../src/contracts.ts'
 import { evaluateProgram } from '../src/lang/evaluate.ts'
 import { parseProgram } from '../src/lang/parse.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
@@ -26,30 +32,18 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 const database = temporaryDatabase('notreui.db')
 
 /**
- * The card island mounted on a real kernel with the NOTREui plugin over SQLite: what it draws, what a press stores,
- * and what a reply posts. `messages.send` and `agent.run` are stand-ins that record their calls (the threads and agent
- * plugins are not what these tests are about); `failSend` makes the next post fail.
+ * The card island mounted on a real kernel with the threads, shared panels and NOTREui plugins over SQLite: what it draws,
+ * what a press keeps in the card's shared panel, and what a reply posts. `agent.run` is a stand-in that records its calls
+ * (the agent plugin is not what these tests are about); `failSend` makes the next post fail.
  */
 
+const alice = human('alice')
 const sent: Array<{ readonly thread: string; readonly text: string }> = []
 const runs: Array<string> = []
 let failSend = false
+/** The right to post refused, as members does for somebody who may only read the thread. */
+let refuseOpen = false
 
-class SendRefused extends Schema.TaggedError<SendRefused>()('SendRefused', { message: Schema.String }) {}
-
-const messagesSend = defineOperation({
-  id: 'messages.send',
-  kind: 'mutation',
-  description: 'Test stand-in for messages.send.',
-  input: Schema.Struct({
-    thread: Schema.String,
-    parts: Schema.Array(
-      Schema.Union([Schema.TaggedStruct('Text', { text: Schema.String }), Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json })]),
-    ),
-  }),
-  output: Schema.Struct({}),
-  error: SendRefused,
-})
 const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
@@ -61,36 +55,67 @@ const agentRun = defineOperation({
 const threadStandIn = definePlugin({
   id: 'thread-stand-in',
   version: '0.0.0',
-  operations: [messagesSend, agentRun],
+  operations: [agentRun],
   setup: Effect.succeed([
-    contribute(messagesSend).impl({
+    contribute(messagesSend).admit({
       name: 'record',
-      strength: 'default',
-      run: input =>
-        failSend
-          ? Effect.fail(new SendRefused({ message: 'the thread is archived' }))
-          : Effect.sync(() => {
-              sent.push({ thread: input.thread, text: input.parts.map(part => (part._tag === 'Text' ? part.text : '')).join('') })
-              return {}
-            }),
+      guard: input =>
+        Effect.sync(() => {
+          if (failSend) return Verdict.deny('the thread is archived')
+          sent.push({ thread: input.thread, text: input.parts.map(part => (part._tag === 'Text' ? part.text : '')).join('') })
+
+          return Verdict.allow
+        }),
+    }),
+    contribute(notreuiCardOpen).admit({
+      name: 'reader',
+      guard: () => Effect.sync(() => (refuseOpen ? Verdict.deny('needs the right to post in the thread') : Verdict.allow)),
     }),
     contribute(agentRun).impl({ name: 'record', strength: 'default', run: input => Effect.sync(() => (runs.push(input.threadId), {})) }),
   ]),
 })
 
+/** A kernel with one thread alice made. */
+const start = Effect.gen(function* () {
+  const kernel = yield* makeKernelWithBus([threadsPlugin, sharedPanelsPlugin(), notreuiPlugin(), threadStandIn])
+  const thread = (yield* kernel.invoke(threadsCreate, { title: 'cards' }).pipe(withInvocation(alice))).id
+
+  return { kernel, thread }
+})
+
 const clientOf = (kernel: KernelShape) =>
   KernelClient.of({
-    participant: human('alice').participant,
-    invoke: (operation, input) => kernel.invoke(operation, input),
-    invokeById: (operation, input) => kernel.invokeEncoded(operation, input),
-    stream: (operation, input) => kernel.stream(operation, input),
+    participant: alice.participant,
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(withInvocation(alice)),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, alice)),
     generations: Stream.empty,
-    status: Stream.empty,
+    // A shared panel follows its values only on a live connection: this client is one from the start.
+    status: Stream.concat(Stream.succeed('connected' as const), Stream.never),
     nextAttempt: Stream.empty,
     retryNow: Effect.void,
     protocol: Effect.succeed(2),
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   })
+
+/** What the card's shared panel holds. */
+const panelOf = (kernel: KernelShape, thread: string, cardKey: string) =>
+  kernel.invoke(sharedPanelsGet, { thread, kind: 'notreui-card', panel: cardKey }).pipe(
+    withInvocation(alice),
+    Effect.map(read => read.panels[0]?.values ?? {}),
+  )
+
+/**
+ * The card's stored values once they pass `test`. The view shows a change before it is saved, so a test that reads the
+ * store after the view waits for the save here.
+ */
+const storedOnce = (kernel: KernelShape, thread: string, cardKey: string, test: (values: Effect.Success<ReturnType<typeof panelOf>>) => boolean) =>
+  kernel.stream(sharedPanelsWatch, { thread, kind: 'notreui-card', id: cardKey }).pipe(
+    Stream.provideService(CurrentInvocation, alice),
+    Stream.mapEffect(() => panelOf(kernel, thread, cardKey)),
+    Stream.filter(test),
+    Stream.runHead,
+  )
 
 /** Resolves once `predicate` holds: the island's commands answer on their own fibers. */
 const settled = (element: Element, predicate: () => boolean) =>
@@ -162,9 +187,9 @@ pick = Actions([Button("Canary"), Button("Rolling")])`
 describe('the notreui card island', () => {
   it.live('draws a program through the catalog, with the lines it left out folded', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
+      const { kernel, thread } = yield* start
       const element = yield* mount(kernel, {
-        threadId: 't1',
+        threadId: thread,
         text: 'root = Card("Weekly revenue", [Metrics([Metric("Orders", 1284, "+5%")])])\nthis line is broken',
       })
       assert.include(element.textContent, 'Weekly revenue')
@@ -178,8 +203,8 @@ describe('the notreui card island', () => {
 
   it.live('a program that draws nothing shows its code', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
-      const element = yield* mount(kernel, { threadId: 't1', text: 'x = 1' })
+      const { kernel, thread } = yield* start
+      const element = yield* mount(kernel, { threadId: thread, text: 'x = 1' })
       assert.include(element.querySelector('[data-notreui-fallback] pre')?.textContent, 'x = 1')
       assert.isNull(element.querySelector('[data-notreui-action="expand"]'))
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
@@ -190,25 +215,25 @@ describe('the notreui card island', () => {
       sent.length = 0
       runs.length = 0
       failSend = false
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
-      const element = yield* mount(kernel, { threadId: 't1', text: choice })
+      const { kernel, thread } = yield* start
+      const element = yield* mount(kernel, { threadId: thread, text: choice })
       const island = () => element.querySelector('[data-notreui-card-island]')
 
       buttonNamed(element, 'Canary').click()
       yield* settled(element, () => island()?.getAttribute('data-notreui-locked') === 'true' && island()?.getAttribute('aria-busy') === 'false')
-      assert.deepStrictEqual(sent, [{ thread: 't1', text: 'Canary' }])
-      assert.deepStrictEqual(runs, ['t1'])
+      assert.deepStrictEqual(sent, [{ thread, text: 'Canary' }])
+      assert.deepStrictEqual(runs, [thread])
       assert.strictEqual(element.querySelector('[data-notreui-answered]')?.getAttribute('data-notreui-answered'), 'Canary')
       assert.isTrue(buttonNamed(element, 'Rolling').disabled, 'a locked card disables its buttons')
 
       const cardKey = yield* CardState.key(choice)
-      const stored = yield* kernel.invoke(notreuiStateGet, { threadId: 't1', cardKey })
-      assert.deepStrictEqual({ locked: stored.locked, answered: stored.answered }, { locked: true, answered: ['Canary'] })
+      assert.deepStrictEqual(yield* panelOf(kernel, thread, cardKey), { locked: true, answered: ['Canary'] })
 
       buttonNamed(element, 'Change').click()
       yield* settled(element, () => island()?.getAttribute('data-notreui-locked') === 'false' && island()?.getAttribute('aria-busy') === 'false')
       assert.isFalse(buttonNamed(element, 'Rolling').disabled)
-      assert.strictEqual((yield* kernel.invoke(notreuiStateGet, { threadId: 't1', cardKey })).locked, false)
+      const stored = yield* storedOnce(kernel, thread, cardKey, values => values['locked'] === false)
+      assert.isTrue(stored._tag === 'Some', 'Change is saved')
       assert.strictEqual(sent.length, 1, 'Change sends nothing')
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
@@ -216,8 +241,8 @@ describe('the notreui card island', () => {
   it.live('a refused post unlocks the card again and says why', () =>
     Effect.gen(function* () {
       failSend = true
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
-      const element = yield* mount(kernel, { threadId: 't1', text: choice })
+      const { kernel, thread } = yield* start
+      const element = yield* mount(kernel, { threadId: thread, text: choice })
       buttonNamed(element, 'Rolling').click()
       yield* settled(
         element,
@@ -230,12 +255,42 @@ describe('the notreui card island', () => {
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
+  it.live('somebody who may only read the thread sees what was answered and what is closed, changes nothing, and is told no error', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* start
+      const lunch = 'root = Card("Lunch", [Actions([Button("Pizza"), Button("Salad")])])'
+      yield* kernel
+        .invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: `Two.\n\n<!--notreui\n${choice}\n-->\n\n<!--notreui\n${lunch}\n-->` }] })
+        .pipe(withInvocation(agent('bot')))
+      const said = (parts: ReadonlyArray<MessagePart>) => kernel.invoke(messagesSend, { thread, parts }).pipe(withInvocation(alice))
+      yield* said([
+        { _tag: 'Text', text: 'Canary' },
+        { _tag: 'Extension', kind: replyPartKind, data: { cardKey: yield* CardState.key(choice), label: 'Canary', once: true } },
+      ])
+      yield* said([{ _tag: 'Text', text: 'Thanks' }])
+      refuseOpen = true
+
+      const answered = yield* mount(kernel, { threadId: thread, text: choice })
+      yield* settled(answered, () => answered.querySelector('[data-notreui-answered]') !== null)
+      assert.strictEqual(answered.querySelector('[data-notreui-answered]')?.getAttribute('data-notreui-answered'), 'Canary')
+      assert.isTrue(buttonNamed(answered, 'Rolling').disabled, 'nothing to press')
+      assert.isNull(answered.querySelector('[data-notreui-action="change"]'), 'no Change')
+      assert.isNull(answered.querySelector('[data-notreui-error]'), 'no error line')
+
+      const closed = yield* mount(kernel, { threadId: thread, text: lunch })
+      const island = () => closed.querySelector('[data-notreui-card-island]')
+      yield* settled(closed, () => island()?.getAttribute('data-notreui-closed') === 'true')
+      assert.isTrue(buttonNamed(closed, 'Pizza').disabled, 'a closed card takes no answer')
+      assert.isNull(closed.querySelector('[data-notreui-error]'), 'no error line')
+    }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
   it.live('Copy program writes the program as a notreui comment; Pin saves it from its thread', () =>
     Effect.gen(function* () {
       const written: Array<string> = []
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => (written.push(text), Promise.resolve()) } })
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
-      const element = yield* mount(kernel, { threadId: 't1', text: choice })
+      const { kernel, thread } = yield* start
+      const element = yield* mount(kernel, { threadId: thread, text: choice })
 
       buttonNamed(element, 'Copy program').click()
       yield* settled(element, () => element.querySelector('[role="status"]')?.textContent === 'Program copied')
@@ -246,7 +301,7 @@ describe('the notreui card island', () => {
       const saved = yield* kernel.invoke(notreuiSavedList, {})
       assert.deepStrictEqual(
         saved.cards.map(row => ({ title: row.title, threadId: row.threadId, source: row.source })),
-        [{ title: 'Deploy strategy', threadId: 't1', source: choice }],
+        [{ title: 'Deploy strategy', threadId: thread, source: choice }],
       )
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
@@ -281,7 +336,7 @@ describe('the notreui card island', () => {
   it.live('a press on a changed file or a TestRun location runs the opener the page declares, with change: true for changes', () =>
     Effect.gen(function* () {
       const events: Array<IslandEvents> = []
-      const kernel = yield* makeKernel([notreuiPlugin(), threadStandIn])
+      const { kernel, thread } = yield* start
       pagePathOpeners.provide(() => [
         {
           _tag: 'PathOpener',
@@ -307,7 +362,7 @@ describe('the notreui card island', () => {
         'tests = TestRun([1, 1], "1s", [["src/a.test.ts:18", "suite > fails", "boom"]])',
         'files = Changes([["src/b.ts", 12, 3, "modified"]])',
       ].join('\n')
-      const element = yield* mountCaptured(kernel, { threadId: 't1', text: source }, event => events.push(event))
+      const element = yield* mountCaptured(kernel, { threadId: thread, text: source }, event => events.push(event))
       const location = element.querySelector('[data-failure-open="src/a.test.ts:18"]')
       assert.instanceOf(location, HTMLButtonElement)
       location.click()
@@ -317,8 +372,8 @@ describe('the notreui card island', () => {
       changed.click()
       yield* settled(element, () => element.querySelector('[data-captured]')?.getAttribute('data-captured') === '2')
       assert.deepStrictEqual(events, [
-        IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread: 't1', path: 'src/a.test.ts', line: 18 } }),
-        IslandEvents.RunCommand({ command: 'hostopen.change', input: { thread: 't1', path: 'src/b.ts' } }),
+        IslandEvents.RunCommand({ command: 'hostopen.path', input: { thread, path: 'src/a.test.ts', line: 18 } }),
+        IslandEvents.RunCommand({ command: 'hostopen.change', input: { thread, path: 'src/b.ts' } }),
       ])
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )

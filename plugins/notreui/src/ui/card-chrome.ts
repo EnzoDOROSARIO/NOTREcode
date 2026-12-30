@@ -13,9 +13,10 @@ import { Catalog } from '../lang/catalog.ts'
 import { Coerce } from '../lang/coerce.ts'
 import type { Program, Value } from '../lang/types.ts'
 import { parseProgram } from '../lang/parse.ts'
+import { secretBindings } from '../lang/secrets.ts'
 
 const { canonicalName } = Catalog
-const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = Coerce
+const { isComponent, isList } = Coerce
 
 /**
  * What the page draws around a card, never program syntax (upstream's host-added card actions): the row of Expand,
@@ -292,27 +293,6 @@ export class CardChrome {
 /** Upstream's cap on the label a locked card shows for its answer. */
 const answeredLimit = 140
 
-/** The fields whose `type` makes them secret: what a password field types is never stored or pinned. */
-const secretTypes = new Set(['password'])
-
-/** Whether a component's trailing options map marks it secret (`Input("PIN", $pin, "", {type: "password"})`). */
-const isSecretField = (args: ReadonlyArray<Value>): boolean => args.some(arg => isOptions(arg) && secretTypes.has(text(arg['type'] ?? '').toLowerCase()))
-
-const collectSecrets = (value: Value | undefined, into: Set<string>): void => {
-  if (value === undefined || value === null || typeof value !== 'object') return
-  if (isList(value)) {
-    for (const item of value) collectSecrets(item, into)
-    return
-  }
-  if (isAction(value) || isBinding(value)) return
-  if (isComponent(value)) {
-    if (isSecretField(value.args)) for (const arg of value.args) if (isBinding(arg)) into.add(arg.name)
-    for (const arg of value.args) collectSecrets(arg, into)
-    return
-  }
-  if (isRecord(value)) for (const item of Object.values(value)) collectSecrets(item, into)
-}
-
 let lastSource: string | null = null
 let lastOpen = false
 let lastProgram: Program | null = null
@@ -332,11 +312,7 @@ export class CardState {
   }
 
   /** The binding names of every password field the evaluated root draws: kept on the page, never stored. */
-  static readonly secrets = (root: Value): ReadonlyArray<string> => {
-    const found = new Set<string>()
-    collectSecrets(root, found)
-    return [...found]
-  }
+  static readonly secrets = (root: Value): ReadonlyArray<string> => secretBindings(root).map(binding => binding.name)
 
   /** `vars` without the secret names. */
   static readonly withoutSecrets = <V>(vars: { readonly [name: string]: V }, secrets: ReadonlyArray<string>): { readonly [name: string]: V } =>

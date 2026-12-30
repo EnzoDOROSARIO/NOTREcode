@@ -1,10 +1,10 @@
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
-import { type Message, messagesList, messagesWatch } from '@notrecode/threads/contracts'
+import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Stream } from 'effect'
 import { CardKey } from './card-key.ts'
-import { NotreUiNotFound, type ClosedCards, replyPartKind } from './contracts.ts'
+import { NotreUiNotFound, replyPartKind } from './contracts.ts'
 import { parseProgram } from './lang/parse.ts'
 
 /**
@@ -12,9 +12,8 @@ import { parseProgram } from './lang/parse.ts'
  * closed once the person wrote a message after the last message that carries it. A message the person sent by pressing
  * a card carries a `notreui.reply` part and closes nothing, so a card's reply leaves the cards around it open.
  *
- * Decided from the thread's messages, so it holds across reloads and pages with nothing stored: each subscription reads
- * the messages that carry a card and the last one the person wrote (`messages.list`), then follows `messages.watch`. Every card of a thread view shares that one subscription (the page's client
- * shares identical subscriptions), and each card only looks for its own key in the list.
+ * Decided from the thread's messages (`messages.list`): the send of a message writes `closed` into the panels of the
+ * cards it closes (`card-panel.ts`), and a card opened for the first time copies it from here.
  */
 
 const pageSize = 500
@@ -62,6 +61,8 @@ class Fold {
 
   readonly closed = (): ReadonlyArray<string> =>
     [...this.cards].flatMap(([key, seq]) => (seq < this.prompt ? [key] : [])).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+
+  readonly programsByKey = (): ReadonlyMap<string, string> => new Map(this.programs)
 
   /** The cards the person has not written after yet, with their programs: what their next own message closes. */
   readonly open = (): ReadonlyArray<{ readonly key: string; readonly program: string }> =>
@@ -111,29 +112,9 @@ export const openCards = Effect.fn('notreui open cards')(function* (threadId: st
   return fold.open()
 })
 
-const sameList = (a: ClosedCards, b: ClosedCards) => a.closed.length === b.closed.length && a.closed.every((key, at) => key === b.closed[at])
+/** Every card of the thread: its program by key, and which ones a later message of the person closed. */
+export const threadCards = Effect.fn('notreui thread cards')(function* (threadId: string) {
+  const { fold } = yield* foldHistory(yield* Kernel, threadId)
 
-export const watchClosed = (input: { readonly threadId: string }): Stream.Stream<ClosedCards, NotreUiNotFound, Kernel> =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      const fail = notReadable(input.threadId)
-      const { fold, last } = yield* foldHistory(kernel, input.threadId)
-
-      const current = (): ClosedCards => ({ threadId: input.threadId, closed: fold.closed() })
-      const apply = (message: Message) =>
-        Effect.map(fold.cardsOf(message), () => {
-          if (message.author.kind === 'human' && !isReply(message)) fold.wrote(message.seq)
-        })
-
-      return Stream.concat(
-        Stream.succeed(current()),
-        kernel.stream(messagesWatch, { thread: input.threadId, cursor: last }).pipe(
-          Stream.mapError(fail),
-          Stream.mapEffect(event =>
-            Effect.map(Effect.forEach(event._tag === 'Snapshot' ? event.messages : [event.message], apply, { discard: true }), current),
-          ),
-        ),
-      ).pipe(Stream.changesWith(sameList))
-    }),
-  )
+  return { programs: fold.programsByKey(), closed: fold.closed() }
+})

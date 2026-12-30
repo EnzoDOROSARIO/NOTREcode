@@ -1405,6 +1405,10 @@ From the comparison with Pi Roam, [the plan](work/pages-that-remember.md):
 | An agent's `draw` sent again does not draw twice             | DEFERRED | Left out of the first `draw` through the panel; a repeat draws again, as today (`pgdemp3k`) | 2026-12-30 |
 | Shapes that share a place get distinct ones by one rule      | DEFERRED | Drawn by place, then id, which is stable; the repair comes after slice 2 (`pgsame7x`)       | 2026-12-30 |
 | The board list shows a shared board's own revision and count | DEFERRED | `read` gives them; the list keeps the row's until after slice 2 (`pgrvsn4b`)                | 2026-12-30 |
+| A page says "your vote": its own values per person           | DEFERRED | The server keeps them since slice 3; the page side comes next (`pgmyvt3k`)                  | 2026-12-30 |
+| The old NOTREui card tables are removed                      | DEFERRED | Kept two weeks so cards nobody opened are copied (`pgntab7x`)                               | 2026-12-30 |
+| Who looks at a shared panel, across server processes         | DEFERRED | Kept in one process, as draft carets; starts with a second server process on one database   | 2026-12-30 |
+| A "hide my cursor" setting per kind of shared panel          | DEFERRED | Hide where I am covers it; starts when someone asks for a face without a cursor             | 2026-12-30 |
 
 ## Network traffic (2026-12-23)
 

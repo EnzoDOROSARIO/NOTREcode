@@ -64,20 +64,40 @@ function partial(): string {
   return whole.slice(0, whole.indexOf('money(13400') + 'money(13'.length)
 }
 
-/** The card's stored state as `notreui.state.get` answers it: a card nobody touched, or one answered once. */
+/** The person's rights in the card's thread: a thread with no rule, where everyone may write. */
+const rights = {
+  thread: 't1',
+  org: null,
+  visibility: 'shared',
+  approvals: 'everyone',
+  createdBy: 'local',
+  rights: ['read', 'comment', 'queue', 'steer', 'approve', 'manage'],
+  enforced: false,
+  mayShare: true,
+  grants: [],
+}
+
+/** What the card's shared panel holds as `sharedPanels.watch` first sends it: a card nobody touched, or one answered once. */
 const stored = (over: { readonly locked?: boolean; readonly answered?: ReadonlyArray<string> } = {}) => ({
-  threadId: 't1',
-  cardKey: 'hash:0000000000000000',
-  card: { vars: {}, initials: {} },
-  shared: { vars: {}, initials: {} },
-  locked: over.locked ?? false,
-  answered: [...(over.answered ?? [])],
-  revision: over.locked === true ? 1 : 0,
+  _tag: 'Values' as const,
+  panel: 'p1',
+  closed: null,
+  all: true,
+  entries: [
+    ...(over.locked === undefined ? [] : [{ key: 'locked', value: over.locked, revision: 1 }]),
+    ...(over.answered === undefined ? [] : [{ key: 'answered', value: [...over.answered], revision: 1 }]),
+  ],
+  you: null,
 })
 
-/** The card's two reads: its stored state and whether this program is pinned (it is not). */
+/**
+ * The card's reads: its shared panels (the card's and the thread's take the same answer), the person's rights in the
+ * thread (no rule there, so they may write) and whether this program is pinned (it is not).
+ */
 const reads = (state: ReturnType<typeof stored> = stored()) => [
-  { operation: 'notreui.state.get', reply: { ok: true as const, output: state } },
+  { operation: 'notreui.card.open', reply: { ok: true as const, output: { shared: true } } },
+  { operation: 'sharedPanels.watch', reply: { ok: true as const, output: state } },
+  { operation: 'threads.access', reply: { ok: true as const, output: rights } },
   { operation: 'notreui.saved.list', reply: { ok: true as const, output: { cards: [] } } },
 ]
 

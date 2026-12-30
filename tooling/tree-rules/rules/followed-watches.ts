@@ -69,7 +69,6 @@ const leftToDecide: ReadonlySet<string> = new Set([
   'fleet.exec',
   'fleet.watch',
   'fs.watch',
-  'notreui.closed.watch',
   'pairing.watch',
   'peers.events.watch',
   'peers.thread.watch',

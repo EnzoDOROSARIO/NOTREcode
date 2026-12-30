@@ -77,88 +77,26 @@ export const notreuiSuggest = defineOperation({
   }),
 })
 
-// ---------------------------------------------------------------- card state
+// ---------------------------------------------------------------- card panels
 
-export const CardState = Schema.Struct({
-  threadId: ThreadId,
-  cardKey: CardKey,
-  /** The card's `$` scope; empty for a card nobody touched. */
-  card: ScopeState,
-  /** The thread's shared `@` scope, the same for every card of the thread. */
-  shared: ScopeState,
-  /** Answered in `once` mode: every control is disabled until Change (or `reset()`) unlocks it. */
-  locked: Schema.Boolean,
-  /** The labels this card replied with, oldest first. */
-  answered: Schema.Array(Schema.String),
-  /** Bumped on every write; a write naming an older one is refused, so two pages never overwrite each other blindly. */
-  revision: Schema.Int,
-})
-export type CardState = typeof CardState.Type
-
-export class NotreUiConflict extends Schema.TaggedError<NotreUiConflict>()('NotreUiConflict', {
-  message: Schema.String,
-  hint: Schema.String,
-  current: CardState,
-}) {}
-
-export const notreuiStateGet = defineOperation({
-  id: 'notreui.state.get',
-  kind: 'query',
-  exposure: ['default'],
-  description:
-    "Read one NOTREui card's state in a thread: its `$` variables, the thread's shared `@` variables, whether it is locked and what it answered. Read-only.",
-  input: Schema.Struct({ threadId: ThreadId, cardKey: CardKey }),
-  output: CardState,
-  error: NotreUiStorageFailure,
-})
-
-export const notreuiStatePut = defineOperation({
-  id: 'notreui.state.put',
+export const notreuiCardOpen = defineOperation({
+  id: 'notreui.card.open',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['ui'],
   description:
-    "Write one NOTREui card's state after a person used it (a field, a pick, Change). Runs only when a person pressed the card. `expectedRevision` must be the revision read; otherwise nothing changes and the error carries the current state. Variables whose name the card marks secret (a password field) are never stored.",
-  input: Schema.Struct({
-    threadId: ThreadId,
-    cardKey: CardKey,
-    expectedRevision: Schema.Int,
-    card: Schema.optionalKey(ScopeState),
-    shared: Schema.optionalKey(ScopeState),
-    locked: Schema.optionalKey(Schema.Boolean),
-    answered: Schema.optionalKey(Schema.Array(Schema.String)),
-  }),
-  output: CardState,
-  error: Schema.Union([NotreUiStorageFailure, NotreUiConflict]),
+    "Makes a NOTREui card of a thread ready to be used together: its values and the thread's `@` values are kept in shared panels (kinds `notreui-card`, id the card key, and `notreui-thread`, id `vars`), which `sharedPanels.get` reads. The first time, it copies what was kept of the card before. `shared: false` when the plugin that keeps panels is off, and then the card does not remember what is typed. Runs only when a card is drawn in a thread.",
+  input: Schema.Struct({ threadId: ThreadId, cardKey: CardKey }),
+  output: Schema.Struct({ shared: Schema.Boolean }),
+  error: Schema.Union([NotreUiStorageFailure, NotreUiNotFound]),
 })
 
-// ---------------------------------------------------------------- closed cards
+// ---------------------------------------------------------------- replies
 
 /**
- * The `Extension` part kind a card's reply carries (`{ cardKey }`): a message the person sent by pressing a card, which
- * closes no card, unlike one they wrote themselves.
+ * The `Extension` part kind a card's reply carries (`{ cardKey, label, once }`): a message the person sent by pressing a
+ * card, which closes no card, unlike one they wrote themselves. Its send answers the card, and locks it when `once`.
  */
 export const replyPartKind = 'notreui.reply'
-
-export const ClosedCards = Schema.Struct({
-  threadId: ThreadId,
-  /**
-   * The cards a later message the person wrote closed, by card key, sorted. A closed card is read-only; one already
-   * answered is listed too and keeps its answered strip instead of the Closed label.
-   */
-  closed: Schema.Array(CardKey),
-})
-export type ClosedCards = typeof ClosedCards.Type
-
-export const notreuiClosedWatch = defineOperation({
-  id: 'notreui.closed.watch',
-  kind: 'subscription',
-  exposure: ['default'],
-  description:
-    'The NOTREui cards of a thread that a later message the person wrote closed: the list now, then again each time a new message changes it. A message sent by pressing a card closes nothing. A closed card stays readable (Expand, Pin, Copy program) but takes no more answers. Read-only.',
-  input: Schema.Struct({ threadId: ThreadId }),
-  output: ClosedCards,
-  error: NotreUiNotFound,
-})
 
 // ---------------------------------------------------------------- saved (pinned) cards
 
@@ -223,13 +161,4 @@ export const notreuiSavedRemove = defineOperation({
   error: Schema.Union([NotreUiStorageFailure, NotreUiNotFound]),
 })
 
-export const operations = [
-  notreuiCheck,
-  notreuiSuggest,
-  notreuiStateGet,
-  notreuiStatePut,
-  notreuiClosedWatch,
-  notreuiSavedList,
-  notreuiSavedSave,
-  notreuiSavedRemove,
-] as const
+export const operations = [notreuiCheck, notreuiSuggest, notreuiCardOpen, notreuiSavedList, notreuiSavedSave, notreuiSavedRemove] as const

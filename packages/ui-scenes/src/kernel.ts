@@ -53,6 +53,9 @@ const unanswered = (operationId: string, scene: string, reason: string): InvokeE
  */
 const emptyStream = <A>(): Stream.Stream<A> => Stream.empty as Stream.Stream<A>
 
+/** The watch of a shared panel (`@notrecode/runtime-contracts/shared-panel-feed`), named here so scenes need no contract. */
+const sharedPanelWatch = 'sharedPanels.watch'
+
 /** What a caller wants answered: the fixtures of its scene, or a script for a call the fixture leaves open. */
 export interface SceneKernelInput {
   readonly scene: string
@@ -169,7 +172,11 @@ export class SceneKernel {
         )
       },
       generations: emptyStream(),
-      status: emptyStream(),
+      // A shared panel follows its values only on a live connection, so a scene that answers its watch stands for a
+      // connected page. Every other scene keeps no connection status, as before.
+      status: input.fixtures.some(each => each.operation === sharedPanelWatch)
+        ? Stream.concat(Stream.succeed('connected' as const), Stream.never)
+        : emptyStream(),
       nextAttempt: emptyStream(),
       retryNow: Effect.void,
       // A still kernel: the protocol and the backlog are the connection's, so a scene reports nothing rather than a number.

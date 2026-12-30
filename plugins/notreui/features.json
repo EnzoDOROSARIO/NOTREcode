@@ -6,7 +6,7 @@
       "title": "Read a hidden notreui comment as an interactive card",
       "summary": "A hidden <!--notreui … --> comment in an answer draws its program as a card where it stands, through a 96-name catalog (layout, content, metrics, SVG charts, tables, fields and buttons, kanban) in the design tokens; broken lines are left out and listed under the card, a program that draws nothing shows its code, a comment still streaming fills in part by part and shows a number only once it is whole, and with the plugin off the comment stays hidden.",
       "surfaces": ["web"],
-      "operations": ["notreui.state.get", "notreui.saved.list"],
+      "operations": ["notreui.card.open", "notreui.saved.list"],
       "settings": [],
       "proof": [
         {
@@ -68,9 +68,9 @@
     {
       "id": "notreui-replies",
       "title": "Answer a card: state that persists, replies that lock until Change",
-      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Once the person writes their own message, a card nobody answered closes: read-only, with a muted Closed note; a card's own reply closes nothing. Fields validate before they send; a password is never replied, stored or pinned.",
+      "summary": "Fields and presses write the card's $ state and the thread's @ state into shared panels, so a reload or a second window keeps them and sees them change at once. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Once the person writes their own message, a card nobody answered closes: read-only, with a muted Closed note; a card's own reply closes nothing. Fields validate before they send; a password is never replied, stored or pinned.",
       "surfaces": ["web"],
-      "operations": ["notreui.state.get", "notreui.state.put"],
+      "operations": ["notreui.card.open", "sharedPanels.set"],
       "settings": [],
       "proof": [
         {
@@ -85,8 +85,8 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/notreui/test/store.test.ts",
-          "test": "starts empty, bumps the revision per write and refuses a stale write with the current state"
+          "file": "plugins/notreui/test/card-panel.effect.test.ts",
+          "test": "an answered card takes nothing new until Change, and a closed one nothing at all"
         },
         {
           "kind": "unit",

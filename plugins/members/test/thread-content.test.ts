@@ -84,7 +84,6 @@ const reading = ({ id, goal, plan, run }: On): ReadonlyArray<Call> => [
   ['plans.get', { id: plan }],
   ['plans.fromTodos', { threadId: id }],
   ['handoff.brief', { threadId: id }],
-  ['notreui.state.get', { threadId: id, cardKey: 'id:one' }],
   ['sharedPanels.get', { thread: id }],
   ['runs.replay', { runId: run }],
   ['shareLinks.preview', { thread: id }],
@@ -258,7 +257,6 @@ describe('what a thread did, changed and holds follows the right to read it', { 
         const following = (id: string): ReadonlyArray<Call> => [
           ['goals.watch', { threadId: id }],
           ['plans.watch', { threadId: id }],
-          ['notreui.closed.watch', { threadId: id }],
           ['threads.subscriptionsWatch', { thread: id }],
         ]
         /** How the stream ends, and a signal at its first element. */
