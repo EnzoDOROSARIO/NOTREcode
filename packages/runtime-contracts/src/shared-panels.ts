@@ -36,6 +36,8 @@ const SharedPanelKind = Schema.Struct({
   plugin: Schema.NonEmptyString,
   writers: Writers,
   limits: PanelLimits,
+  /** The start of the keys whose changes name the revision they were made on (`from`); null when no key does. */
+  startsFrom: Schema.NullOr(Schema.NonEmptyString),
 })
 
 export const sharedPanelsKinds = defineOperation({
@@ -92,11 +94,20 @@ export const sharePanel = (options: {
   readonly kind: string
   /** The id of the plugin that declares it, which a refusal tells the person to look at. */
   readonly plugin: string
-  /** What one value must be; any JSON when absent. */
-  readonly value?: Schema.Decoder<unknown>
+  /**
+   * What one value must be; any JSON when absent. A function gets the key and returns the Schema of its value, or
+   * `undefined` for a key the kind does not take.
+   */
+  readonly value?: Schema.Decoder<unknown> | ((key: string) => Schema.Decoder<unknown> | undefined)
   /** Who may write: `people` (the default) or `anyone`. */
   readonly writers?: typeof Writers.Type
   readonly limits?: Partial<PanelLimits>
+  /**
+   * The keys that start with it are changed only from the revision a change names (`from`), and are never removed: a
+   * change made on a revision somebody else replaced gives way, and the one who made it is told. For things two people
+   * change at once, such as the shapes of a board; the other keys keep the rule that the later write stays.
+   */
+  readonly startsFrom?: string
   /**
    * Which panel an id stands for: the id itself when absent, `undefined` while nothing stands behind it. Call
    * `SharedPanels.refresh` after its answer changed. It never calls `sharedPanels.set`, which waits for this answer.
@@ -108,9 +119,15 @@ export const sharePanel = (options: {
     plugin: options.plugin,
     writers: options.writers ?? ('people' as const),
     limits: { ...defaultLimits, ...options.limits },
+    startsFrom: options.startsFrom ?? null,
   }
   const resolve: Resolve = options.resolve ?? (input => Effect.succeed({ panel: input.id }))
-  const accepts = Schema.decodeUnknownEffect(options.value ?? Schema.Json)
+  const { value } = options
+  const schemaOf = (key: string) => (value === undefined ? Schema.Json : Schema.isSchema(value) ? value : value(key))
+  const accepts = (key: string, json: Schema.Json) => {
+    const schema = schemaOf(key)
+    return schema === undefined ? Effect.succeed(false) : Effect.isSuccess(Schema.decodeUnknownEffect(schema)(json))
+  }
 
   const check = Effect.fn('shared-panels owner check')(function* (input: typeof sharedPanelsCheck.input.Type) {
     const found = yield* resolve({ thread: input.thread, id: input.id }).pipe(
@@ -124,8 +141,8 @@ export const sharePanel = (options: {
     )
     if (found === undefined) return { _tag: 'Unknown' as const }
 
-    const refused = yield* Effect.filter(input.changes, ({ value }) =>
-      value === undefined ? Effect.succeed(false) : Effect.map(Effect.isSuccess(accepts(value)), taken => !taken),
+    const refused = yield* Effect.filter(input.changes, change =>
+      change.value === undefined ? Effect.succeed(false) : Effect.map(accepts(change.key, change.value), taken => !taken),
     )
 
     return { _tag: 'Panel' as const, panel: found.panel, closed: found.closed ?? null, bad: refused.map(change => change.key) }

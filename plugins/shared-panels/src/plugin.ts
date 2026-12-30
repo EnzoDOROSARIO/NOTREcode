@@ -203,9 +203,19 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
         const { participant } = yield* CurrentInvocation
         const writer = JSON.stringify([participant.id, participant.installation ?? null])
 
+        const { startsFrom } = declared
+        const unordered = startsFrom === null ? [] : changes.filter(change => change.key.startsWith(startsFrom) && (change.from === undefined || change.value === undefined))
+        if (unordered.length > 0) {
+          return yield* new SharedPanelRefused({
+            reason: 'bad-value',
+            message: `A key of a panel of the kind "${kind}" that starts with "${startsFrom}" is changed from the revision it was made on and is never removed, and ${unordered.map(change => `"${change.key}"`).join(', ')} did otherwise, so nothing of this call was saved.`,
+            hint: 'Give each such change a value and `from`, the revision of the key it was made on (0 for a new key); mark a removed one inside its value.',
+          })
+        }
+
         const writeAlone = Effect.gen(function* () {
           yield* requireThread(thread)
-          const found = yield* check({ thread, kind, id, changes: changes.map(({ held: _held, ...change }) => change) })
+          const found = yield* check({ thread, kind, id, changes: changes.map(({ key, value }) => ({ key, ...(value === undefined ? {} : { value }) })) })
           if (found._tag === 'Unknown') {
             return yield* unknownPanel(`This thread has no ${kind} behind this panel.`, 'Open the thread again and use the panel it shows now.')
           }
@@ -234,7 +244,16 @@ export const sharedPanelsPlugin = (options: SharedPanelsOptions = {}) =>
           // Not interruptible: a caller that goes away right after the commit must not keep the others from hearing of it.
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
-              const written = yield* store.write({ ...at, writer, ...input.write, changes, limits, at: now })
+              const written = yield* store.write({
+                ...at,
+                writer,
+                ...input.write,
+                changes,
+                together: input.together === true,
+                startsFrom,
+                limits,
+                at: now,
+              })
               if (written.newest !== undefined) yield* bus.publish(changedTopic, { ...at, revision: written.newest })
 
               return { panel: found.panel, changes: written.changes }

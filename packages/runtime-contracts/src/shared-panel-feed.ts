@@ -70,6 +70,10 @@ const Change = Schema.Struct({
     description:
       'For a change made while the connection was gone: the revision of this key the client last saw, 0 for none. The change gives way when another client changed the key since.',
   }),
+  from: Schema.optionalKey(PanelCount).annotate({
+    description:
+      "The revision of this key the change was made on, 0 for a new key. Needed for the keys a kind names in `startsFrom`: such a change is taken only while that revision is still the stored one, whoever changed it since, and gives way otherwise. Other keys ignore it.",
+  }),
 })
 
 export const sharedPanelsSet = defineOperation({
@@ -77,7 +81,7 @@ export const sharedPanelsSet = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry.',
+    'Set or remove keys of one shared panel, all of them or none. Runs only when a person uses the panel, or an agent where the kind lets anyone write. A client sends one call at a time to a panel, and sends one whose answer was lost again, unchanged, before the next. The same call sent again changes nothing and is answered with the entries as they are now; one with a lower count than the last is refused as `late`. A change that gave way to a newer one answers `saved: false` with the newer entry. With `together`, one change that gives way keeps every change of the call from being saved.',
   input: Schema.Struct({
     thread: PanelThread,
     kind: PanelKind,
@@ -86,6 +90,10 @@ export const sharedPanelsSet = defineOperation({
       Schema.isBetweenLength(1, 500),
       Schema.makeFilter(changes => new Set(changes.map(change => change.key)).size === changes.length || 'name each key once in a call'),
     ),
+    together: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'The changes belong together, as a box and its label do: when one of them gives way, none is saved, and every change answers `saved: false` with the entry as it is stored.',
+    }),
     write: Schema.Struct({
       client: Schema.String.check(Schema.isBetweenLength(1, 64)).annotate({ description: 'The connection that writes: 1 to 64 characters.' }),
       count: Schema.Int.check(Schema.isGreaterThan(0)).annotate({

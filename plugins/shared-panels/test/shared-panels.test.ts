@@ -46,13 +46,20 @@ interface Write {
   readonly client: string
   readonly count: number
   readonly changes: ReadonlyArray<Change>
+  readonly together?: boolean
   readonly at?: Partial<typeof panel>
   readonly as?: Invocation
 }
 
 const set = (kernel: KernelShape, write: Write) =>
   kernel
-    .invoke(sharedPanelsSet, { ...panel, ...write.at, changes: write.changes, write: { client: write.client, count: write.count } })
+    .invoke(sharedPanelsSet, {
+      ...panel,
+      ...write.at,
+      changes: write.changes,
+      ...(write.together === undefined ? {} : { together: write.together }),
+      write: { client: write.client, count: write.count },
+    })
     .pipe(withInvocation(write.as ?? alice))
 
 const refusal = (kernel: KernelShape, write: Write) =>
@@ -433,6 +440,115 @@ describe('removing a key', () => {
       yield* Deferred.succeed(answer, undefined)
       // The row that said `a` was removed is gone, so only a full list tells the watcher.
       assert.deepStrictEqual(yield* watcher.next, { ...empty, entries: [{ key: 'b', revision: 4 }] })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+})
+
+describe('a change made from a revision', () => {
+  /** A board whose shapes keep what was stored first: each value is a shape with the id of its key. */
+  const Shape = (id: string) => Schema.Struct({ id: Schema.Literal(id), color: Schema.optionalKey(Schema.String), x: Schema.optionalKey(Schema.Number) })
+  const shapes = owner({
+    startsFrom: 'shape:',
+    value: key => (key.startsWith('shape:') ? Shape(key.slice('shape:'.length)) : key.startsWith('view:') ? Schema.Json : undefined),
+  })
+  const box = (fields: { readonly color?: string; readonly x?: number }) => ({ id: 'box', ...fields })
+
+  it.effect('is taken while its revision is the stored one; made on a replaced one it gives way, whoever replaced it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([shapes])
+      const created = yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'shape:box', value: box({}), from: 0 }] })
+      assert.deepStrictEqual(created.changes, [{ saved: true, entry: { key: 'shape:box', value: box({}), revision: 1 } }])
+
+      // Both made their change on revision 1: the one stored first stays, the other is told with what stays.
+      const red = yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: 'shape:box', value: box({ color: 'red' }), from: 1 }] })
+      const moved = yield* set(kernel, { client: 'phone', count: 1, changes: [{ key: 'shape:box', value: box({ x: 40 }), from: 1 }] })
+      assert.isTrue(red.changes[0]?.saved)
+      assert.deepStrictEqual(moved.changes, [{ saved: false, entry: { key: 'shape:box', value: box({ color: 'red' }), revision: 2 } }])
+
+      // Its own earlier change counts as replaced too, and a new shape whose id is in use gives way.
+      const own = yield* set(kernel, { client: 'laptop', count: 3, changes: [{ key: 'shape:box', value: box({ color: 'blue' }), from: 1 }] })
+      const again = yield* set(kernel, { client: 'phone', count: 2, changes: [{ key: 'shape:box', value: box({ x: 1 }), from: 0 }] })
+      assert.isFalse(own.changes[0]?.saved)
+      assert.isFalse(again.changes[0]?.saved)
+      assert.deepStrictEqual(yield* valuesOf(kernel), { 'shape:box': box({ color: 'red' }) })
+
+      // From the revision it brought back, the change is taken.
+      const retried = yield* set(kernel, { client: 'phone', count: 3, changes: [{ key: 'shape:box', value: box({ color: 'red', x: 40 }), from: 2 }] })
+      assert.isTrue(retried.changes[0]?.saved)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a change held back while the connection was gone follows the same rule, and the other keys keep theirs', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([shapes])
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'shape:box', value: box({}), from: 0 }, { key: 'view:grid', value: 20 }] })
+      yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: 'shape:box', value: box({ x: 5 }), from: 1 }, { key: 'view:grid', value: 10 }] })
+      const away = yield* set(kernel, {
+        client: 'phone',
+        count: 1,
+        changes: [
+          // `held` would let it win over the laptop's change, which it did not see: `from` decides for a shape.
+          { key: 'shape:box', value: box({ color: 'green' }), from: 1, held: 3 },
+          { key: 'view:grid', value: 40 },
+        ],
+      })
+      assert.deepStrictEqual(
+        away.changes.map(change => change.saved),
+        [false, true],
+      )
+      assert.deepStrictEqual(yield* valuesOf(kernel), { 'shape:box': box({ x: 5 }), 'view:grid': 40 })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('changes that belong together are saved all or none, and a refused group is answered again the same', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([shapes])
+      const watcher = yield* watch(kernel)
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'shape:box', value: box({}), from: 0 }] })
+      yield* watcher.next
+      yield* set(kernel, { client: 'laptop', count: 2, changes: [{ key: 'shape:box', value: box({ x: 9 }), from: 1 }] })
+      yield* watcher.next
+
+      const label = { key: 'shape:label', value: { id: 'label' }, from: 0 }
+      const group = { client: 'phone', count: 1, together: true, changes: [{ key: 'shape:box', value: box({ color: 'red' }), from: 1 }, label] }
+      const refused = yield* set(kernel, group)
+      assert.deepStrictEqual(refused.changes, [
+        { saved: false, entry: { key: 'shape:box', value: box({ x: 9 }), revision: 2 } },
+        { saved: false, entry: { key: 'shape:label', revision: 0 } },
+      ])
+      assert.deepStrictEqual(yield* valuesOf(kernel), { 'shape:box': box({ x: 9 }) }, 'the label came neither with nor without its box')
+      assert.deepStrictEqual(yield* set(kernel, group), refused, 'sent again after a lost answer')
+
+      // Without `together` the same call keeps what fits.
+      const apart = yield* set(kernel, { ...group, count: 2, together: false })
+      assert.deepStrictEqual(
+        apart.changes.map(change => change.saved),
+        [false, true],
+      )
+      assert.deepStrictEqual((yield* watcher.next).entries, [{ key: 'shape:label', value: { id: 'label' }, revision: 3 }], 'nothing of the refused group was told')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a shape without `from` or without a value, or with the id of another key, is refused and nothing is saved', () =>
+    Effect.gen(function* () {
+      const kernel = yield* start([shapes])
+      yield* set(kernel, { client: 'laptop', count: 1, changes: [{ key: 'shape:box', value: box({}), from: 0 }] })
+      const tries: ReadonlyArray<ReadonlyArray<Change>> = [
+        [{ key: 'shape:box', value: box({ x: 1 }) }],
+        [{ key: 'shape:box', from: 1 }],
+        [{ key: 'shape:other', value: box({}), from: 0 }],
+        [{ key: 'unknown', value: 1 }],
+      ]
+      for (const [index, changes] of tries.entries()) {
+        const error = yield* refusal(kernel, { client: 'laptop', count: 2 + index, changes: [{ key: 'view:grid', value: index }, ...changes] })
+        assert.strictEqual(error.reason, 'bad-value')
+      }
+      assert.deepStrictEqual(yield* valuesOf(kernel), { 'shape:box': box({}) })
+      const kinds = yield* kernel.invoke(sharedPanelsKinds, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        kinds.map(each => [each.kind, each.startsFrom]),
+        [['board', 'shape:']],
+      )
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

@@ -106,6 +106,10 @@ interface WriteInput extends PanelAt {
   readonly client: string
   readonly count: number
   readonly changes: ReadonlyArray<Change>
+  /** When one change gives way, none is saved. */
+  readonly together: boolean
+  /** The start of the keys a change of which is taken only from the revision it names; null for none. */
+  readonly startsFrom: string | null
   readonly limits: PanelLimits
   readonly at: number
 }
@@ -231,13 +235,23 @@ export const makeSharedPanelStore = (sql: SqlClient.SqlClient) => {
 
       const gaveWay: Array<string> = []
       const fresh: Array<Change> = []
+      const { startsFrom } = input
       for (const change of input.changes) {
         const current = stored.get(change.key)
         if (isSame(entryOf(change.key), change)) continue
-        // Made while the connection was gone, and another client changed the key since: the newer change stays.
-        if (change.held !== undefined && current !== undefined && current.row.revision > change.held && current.row.client !== client) {
+        if (startsFrom !== null && change.key.startsWith(startsFrom)) {
+          // Made on a revision somebody replaced since, or on a key that is new to it: what was stored first stays.
+          if ((current?.row.revision ?? 0) !== change.from) gaveWay.push(change.key)
+          else fresh.push(change)
+        } else if (change.held !== undefined && current !== undefined && current.row.revision > change.held && current.row.client !== client) {
+          // Made while the connection was gone, and another client changed the key since: the newer change stays.
           gaveWay.push(change.key)
         } else fresh.push(change)
+      }
+      // Changes that belong together are saved all or none.
+      if (input.together && gaveWay.length > 0) {
+        gaveWay.push(...fresh.map(({ key }) => key))
+        fresh.length = 0
       }
 
       let newest: number | undefined
