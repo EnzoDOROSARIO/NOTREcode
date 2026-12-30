@@ -29,6 +29,8 @@ export const programs = {
   'notreui-phone': dashboard(),
   'notreui-populated-answered': canaryNext(),
   'notreui-phone-answered': canaryNext(),
+  'notreui-look-only': canaryNext(),
+  'notreui-look-only-phone': canaryNext(),
 } satisfies Readonly<Record<string, string>>
 
 /** The scenes whose comment has not closed yet: the renderer hands their card `open: 'true'`. */
@@ -98,6 +100,20 @@ const reads = (state: ReturnType<typeof stored> = stored()) => [
   { operation: 'notreui.card.open', reply: { ok: true as const, output: { shared: true } } },
   { operation: 'sharedPanels.watch', reply: { ok: true as const, output: state } },
   { operation: 'threads.access', reply: { ok: true as const, output: rights } },
+  { operation: 'notreui.saved.list', reply: { ok: true as const, output: { cards: [] } } },
+]
+
+/** The rights of somebody who may only look: the thread has a rule, and it gives them read alone. */
+const lookOnlyRights = { ...rights, createdBy: 'ana', rights: ['read'], enforced: true, mayShare: false }
+
+/**
+ * A card somebody who may only look sees: its panels are read and the thread's rule gives them read alone, which is what
+ * the card goes by (a scene cannot refuse `notreui.card.open` as members does); nothing is pinned.
+ */
+const lookOnlyReads = [
+  { operation: 'notreui.card.open', reply: { ok: true as const, output: { shared: true } } },
+  { operation: 'sharedPanels.watch', reply: { ok: true as const, output: stored() } },
+  { operation: 'threads.access', reply: { ok: true as const, output: lookOnlyRights } },
   { operation: 'notreui.saved.list', reply: { ok: true as const, output: { cards: [] } } },
 ]
 
@@ -187,6 +203,14 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: reads(stored({ locked: true, answered: ['Promote to 100%'] })),
     },
+    {
+      id: 'notreui-look-only',
+      label: 'A card somebody who may only look at the thread sees: nothing to press',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: lookOnlyReads,
+    },
+    { id: 'notreui-look-only-phone', label: 'The look-only card on a phone', state: 'phone', viewport: 'phone', fixtures: lookOnlyReads },
     { id: 'notreui-saved', label: 'Saved cards: two pinned from threads and one imported', state: 'populated', viewport: 'desktop', fixtures: savedReads },
     { id: 'notreui-saved-phone', label: 'Saved cards on a phone', state: 'phone', viewport: 'phone', fixtures: savedReads },
   ],

@@ -256,6 +256,33 @@ const tripErrors = {
 }
 const tripCard = [...cardFixtures({ mediaType: 'text/html', name: 'trip.html', text: tripPage }), tripErrors]
 
+/** The same page for somebody who may only look at its thread: its panel is read, and the thread's rule gives them read alone. */
+const lookOnlyTrip = [
+  ...cardFixtures({ mediaType: 'text/html', name: 'trip.html', text: tripPage }),
+  { operation: 'artifacts.pageErrors.get', reply: { ok: true as const, output: { page: 'trip', day: '2026-12-02', count: 0, lines: [] } } },
+  {
+    operation: 'sharedPanels.watch',
+    reply: { ok: true as const, output: { _tag: 'Values' as const, panel: 'p1', closed: null, all: true, entries: [], you: null } },
+  },
+  {
+    operation: 'threads.access',
+    reply: {
+      ok: true as const,
+      output: {
+        thread: 't1',
+        org: null,
+        visibility: 'shared',
+        approvals: 'everyone',
+        createdBy: 'ana',
+        rights: ['read'],
+        enforced: true,
+        mayShare: false,
+        grants: [],
+      },
+    },
+  },
+]
+
 const releaseDiagram = 'graph TD\n  A[Report] --> B{Phone?}\n  B -- yes --> C[Collapse nav]\n  B -- no --> D[Keep bar]\n  C --> E[Ship]\n  D --> E'
 
 /** What the File preview panel reads: one stored file, its bytes as text or none. */
@@ -390,6 +417,14 @@ export default defineScenes({
       fixtures: tripCard,
     },
     { id: 'artifacts-card-errors-phone', label: 'The page errors line on a phone', state: 'phone', viewport: 'phone', fixtures: tripCard },
+    {
+      id: 'artifacts-card-look-only',
+      label: 'A page card somebody who may only look at the thread sees: their changes are not saved',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: lookOnlyTrip,
+    },
+    { id: 'artifacts-card-look-only-phone', label: 'The look-only page card on a phone', state: 'phone', viewport: 'phone', fixtures: lookOnlyTrip },
     { id: 'artifacts-files-one', label: 'One delivered file under an artifacts.deliver tool row', state: 'populated', viewport: 'desktop', fixtures: [] },
     { id: 'artifacts-files-many', label: 'Six delivered files: four rows, the rest behind Show 2 more', state: 'populated', viewport: 'desktop', fixtures: [] },
     { id: 'artifacts-files-phone', label: 'Six delivered files on a phone', state: 'phone', viewport: 'phone', fixtures: [] },

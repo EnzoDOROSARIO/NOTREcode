@@ -20,6 +20,8 @@ describe('the Media panel scenes', () => {
       'artifacts-card-diagram',
       'artifacts-card-errors',
       'artifacts-card-errors-phone',
+      'artifacts-card-look-only',
+      'artifacts-card-look-only-phone',
       'artifacts-card-page',
       'artifacts-card-phone',
       'artifacts-empty',
