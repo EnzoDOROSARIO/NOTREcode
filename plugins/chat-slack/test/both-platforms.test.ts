@@ -1,22 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { slackAdapter } from '@notrecode/chat-slack'
-import {
-  commandBody,
-  eventBody,
-  fakeChannel,
-  fakeSigningSecret,
-  fakeSlack,
-  fakeTeam,
-  fakeToken,
-  signedFormHeaders,
-  signedHeaders,
-} from '@notrecode/chat-slack-test/fake-slack'
+import { slackAdapter } from '../src/adapter.ts'
+import { commandBody, eventBody, fakeChannel, fakeSigningSecret, fakeSlack, fakeTeam, fakeToken, signedFormHeaders, signedHeaders } from './fake-slack.ts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Redacted, Schedule, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { chatBridgeBind, chatBridgeBindings, chatBridgeChannelsAvailable, chatBridgeChannelsSet, chatBridgeEvents, chatBridgeStatus } from '../src/index.ts'
-import { messagesOf, serving, session, textOf } from './harness.ts'
+import {
+  chatBridgeBind,
+  chatBridgeBindings,
+  chatBridgeChannelsAvailable,
+  chatBridgeChannelsSet,
+  chatBridgeEvents,
+  chatBridgeStatus,
+} from '@notrecode/chat-bridge'
+import { messagesOf, serving, session, textOf } from '@notrecode/chat-bridge-test/harness'
 
 /**
  * Multiplayer M59 (D145 PROPOSED): Discord and Slack bridged at once on one installation. One router, one store; each

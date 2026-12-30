@@ -1477,7 +1477,7 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const revisionOf = (repo: WorkspaceRepo) =>
             // The jj backend reads with a working-copy snapshot, because the file tools write without telling JJ: without
-            // it the commit id is the one before the turn's edits (plugins/agent-loop/test/workspace-revision.system.test.ts).
+            // it the commit id is the one before the turn's edits (plugins/workspace/test/agent-revision.system.test.ts).
             Effect.map(vcsOf(repo.vcs).revision({ cwd: repo.path }), revision => ({ name: repo.name, vcs: repo.vcs, ...revision }))
           const perRepo = yield* Effect.forEach(workspaceRepos(workspace), revisionOf, { concurrency: 1 })
 

@@ -1,23 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
-import { slackAdapter } from '@notrecode/chat-slack'
-import {
-  commandBody,
-  eventBody,
-  fakeBot,
-  fakeChannel,
-  fakeSigningSecret,
-  fakeSlack,
-  fakeToken,
-  signedFormHeaders,
-  signedHeaders,
-} from '@notrecode/chat-slack-test/fake-slack'
+import { slackAdapter } from '../src/adapter.ts'
+import { commandBody, eventBody, fakeBot, fakeChannel, fakeSigningSecret, fakeSlack, fakeToken, signedFormHeaders, signedHeaders } from './fake-slack.ts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Redacted, Schedule, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { chatBridgeBind, chatBridgeBindings, chatBridgeEvents } from '../src/index.ts'
-import { messagesOf, serving, session, textOf } from './harness.ts'
+import { chatBridgeBind, chatBridgeBindings, chatBridgeEvents } from '@notrecode/chat-bridge'
+import { messagesOf, serving, session, textOf } from '@notrecode/chat-bridge-test/harness'
 
 /**
  * Multiplayer M66 (VISION §6 item 24): Slack runs no app slash command inside a thread, so a mirrored Slack thread sets

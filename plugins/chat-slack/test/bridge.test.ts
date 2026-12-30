@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { slackAdapter } from '@notrecode/chat-slack'
-import { eventBody, fakeChannel, fakeSigningSecret, fakeSlack, fakeTeam, fakeToken, signedHeaders } from '@notrecode/chat-slack-test/fake-slack'
+import { slackAdapter } from '../src/adapter.ts'
+import { eventBody, fakeChannel, fakeSigningSecret, fakeSlack, fakeTeam, fakeToken, signedHeaders } from './fake-slack.ts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Redacted, Schedule, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { chatBridgeBind, chatBridgeEvents, chatBridgeGuests, chatBridgeThread } from '../src/index.ts'
-import { messagesOf, serving, session, textOf } from './harness.ts'
+import { chatBridgeBind, chatBridgeEvents, chatBridgeGuests, chatBridgeThread } from '@notrecode/chat-bridge'
+import { messagesOf, serving, session, textOf } from '@notrecode/chat-bridge-test/harness'
 
 /**
  * Multiplayer M57 (D140 PROPOSED), end to end against a fake Slack: a thread bridged to a Slack thread; a person's post

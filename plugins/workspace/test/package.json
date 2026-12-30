@@ -10,6 +10,7 @@
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agent-loop-test": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/events-bus": "workspace:*",

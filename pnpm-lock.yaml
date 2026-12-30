@@ -2586,9 +2586,6 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
-      '@notrecode/goals':
-        specifier: workspace:*
-        version: link:../../goals
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -2637,9 +2634,6 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
-      '@notrecode/workspace':
-        specifier: workspace:*
-        version: link:../../workspace
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -4491,12 +4485,6 @@ importers:
       '@notrecode/chat-relay':
         specifier: workspace:*
         version: link:../../../packages/chat-relay
-      '@notrecode/chat-slack':
-        specifier: workspace:*
-        version: link:../../chat-slack
-      '@notrecode/chat-slack-test':
-        specifier: workspace:*
-        version: link:../../chat-slack/test
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -4587,6 +4575,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../chat-bridge
+      '@notrecode/chat-bridge-test':
+        specifier: workspace:*
+        version: link:../../chat-bridge/test
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../chat-discord
@@ -4599,9 +4590,24 @@ importers:
       '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:..
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -6851,6 +6857,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/agent-loop-test':
+        specifier: workspace:*
+        version: link:../../agent-loop/test
       '@notrecode/budgets':
         specifier: workspace:*
         version: link:../../budgets
@@ -13277,6 +13286,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/agent-loop-test':
+        specifier: workspace:*
+        version: link:../../agent-loop/test
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../agent-runtimes

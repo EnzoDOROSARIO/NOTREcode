@@ -5,7 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
-import { slackAdapter } from '@notrecode/chat-slack'
+import { slackAdapter } from '../src/adapter.ts'
 import {
   commandBody,
   eventBody,
@@ -17,12 +17,12 @@ import {
   pressBody,
   signedFormHeaders,
   signedHeaders,
-} from '@notrecode/chat-slack-test/fake-slack'
+} from './fake-slack.ts'
 import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Redacted, Schedule, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { chatBridgeBindings, chatBridgeBind, chatBridgeChannelsList, chatBridgeEvents, chatBridgeGuests, chatBridgePause } from '../src/index.ts'
-import { serving, session } from './harness.ts'
+import { chatBridgeBindings, chatBridgeBind, chatBridgeChannelsList, chatBridgeEvents, chatBridgeGuests, chatBridgePause } from '@notrecode/chat-bridge'
+import { serving, session } from '@notrecode/chat-bridge-test/harness'
 
 /**
  * Multiplayer M59 (D144 PROPOSED), end to end against a fake Slack: an approval asked in a bridged Slack thread carries

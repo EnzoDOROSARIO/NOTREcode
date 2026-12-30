@@ -5,12 +5,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsRecord } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { workspacePlugin } from '@notrecode/workspace'
-import { workspacesCreate } from '@notrecode/workspace/contracts'
+import { workspacePlugin } from '../src/index.ts'
+import { workspacesCreate } from '../src/contracts.ts'
 import { Effect, FileSystem, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { agentRun } from '../src/index.ts'
-import { scratch, session } from './harness.ts'
+import { agentRun } from '@notrecode/agent-loop'
+import { scratch, session } from '@notrecode/agent-loop-test/harness'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
 const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
