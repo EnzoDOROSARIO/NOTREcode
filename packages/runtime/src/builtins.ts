@@ -15,6 +15,7 @@ import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
 import type { RelayPortals } from '@notrecode/relay/config'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
+import { closeOverRequirements } from './builtin-closure.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 
@@ -276,23 +277,8 @@ const builtinClosure = (options: { readonly hosted: ReadonlyArray<BuiltinPlugin>
   // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
   // (`plugins.list` missing), never a silent half-load.
   const byId = new Map(hosted.map(entry => [entry.id, entry]))
-  const withRequirements = (ids: Iterable<string>) => {
-    const closed = new Set(ids)
-    const pending = [...closed]
-    while (pending.length > 0) {
-      const entry = byId.get(pending.pop() ?? '')
-      if (entry === undefined) continue
-      for (const required of requiredPlugins(entry.manifest ?? {})) {
-        if (!byId.has(required.id) || closed.has(required.id)) continue
-        // An explicit `enabled: false` wins over another entry's requirement: the user turned that built-in off, and a
-        // dependency must not turn it back on behind their back (`withoutOrphans` then leaves the dependent out).
-        if (options.config.plugins.builtin[required.id]?.enabled === false) continue
-        closed.add(required.id)
-        pending.push(required.id)
-      }
-    }
-    return closed
-  }
+  // The closure itself lives in `builtin-closure.ts`, shared with the plugin manager's `configured` (one concern, one system).
+  const withRequirements = (ids: Iterable<string>) => closeOverRequirements(hosted, ids, options.config.plugins)
   // An entry whose required built-in stays off is left out too, transitively: loaded, it would contribute to operations
   // nobody defines and the whole generation would be rejected, every surface and `notre plugins enable` with it (golden
   // rule 1). `plugins.list` reports such an entry as enabled but not serving.
