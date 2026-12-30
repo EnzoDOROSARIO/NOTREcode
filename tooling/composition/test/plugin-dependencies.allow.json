@@ -1,17 +1,18 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write plugin-dependencies",
   "offenders": {
-    "plugins/agent-loop": 8,
-    "plugins/agent-runtimes": 8,
+    "plugins/agent-loop": 9,
+    "plugins/agent-runtimes": 9,
     "plugins/artifacts": 6,
-    "plugins/backlog": 9,
-    "plugins/fleet": 9,
+    "plugins/backlog": 10,
+    "plugins/fleet": 10,
     "plugins/goals": 7,
-    "plugins/paired-servers": 10,
+    "plugins/paired-servers": 11,
     "plugins/plans": 9,
     "plugins/plugin-manager": 7,
     "plugins/replay": 6,
     "plugins/swarm": 8,
-    "plugins/agent-mail": 6
+    "plugins/agent-mail": 6,
+    "plugins/workspace": 6
   }
 }

@@ -13,8 +13,10 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-runtime-contracts": "workspace:*",
     "@notrecode/agent-runtimes": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/handoff": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/members": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*"
   }

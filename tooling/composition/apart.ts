@@ -26,6 +26,9 @@ const packageOf = (specifier: string): string | undefined => {
     .join('/')
 }
 
+/** Where a package without types of its own gets them (`hast` from `@types/hast`): all a type-only import needs. */
+const typesOf = (name: string): string => `@types/${name.replace(/^@/u, '').replace('/', '__')}`
+
 /**
  * G22: the packages one file imports that nothing declares. A test may use what its own package or the plugin declares:
  * both are installed with it. `src/` may load only what a consumer gets, so a dev dependency counts there for types alone.
@@ -41,7 +44,8 @@ const undeclared = (options: {
     const name = packageOf(specifier)
     if (name === undefined || name === options.plugin.name || name === options.test?.name) return []
     if (shipped && !typeOnly) return options.plugin.runtime.has(name) ? [] : [name]
-    return options.plugin.all.has(name) || options.test?.all.has(name) === true ? [] : [name]
+    const enough = typeOnly ? [name, typesOf(name)] : [name]
+    return enough.some(each => options.plugin.all.has(each) || options.test?.all.has(each) === true) ? [] : [name]
   })
 
   return [...new Set(missing)]

@@ -33,6 +33,7 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
-    "@playwright/test": "catalog:"
+    "@playwright/test": "catalog:",
+    "vitest": "catalog:"
   }
 }

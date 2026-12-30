@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agent-mail": "workspace:*",
     "@notrecode/backlog": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/decide": "workspace:*",
@@ -29,6 +30,7 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "@playwright/test": "catalog:"
   }
 }

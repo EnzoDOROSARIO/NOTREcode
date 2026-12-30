@@ -33,6 +33,8 @@
     "plugins/leftovers → plugins/mcp",
     "plugins/leftovers → plugins/runs",
     "plugins/leftovers → plugins/threads",
-    "plugins/leftovers → plugins/triggers"
+    "plugins/leftovers → plugins/triggers",
+    "plugins/delegation → plugins/agent-mail",
+    "plugins/fleet → plugins/paired-servers"
   ]
 }

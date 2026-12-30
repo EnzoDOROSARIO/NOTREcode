@@ -17,18 +17,15 @@
     "plugins/decide/test/decide.test.ts → .",
     "plugins/delegation/test/turn-subagents-claude.system.test.ts → plugins/agent-runtimes",
     "plugins/docklayout/test/ui-html-scripts.test.ts → .",
-    "plugins/dsh-compat/test/dsh-compat-cli.system.test.ts → .",
     "plugins/fleet/bench/wire.ts → plugins",
     "plugins/fleet/test/drain-command.test.ts → apps/cli",
     "plugins/fleet/test/received-snapshot.test.ts → tooling/test-remote",
     "plugins/handoff/test/harness.ts → plugins/agent-runtimes",
     "plugins/integration-queue/src/landing-ledger-main.ts → .",
-    "plugins/integration-queue/test/cache-consult.test.ts → tooling/cache",
     "plugins/integration-queue/test/fleet-gates.system.test.ts → .",
     "plugins/integration-queue/test/fleet-gates.system.test.ts → plugins",
     "plugins/integration-queue/test/fleet-intake.system.test.ts → tooling/land-line",
     "plugins/integration-queue/test/fleet-launcher.test.ts → .",
-    "plugins/integration-queue/test/gate-consults-cache.test.ts → tooling/cache",
     "plugins/integration-queue/test/harness.ts → plugins/mcp",
     "plugins/leftovers/test/daemon-owner.test.ts → apps/cli",
     "plugins/mcp/test/obvious.test.ts → .",
@@ -83,6 +80,12 @@
     "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
     "plugins/threads/test/thread-list-waiting.system.test.ts → plugins/agent-runtimes",
     "plugins/web-app/test/plugin-wasm.system.test.ts → apps/cli",
-    "plugins/web-app/test/plugin-wasm.system.test.ts → docs/guide"
+    "plugins/web-app/test/plugin-wasm.system.test.ts → docs/guide",
+    "plugins/agent-loop/test/thread-context-phone.test.ts → packages/web-plugin",
+    "plugins/artifacts/test/page-port.test.ts → plugins/shared-panels",
+    "plugins/artifacts/test/render-card-reads.effect.test.ts → plugins/shared-panels",
+    "plugins/codex-resets/test/hold.test.ts → plugins/ai-accounts",
+    "plugins/shared-panels/test/counter.system.test.ts → apps/cli",
+    "plugins/thread-titles/test/title-generate.test.ts → plugins/agent-runtimes"
   ]
 }

@@ -16,11 +16,11 @@ import {
   type Item,
   type StartResult,
   TrackerFailure,
-} from '../../backlog/src/contracts.ts'
-import { hostMetrics, type HostMetrics } from '../../host-monitor/src/contracts.ts'
+} from '@notrecode/backlog/contracts'
+import { hostMetrics, type HostMetrics } from '@notrecode/host-monitor/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
-import { runsList, type RunSummary } from '../../runs/src/contracts.ts'
+import { runsList, type RunSummary } from '@notrecode/runs/contracts'
 import { delegationPlugin, PoolRules } from '../src/plugin.ts'
 
 /**

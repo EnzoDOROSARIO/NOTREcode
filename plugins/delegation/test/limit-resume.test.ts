@@ -20,7 +20,7 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate,
 import { triggersCreate, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentsSend } from '../../agent-mail/src/index.ts'
+import { agentMailPlugin, agentsSend } from '@notrecode/agent-mail'
 import { agentChildren, agentDelegate, delegationUnresolved } from '../src/contracts.ts'
 import { LimitResume } from '../src/limit-resume.ts'
 import { delegationPlugin } from '../src/plugin.ts'
@@ -174,7 +174,7 @@ const session = <A, E>(
     }),
   ]
   // Only what these cases call: a boot of every built-in imports the whole distribution first.
-  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
+  const booted = onlyBuiltins(['threads', 'runs', 'usage', 'decide', 'inbox'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
@@ -183,6 +183,7 @@ const session = <A, E>(
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       delegationPlugin({ limitResume: { afterMinutes, checkEveryMillis: 50, ...(enabled ? {} : { enabled: false }) } }),
+      agentMailPlugin({}),
       ...plugins,
     ],
   })

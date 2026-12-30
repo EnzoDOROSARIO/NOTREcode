@@ -32,6 +32,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/decide": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*"

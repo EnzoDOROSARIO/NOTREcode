@@ -26,8 +26,8 @@ import {
   type PublishReceipt,
   type RouteRequest,
 } from '@notrecode/runtime-contracts/notifications'
+import { approvalDigest } from '@notrecode/runs/authoring'
 import {
-  approvalDigest,
   runsApprove,
   runsAsked,
   runsCancel,

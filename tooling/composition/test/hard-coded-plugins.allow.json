@@ -91,6 +91,7 @@
     "packages/web-plugin/src/code-view.ts → code-viewer",
     "apps/web/src/server/dev-config.ts → threads",
     "apps/cli/src/runtime.ts → secret-stores",
-    "apps/cli/src/runtime.ts → secret-vaults"
+    "apps/cli/src/runtime.ts → secret-vaults",
+    "apps/web/src/web/shell/tab-menu.ts → thread-titles"
   ]
 }

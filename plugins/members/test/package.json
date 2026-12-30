@@ -9,6 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/annotations": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
+    "@notrecode/best-of": "workspace:*",
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/config": "workspace:*",

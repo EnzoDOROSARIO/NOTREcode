@@ -13,7 +13,7 @@ const undeclared = (path: string, lines: ReadonlyArray<string>) =>
   PluginApart.undeclared({
     path,
     imports: ImportScan.of({ path, text: lines.join('\n') }),
-    plugin: manifest('@notrecode/goals', ['effect', '@notrecode/kernel'], ['@effect/platform-node']),
+    plugin: manifest('@notrecode/goals', ['effect', '@notrecode/kernel'], ['@effect/platform-node', '@types/hast']),
     test: manifest('@notrecode/goals-test', ['vitest']),
   })
 
@@ -40,6 +40,11 @@ describe('a plugin works from another repository', () => {
       '@effect/platform-node',
     ])
     assert.deepStrictEqual(undeclared('plugins/goals/src/main.ts', ["import type { NodeServices } from '@effect/platform-node/NodeServices'"]), [])
+  })
+
+  it('takes a package of types alone for a type-only import, and not for one that loads (G22)', () => {
+    assert.deepStrictEqual(undeclared('plugins/goals/src/main.ts', ["import type { Nodes } from 'hast'"]), [])
+    assert.deepStrictEqual(undeclared('plugins/goals/src/main.ts', ["import { h } from 'hast'"]), ['hast'])
   })
 
   it('reports a path that leaves the plugin however it is written, and no path inside it (G20)', () => {

@@ -16,7 +16,7 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate 
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Schedule, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentMailPlugin, agentsSend } from '../../agent-mail/src/index.ts'
+import { agentMailPlugin, agentsSend } from '@notrecode/agent-mail'
 import { agentChildren } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 

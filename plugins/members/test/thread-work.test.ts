@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { bestofGet } from '../../best-of/src/contracts.ts'
+import { bestofGet } from '@notrecode/best-of/contracts'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
