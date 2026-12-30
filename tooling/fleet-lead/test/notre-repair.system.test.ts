@@ -107,6 +107,9 @@ const initRepo = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-repo-' })
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(command, ['git', 'init'], root)
+  // The landing queue reads its own address from the repository, without this test's environment.
+  yield* jj(command, ['config', 'set', '--repo', 'user.name', jjEnvironment.JJ_USER], root)
+  yield* jj(command, ['config', 'set', '--repo', 'user.email', jjEnvironment.JJ_EMAIL], root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* jj(command, ['describe', '-m', 'base'], root)
   yield* jj(command, ['bookmark', 'create', 'main', '-r', '@'], root)

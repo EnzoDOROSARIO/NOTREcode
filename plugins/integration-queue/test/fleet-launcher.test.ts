@@ -746,7 +746,8 @@ describe('fleet launcher', () => {
           const sha = yield* git('-C', origin, 'rev-parse', 'HEAD')
           yield* fs.writeFileString(
             file,
-            `fleet=${fleet}\ncheckout=${root}\nrepo=${repo}\norigin=${origin}\nbase=landed\nhost m1,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\n`,
+            // The scratch author is the queue's own: the line comes from no pull request.
+            `fleet=${fleet}\ncheckout=${root}\nrepo=${repo}\norigin=${origin}\nbase=landed\nown_authors=scratch@example.invalid\nhost m1,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\n`,
           )
           const said: Array<string> = []
           const landq = Effect.fn('landq')(function* (...args: ReadonlyArray<string>) {

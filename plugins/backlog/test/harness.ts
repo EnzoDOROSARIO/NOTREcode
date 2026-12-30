@@ -171,6 +171,9 @@ export const initRepo = (root: string) =>
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* jj(['git', 'init'], project)
+    // The landing queue reads its own address from the repository, without this test's environment.
+    yield* jj(['config', 'set', '--repo', 'user.name', jjEnvironment.JJ_USER], project)
+    yield* jj(['config', 'set', '--repo', 'user.email', jjEnvironment.JJ_EMAIL], project)
     yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
     yield* fs.writeFileString(path.join(project, 'AGENTS.md'), 'Project rules.\n')
     yield* jj(['describe', '-m', 'base'], project)

@@ -515,13 +515,6 @@ const requireGitPullRequests = Effect.fn('fleet queue pull requests')(function* 
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
 const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDeps, bookmark: string) {
   const fleet = yield* fleetOf(deps)
-  if (fleet.repo === undefined)
-    return yield* Effect.fail(
-      new LandingQueueUnavailable({
-        message: 'enqueueing needs the checkout that holds the commit',
-        hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the commit lives in.',
-      }),
-    )
   const ledger = yield* ledgerOf(deps)
   const { events } = yield* ledgerNow(deps)
   const owner = events.findLast(event => event.bookmark === bookmark && event.state === 'queued' && event.detail.startsWith('by='))
@@ -533,14 +526,19 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
         hint: 'Queue a new branch with `landq.sh enqueue <branch> --by <thread>`; requeue only takes a line the ledger already knows.',
       }),
     )
-  yield* requireGitPullRequests({
-    spawner: deps.spawner,
-    repo: fleet.repo,
-    base: yield* baseOf(deps),
-    target: `refs/remotes/${deps.remote ?? 'origin'}/${bookmark}`,
-    ownAuthors: deps.ownAuthors,
-    remote: deps.remote,
-  })
+  // Requeue only writes the ledger: a host that can read the checkout and its base refuses a foreign commit here already,
+  // and any other leaves it to the push, which reads the same rules before it publishes anything.
+  const base = yield* baseOf(deps).pipe(Effect.option)
+  const gitDir = fleet.repo === undefined ? Option.none() : yield* gitDirAt({ spawner: deps.spawner, repo: fleet.repo })
+  if (fleet.repo !== undefined && Option.isSome(base) && Option.isSome(gitDir))
+    yield* requireGitPullRequests({
+      spawner: deps.spawner,
+      repo: fleet.repo,
+      base: base.value,
+      target: `refs/remotes/${deps.remote ?? 'origin'}/${bookmark}`,
+      ownAuthors: deps.ownAuthors,
+      remote: deps.remote,
+    })
   yield* ledger.enqueue(bookmark, owner.detail.slice('by='.length).split(/\s/u)[0] ?? 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
 
   return yield* entriesNow(deps)

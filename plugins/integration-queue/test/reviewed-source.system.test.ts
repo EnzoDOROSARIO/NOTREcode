@@ -96,6 +96,9 @@ const gitProjectWithRemote = Effect.gen(function* () {
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* git(['init'], root)
+  // The landing queue reads its own address from the repository, without this test's environment.
+  yield* git(['config', 'user.name', 'Notrecode Test'], root)
+  yield* git(['config', 'user.email', 'test@notrecode.local'], root)
   yield* git(['symbolic-ref', 'HEAD', 'refs/heads/main'], root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* git(['add', 'README.md'], root)

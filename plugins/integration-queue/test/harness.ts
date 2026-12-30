@@ -262,6 +262,9 @@ const copyRepository = readyFolder(
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       yield* jj(command, ['git', 'init'], root)
+      // The landing queue reads its own address from the repository, without this test's environment.
+      yield* jj(command, ['config', 'set', '--repo', 'user.name', 'Notrecode Test'], root)
+      yield* jj(command, ['config', 'set', '--repo', 'user.email', 'test@notrecode.local'], root)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const gitDir = yield* jj(command, ['git', 'root'], root)
       for (const [key, value] of [

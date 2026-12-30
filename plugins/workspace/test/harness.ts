@@ -15,7 +15,7 @@ import type { HttpClient } from 'effect/http'
 import { vcsGraphPlugin, workspacePlugin } from '../src/index.ts'
 import { makeGit } from '../src/git.ts'
 import type { ForgeSetting } from '../src/pull-requests.ts'
-import { makeJj } from '../src/jj.ts'
+import { type Jj, makeJj } from '../src/jj.ts'
 
 /** A fresh SQLite file per test. */
 const database = temporaryDatabase('workspaces.db')
@@ -190,6 +190,20 @@ export const agentWorkspaceKernel = (projectRoot: string, disk: Disk | typeof an
 
 export const asThread = (thread: string): Invocation => human('alice', { scope: { thread }, correlationId: `corr-${thread}` })
 
+/**
+ * The landing queue tells its own commits from a pull request's by the repository's `user.email`, read without this
+ * test's environment: the repository names the test author itself, or the host's address makes every test commit foreign.
+ */
+const testAuthorIsOwn = (jj: Jj, root: string) =>
+  Effect.forEach(
+    [
+      ['user.name', jjEnvironment.JJ_USER],
+      ['user.email', jjEnvironment.JJ_EMAIL],
+    ] as const,
+    ([key, value]) => jj.text(['config', 'set', '--repo', key, value], { cwd: root }),
+    { discard: true },
+  )
+
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */
 export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -199,6 +213,7 @@ export const initRepo = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repo-' })
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj.text(['git', 'init'], { cwd: root })
+  yield* testAuthorIsOwn(jj, root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* jj.text(['describe', '-m', 'base'], { cwd: root })
   yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })
@@ -216,6 +231,7 @@ export const initRepoAt = (root: string) =>
     const jj = yield* makeJj({ command, environment: jjEnvironment })
     yield* fs.makeDirectory(root, { recursive: true })
     yield* jj.text(['git', 'init'], { cwd: root })
+    yield* testAuthorIsOwn(jj, root)
     yield* fs.writeFileString(path.join(root, 'README.md'), `${path.basename(root)} base\n`)
     yield* jj.text(['describe', '-m', 'base'], { cwd: root })
     yield* jj.text(['bookmark', 'create', 'main', '-r', '@'], { cwd: root })

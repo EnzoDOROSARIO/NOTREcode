@@ -223,15 +223,30 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   // Every branch before the first ledger write: a refused line must not hold a place in the queue, nor leave half a batch in it.
+  // A queue repository not made yet is made by the push on first use, which reads the same rules before it publishes.
   const gitDir = yield* gitDirAt({ spawner, repo: input.config.repo })
-  for (const branch of input.branches) {
-    if (Option.isNone(gitDir)) {
-      yield* Console.log(`landq: The commits of ${branch} could not be read, so nothing of it lands: ${input.config.repo} has no git store this host can read.`)
-      return yield* new LedgerRefused({ hint: `Check that git answers in ${input.config.repo}, then enqueue again.` })
-    }
+  const store = Option.getOrElse(gitDir, () => '')
+  if (store !== '')
+    // The branch was pushed a moment ago: the queue repository reads it as it is now, beside the base it lands on.
+    yield* captureProcess({
+      command: 'git',
+      args: [
+        '--git-dir',
+        store,
+        'fetch',
+        '-q',
+        '--no-tags',
+        Option.getOrElse(input.config.origin, () => 'origin'),
+        `+refs/heads/${input.config.base}:refs/remotes/origin/${input.config.base}`,
+        ...input.branches.map(branch => `+refs/heads/${branch}:refs/remotes/origin/${branch}`),
+      ],
+      timeout: '60 seconds',
+      maxBytes: 64 * 1024,
+    }).pipe(Effect.ignore)
+  for (const branch of store === '' ? [] : input.branches) {
     const refused = yield* checkGitPullRequests({
       spawner,
-      gitDir: gitDir.value,
+      gitDir: store,
       repo: input.config.repo,
       base: input.config.base,
       target: `refs/remotes/origin/${branch}`,

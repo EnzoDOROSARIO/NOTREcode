@@ -71,6 +71,7 @@ const scratch = Effect.gen(function* () {
         Contracts.landingUnlock,
         Contracts.landingScripts,
         Contracts.landingInstallScripts,
+        Contracts.landingClosePullRequest,
       ],
       setup: Effect.succeed(landingContributions({ fs: counting, path, spawner, mirror, fleet: { queue, ledger } })),
     }),

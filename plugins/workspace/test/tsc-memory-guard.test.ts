@@ -9,7 +9,7 @@ describe('uncappedTscOf', () => {
     assert.strictEqual(uncappedTscOf('./node_modules/.bin/tsc -p tsconfig.json'), './node_modules/.bin/tsc -p tsconfig.json')
     assert.strictEqual(uncappedTscOf('timeout 300 node_modules/.bin/tsc -p plugins/fleet'), 'timeout 300 node_modules/.bin/tsc -p plugins/fleet')
     assert.strictEqual(uncappedTscOf('cd plugins/disk && npx oxlint src 2>&1 | tail -2; npx tsc --noEmit -p . 2>&1 | rg error'), 'npx tsc --noEmit -p . 2>&1')
-    assert.strictEqual(uncappedTscOf('(npx tsc -w --noEmit -p .tmp/x/tsconfig.json > log 2>&1 &)'), 'npx tsc -w --noEmit -p .tmp/x/tsconfig.json > log 2>&1 &)')
+    assert.strictEqual(uncappedTscOf('(npx tsc -w --noEmit -p .tmp/x/tsconfig.json > log 2>&1 &)'), 'npx tsc -w --noEmit -p .tmp/x/tsconfig.json > log 2>&1')
   })
 
   it('allows tsc capped on its own segment or exported earlier on the line', () => {
