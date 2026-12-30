@@ -276,6 +276,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 42. ○ Two people, or a person and an agent, type in the same text field of a shared page at once and nobody loses a word. missing: a text type in shared values; only drafts merge text today.
 43. ○ A small plugin keeps a few values without writing tables or migrations, and they travel with the plugin's export. missing: all of it.
 44. ○ One sync engine for what our server owns (shows a change at once, survives a reload, sends only what changed after a lost connection) and one separate sync for data another service owns (GitHub, Linear). missing: the change log, mutation ids and rebase; backlog still syncs trackers with its own code.
+45. ○ A plugin says which right on a thread each of its own operations needs, next to the operation, and an installed plugin that says nothing cannot reach a shared thread's people by default: only the thread's owner, its creator and those who manage it may call it. missing: everything.
 
 ## 7. Durability, runs and automation
 
