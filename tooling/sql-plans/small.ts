@@ -22,6 +22,7 @@ export const smallTables: ReadonlyArray<{ readonly why: string; readonly tables:
       'compute_machines',
       'discovery_revocations',
       'held_capabilities',
+      'mcp_server_kept',
       'mcp_servers',
       'mcp_standing_approvals',
       'mcp_tool_lists',

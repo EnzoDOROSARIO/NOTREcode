@@ -91,7 +91,8 @@
         "mcp.servers.refresh",
         "mcp.servers.remove",
         "mcp.servers.disable",
-        "mcp.servers.enable"
+        "mcp.servers.enable",
+        "mcp.servers.restore"
       ],
       "settings": ["mcp.connectTimeoutSeconds", "mcp.enabled"],
       "proof": [

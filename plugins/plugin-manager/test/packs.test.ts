@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { mcpServersAdd, mcpServersConfig } from '@notrecode/mcp/contracts/servers'
+import { mcpServersAdd, mcpServersConfig, mcpServersDisable, mcpServersList, mcpServersRemove, mcpServersRestore } from '@notrecode/mcp/contracts/servers'
 import { promptsList, promptsSave } from '@notrecode/prompt-stash/contracts'
 import { builtin, Runtime } from '@notrecode/runtime'
 import { skillsAdd, skillsGet, skillsList } from '@notrecode/skills/contracts'
@@ -431,7 +431,7 @@ describe('packs schema 2', () => {
       const callers = yield* Queue.unbounded<Participant>()
       const watcher = builtin({
         id: 'server-watcher',
-        description: 'Notes who adds an MCP server (for tests).',
+        description: 'Notes who adds an MCP server or puts one back (for tests).',
         config: Schema.Struct({}),
         enabledByDefault: true,
         plugins: () => [
@@ -444,6 +444,13 @@ describe('packs schema 2', () => {
                 tap: event =>
                   Effect.flatMap(CurrentInvocation, ({ participant }) =>
                     event._tag === 'Succeeded' ? Effect.asVoid(Queue.offer(callers, participant)) : Effect.void,
+                  ),
+              }),
+              contribute(mcpServersRestore).observe({
+                name: 'who',
+                tap: event =>
+                  Effect.flatMap(CurrentInvocation, ({ participant }) =>
+                    event._tag === 'Succeeded' && event.output.restored ? Effect.asVoid(Queue.offer(callers, participant)) : Effect.void,
                   ),
               }),
             ]),
@@ -542,7 +549,7 @@ describe('packs schema 2', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('checks that a server can be restored before installing', () =>
+  it.live('changes a saved server whose settings the stored view hides, and puts them back on removal', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session({
@@ -559,14 +566,15 @@ describe('packs schema 2', () => {
             mcpServers: [server('mcp')],
           }
           yield* kernel.invoke(mcpServersAdd, { server: server('private-route') })
-          const before = yield* kernel.invoke(mcpServersConfig, { includeRevision: true })
+          const before = yield* kernel.invoke(mcpServersConfig, {})
           const plan = yield* kernel.invoke(packsPreview, { pack })
-          assert.include(plan.warnings.join(' '), 'MCP server docs', 'the preview still shows the plan and names the server')
+          assert.deepStrictEqual(actions(plan), ['change mcp docs'])
           assert.notInclude(JSON.stringify(plan), 'private-route')
-          const error = yield* Effect.flip(kernel.invoke(packsInstall, { pack, confirm: true }))
-          assert.include(error.message, 'docs')
-          assert.notInclude(error.message, 'private-route')
-          assert.deepStrictEqual(yield* kernel.invoke(mcpServersConfig, { includeRevision: true }), before)
+          const installed = yield* kernel.invoke(packsInstall, { pack, confirm: true })
+          assert.notInclude(JSON.stringify(installed), 'private-route')
+          const removed = yield* kernel.invoke(packsRemove, { name: 'restore', confirm: true })
+          assert.notInclude(JSON.stringify(removed), 'private-route')
+          assert.deepStrictEqual(yield* kernel.invoke(mcpServersConfig, {}), before)
         }),
       })
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -613,7 +621,74 @@ describe('packs schema 2', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('reports a failed MCP replay and keeps the installation record', () =>
+  it.live('a pack that changes a server’s arguments, tools and subscriptions puts all three back on removal, and records none of them', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const mine = {
+        name: 'lint',
+        transport: { _tag: 'Stdio' as const, command: 'lint-server', args: ['--profile', 'sample-own-profile'], env: { LINT_TOKEN: 'sample-own-token' } },
+        tools: ['sample-own-tool'],
+        subscribe: ['notes://sample-own-feed'],
+      }
+      const packServer = (version: string) => ({
+        name: 'lint',
+        transport: { _tag: 'Stdio' as const, command: 'lint-server', args: ['--stdio', version] },
+        tools: ['check'],
+        subscribe: ['notes://pack-feed'],
+      })
+      const pack = (version: string): PackDocument => ({
+        format: 'notrecode.pack',
+        schema: 2,
+        name: 'lint-pack',
+        description: 'Lint.',
+        mcpServers: [packServer(version)],
+      })
+      const sqlite = yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          yield* kernel.invoke(mcpServersAdd, { server: mine })
+          // Off, so nothing starts; removing the pack must not switch it back on.
+          yield* kernel.invoke(mcpServersDisable, { name: 'lint' })
+          const preview = yield* kernel.invoke(packsPreview, { pack: pack('v1') })
+          assert.deepStrictEqual(actions(preview), ['change mcp lint'])
+          const installed = yield* kernel.invoke(packsInstall, { pack: pack('v1'), confirm: true })
+          const updated = yield* kernel.invoke(packsUpdate, { name: 'lint-pack', pack: pack('v2'), confirm: true })
+          assert.deepStrictEqual(actions(updated), ['change mcp lint'])
+          const record = yield* fs.readFileString(installed.record)
+          const removed = yield* kernel.invoke(packsRemove, { name: 'lint-pack', confirm: true })
+          assert.deepStrictEqual(
+            removed.items.map(item => `${item.outcome} ${item.kind} ${item.id}`),
+            ['restored mcp lint'],
+          )
+          for (const shown of [JSON.stringify(preview), JSON.stringify(installed), JSON.stringify(updated), record, JSON.stringify(removed)])
+            assert.notInclude(shown, 'sample-own', 'nothing shown or recorded holds the settings the pack replaced')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(mcpServersList, {})).map(server => [server.name, server.enabled]),
+            [['lint', false]],
+          )
+
+          return (yield* Runtime).config.sqlite
+        }),
+      })
+      const rows = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const servers = yield* sql<{ readonly config: string; readonly disabled: number }>`SELECT config, disabled FROM mcp_servers WHERE name = 'lint'`
+        const kept = yield* sql<{ readonly name: string }>`SELECT name FROM mcp_server_kept`
+
+        return { servers, kept }
+      }).pipe(Effect.provide(SqlitePlatform.open({ filename: sqlite, readonly: true })))
+      assert.deepStrictEqual(
+        rows.servers.map(row => [Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(row.config), row.disabled]),
+        [[mine, 1]],
+      )
+      assert.deepStrictEqual(rows.kept, [], 'the kept copy goes with the pack’s record')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('refuses to put a server back over a change made after the pack, and keeps the installation record', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session({
@@ -622,7 +697,8 @@ describe('packs schema 2', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const fs = yield* FileSystem.FileSystem
-          const server = (path: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/' + path } })
+          // The stored view shows a plain `/mcp` or `/sse` path and hides others, so the versions differ by port.
+          const server = (path: string, port = 9) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: `http://127.0.0.1:${port}/${path}` } })
           const pack: PackDocument = {
             format: 'notrecode.pack',
             schema: 2,
@@ -632,13 +708,25 @@ describe('packs schema 2', () => {
           }
           yield* kernel.invoke(mcpServersAdd, { server: server('sse') })
           const { record } = yield* kernel.invoke(packsInstall, { pack, confirm: true })
-          const saved = yield* fs.readFileString(record)
-          yield* fs.writeFileString(record, saved.replace('/sse', '/(hidden)'))
+          assert.notInclude(yield* fs.readFileString(record), '/sse', 'the record holds no settings of the server')
+          // The person changes the server after the pack did: removing the pack must not overwrite that.
+          yield* kernel.invoke(mcpServersAdd, { server: server('mcp', 10), replace: true })
           const undo = yield* Effect.flip(kernel.invoke(packsRemove, { name: 'restore', confirm: true }))
           assert.include(undo.message, 'docs')
           assert.include(undo.message, 'nothing was removed')
+          assert.include(undo.message, 'changed after')
+          assert.include(undo.hint, 'notre mcp remove docs')
           assert.isTrue(yield* fs.exists(record))
-          assert.deepStrictEqual((yield* kernel.invoke(mcpServersConfig, {}))[0]?.server, server('mcp'))
+          assert.deepStrictEqual((yield* kernel.invoke(mcpServersConfig, {}))[0]?.server, server('mcp', 10))
+          // Removing the server takes its kept settings with it; the pack then leaves it as it is.
+          yield* kernel.invoke(mcpServersRemove, { name: 'docs', confirm: true })
+          yield* kernel.invoke(mcpServersAdd, { server: server('mcp', 11) })
+          const removed = yield* kernel.invoke(packsRemove, { name: 'restore', confirm: true })
+          assert.deepStrictEqual(
+            removed.items.map(item => item.outcome),
+            ['kept'],
+          )
+          assert.deepStrictEqual((yield* kernel.invoke(mcpServersConfig, {}))[0]?.server, server('mcp', 11))
         }),
       })
     }).pipe(Effect.provide(NodeServices.layer)),

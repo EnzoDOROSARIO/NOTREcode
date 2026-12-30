@@ -3,7 +3,7 @@ import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Participants } from '@notrecode/kernel/invocation'
 import { type GenerationInfo, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
-import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@notrecode/mcp/contracts/servers'
+import { mcpServersAdd, mcpServersConfig, mcpServersRemove, mcpServersRestore } from '@notrecode/mcp/contracts/servers'
 import { promptsList, promptsRemove, promptsSave } from '@notrecode/prompt-stash/contracts'
 import type { PluginManifest } from '@notrecode/runtime'
 import { skillsAdd, skillsGet, skillsList, skillsRemove } from '@notrecode/skills/contracts'
@@ -309,6 +309,20 @@ const describeError = (error: unknown): string =>
   Option.match(Schema.decodeUnknownOption(ErrorShape)(error), {
     onNone: () => String(error),
     onSome: shape => `${shape.message ?? shape._tag ?? 'failed'}${shape.hint === undefined ? '' : ` (${shape.hint})`}`,
+  })
+
+/** What an MCP item's record holds for a server the pack changed: that its settings were kept, never what they were. */
+const keptSettings: Schema.Json = { kept: true }
+
+/** A pack's removal that could not put an MCP server back: the MCP plugin's reason and its next step. */
+const mcpRestoreFailed = (name: string, error: unknown, state: string) =>
+  Option.match(Schema.decodeUnknownOption(ErrorShape)(error), {
+    onNone: () => Store.failed(`Could not put back MCP server ${name}; ${state}.`, 'Check the server in MCP servers, then remove the pack again.'),
+    onSome: shape =>
+      Store.failed(
+        `Could not put back MCP server ${name}; ${state}. ${shape.message ?? shape._tag ?? ''}`.trim(),
+        shape.hint ?? 'Check the server in MCP servers, then remove the pack again.',
+      ),
   })
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
@@ -989,13 +1003,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               sameJson(canonical(lastWritten), canonical(toJson(server))) &&
               sameJson(canonical(toJson(existing.server)), canonical(toJson(McpServerAsks.redactConfig(server).server)))))
         const action = existing === undefined ? 'add' : unchanged ? 'unchanged' : 'change'
-        // An unchanged server is neither written nor replaced, so there is nothing to put back: only a write is refused.
-        if (
-          action !== 'unchanged' &&
-          (JSON.stringify(server).includes('(hidden)') ||
-            (existing !== undefined &&
-              (existing.revision === undefined || existing.redacted.length > 0 || JSON.stringify(existing.server).includes('(hidden)'))))
-        ) {
+        // An unchanged server is neither written nor replaced, so there is nothing to put back: only a write is refused. The
+        // MCP plugin keeps the settings a pack's write replaces itself, whole, so a saved server with credentials comes back.
+        if (action !== 'unchanged' && (JSON.stringify(server).includes('(hidden)') || (existing !== undefined && existing.revision === undefined))) {
           unrestorable.push(server.name)
           warnings.push(
             `MCP server ${server.name} has hidden settings the pack cannot put back; installing it is refused until the server is saved with secret references.`,
@@ -1016,19 +1026,18 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         steps.push({
           item: items[items.length - 1] ?? skip('mcp', server.name, detail, ''),
           apply: Effect.gen(function* () {
+            // The record holds only that settings were kept, never their values: the MCP plugin keeps them, and a pack's
+            // removal asks it to put them back (mcp.servers.restore).
+            const previous = previousOf('mcp', server.name, existing === undefined ? null : keptSettings)
             yield* asPack(
               call(mcpServersAdd, {
                 server,
                 ...(existing?.revision === undefined ? { replace: false } : { replace: true, expectedRevision: existing.revision }),
+                ...(previous === null ? {} : { keep: true }),
               }),
             )
 
-            return {
-              kind: 'mcp',
-              id: server.name,
-              previous: previousOf('mcp', server.name, existing === undefined ? null : toJson(existing.server)),
-              applied: toJson(server),
-            }
+            return { kind: 'mcp', id: server.name, previous, applied: toJson(server) }
           }),
         })
       }
@@ -1209,11 +1218,16 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             if (!dryRun) yield* asPack(call(mcpServersRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
           }
-          const server = yield* Schema.decodeUnknownEffect(mcpServersAdd.input)({ server: item.previous, replace: true }).pipe(
-            Effect.mapError(error => failed(`the previous MCP server ${item.id} cannot be restored: ${error.message}`, 'Add it again with notre mcp add.')),
+          // A server removed since has nothing left to put back; one changed since is refused by the MCP plugin.
+          // The MCP plugin's own error, not `call`'s: its reason and next step reach the person as it wrote them.
+          const restore = Effect.flatMap(Kernel, kernel => kernel.invoke(mcpServersRestore, dryRun ? { name: item.id } : { name: item.id, confirm: true }))
+          const restored = yield* asPack(restore).pipe(
+            Effect.as(true),
+            Effect.catchTag('McpServerNotFound', () => Effect.succeed(false)),
           )
-          if (!dryRun) yield* asPack(call(mcpServersAdd, server))
-          return { outcome: 'restored' as const, reason: null }
+          return restored
+            ? { outcome: 'restored' as const, reason: null }
+            : { outcome: 'kept' as const, reason: `no earlier settings of MCP server ${item.id} are kept any more; it stays as it is` }
         }
         case 'trigger': {
           if (item.previous === null) {
@@ -1436,20 +1450,20 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
   ) =>
     Effect.gen(function* () {
       const reverted: Array<RevertedItem> = []
-      // An MCP server whose saved settings hold a hidden value cannot be put back: refuse before undoing anything, so a
-      // retry after the fix starts from the same state instead of half a removal.
-      const blocked = items.find(each => each.kind === 'mcp' && each.previous !== null && JSON.stringify(each.previous).includes('(hidden)'))
-      if (blocked !== undefined)
-        return yield* failed(
-          `Could not restore MCP server ${blocked.id}; nothing was removed.`,
-          'Save that server again with secret references, then retry pack removal.',
+      // An MCP server changed since the pack changed it keeps that change: refuse before undoing anything, so a retry
+      // after the fix starts from the same state instead of half a removal.
+      if (!dryRun)
+        yield* Effect.forEach(
+          items.filter(each => each.kind === 'mcp' && each.previous !== null),
+          each => revertContent(each, true).pipe(Effect.mapError(error => mcpRestoreFailed(each.id, error, 'nothing was removed'))),
+          { discard: true },
         )
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- undo runs newest first: a later item may depend on an earlier one (a trigger on an MCP tool)
       for (const item of [...items].reverse().filter(each => each.kind !== 'plugin' && each.kind !== 'agent')) {
         const outcome = yield* revertContent(item, dryRun).pipe(
           Effect.catch(error =>
             item.kind === 'mcp'
-              ? Effect.fail(failed(`Could not restore MCP server ${item.id}.`, 'Check the server configuration and retry pack removal.'))
+              ? Effect.fail(mcpRestoreFailed(item.id, error, dryRun ? 'removing the pack would be refused' : 'the items before it were put back'))
               : Effect.succeed({ outcome: 'kept' as const, reason: describeError(error) }),
           ),
         )

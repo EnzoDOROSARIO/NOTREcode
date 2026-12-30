@@ -20,6 +20,7 @@ import {
   mcpServersLogout,
   mcpServersRefresh,
   mcpServersRemove,
+  mcpServersRestore,
 } from './contracts/servers.ts'
 import { toolsCall, toolsDescribe, toolsIds, toolsSurface } from './contracts/tools.ts'
 
@@ -34,6 +35,7 @@ export const operations = [
   mcpServersAdd,
   mcpServersList,
   mcpServersRemove,
+  mcpServersRestore,
   mcpServersDisable,
   mcpServersEnable,
   mcpServersRefresh,

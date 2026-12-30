@@ -309,6 +309,7 @@ mcp.servers.loginComplete
 mcp.servers.logout
 mcp.servers.refresh
 mcp.servers.remove
+mcp.servers.restore
 memory.apply
 memory.archive
 memory.clean

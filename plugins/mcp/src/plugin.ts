@@ -38,6 +38,7 @@ import {
   mcpServersLoginComplete,
   mcpServersLogout,
   mcpServersRemove,
+  mcpServersRestore,
   mcpServersDisable,
   mcpServersEnable,
   McpServerConflict,
@@ -167,6 +168,15 @@ const migrations = [
         yield* sql`UPDATE mcp_servers SET revision = hex(randomblob(16)) WHERE rowid > ${after} AND rowid <= ${upTo} AND revision = ''`
       }),
   }),
+  {
+    // The settings a change made with `keep` replaced (a pack's), and the revision that change wrote: mcp.servers.restore
+    // puts them back while the server still holds that revision. The same private values as mcp_servers.
+    id: '007-server-kept',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE IF NOT EXISTS mcp_server_kept (name TEXT PRIMARY KEY, config TEXT NOT NULL, written TEXT NOT NULL, updated_at INTEGER NOT NULL)`
+    }),
+  },
 ]
 
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
@@ -208,6 +218,33 @@ const storeTokens = (kernel: KernelShape, name: string, tokens: Tokens) =>
     ),
   )
 
+type Values = Extract<ServerConfig['transport'], { readonly _tag: 'Stdio' }>['env']
+
+/** Each setting of a server by name (`url`, `args`, `env.DEBUG`, `tools`) with its value as text, to compare two versions. */
+const settingsOf = (server: ServerConfig): ReadonlyMap<string, string> => {
+  const transport = server.transport
+  const values = (field: string, record: Values) => Object.entries(record ?? {}).map(([key, value]) => [`${field}.${key}`, JSON.stringify(value)] as const)
+  const own: ReadonlyArray<readonly [string, string]> =
+    transport._tag === 'Stdio'
+      ? [['command', transport.command], ['args', JSON.stringify(transport.args ?? [])], ['cwd', transport.cwd ?? ''], ...values('env', transport.env)]
+      : [['url', transport.url], ...values('headers', transport.headers)]
+
+  return new Map([
+    ['transport', transport._tag],
+    ['subscribe', JSON.stringify(server.subscribe ?? null)],
+    ['tools', JSON.stringify(server.tools ?? null)],
+    ...own,
+  ])
+}
+
+/** The settings two versions of a server differ in, by name, never by value. */
+const changedSettings = (from: ServerConfig, to: ServerConfig) => {
+  const before = settingsOf(from)
+  const after = settingsOf(to)
+
+  return [...new Set([...before.keys(), ...after.keys()])].filter(name => before.get(name) !== after.get(name)).toSorted()
+}
+
 const ConfigJson = Schema.fromJsonString(ServerConfig)
 const decodeConfig = Schema.decodeUnknownEffect(ConfigJson)
 const encodeConfig = Schema.encodeEffect(ConfigJson)
@@ -242,19 +279,72 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.flatMap(rows => Effect.forEach(rows, row => Effect.map(decodeConfig(row.config), server => ({ server, revision: row.revision })))),
     Effect.mapError(SqlFailure.of),
   ),
-  put: (config: ServerConfig, expected?: string, replace = true) =>
+  /**
+   * Saves a server. With `keep`, the settings it replaces are kept for mcp.servers.restore; a server whose kept settings
+   * the last kept change wrote carries them on, so a restore goes back to the settings before the first change.
+   */
+  put: (config: ServerConfig, expected?: string, replace = true, keep = false) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      (expected === undefined
-        ? sql`INSERT INTO mcp_servers (name, config, updated_at, revision) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()}, hex(randomblob(16)))
-              ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at, revision = excluded.revision
-              WHERE ${replace ? 1 : 0} = 1 RETURNING name`
-        : sql`UPDATE mcp_servers SET config = ${text}, updated_at = ${WallClock.currentTimeMillis()}, revision = hex(randomblob(16))
-              WHERE name = ${config.name} AND revision = ${expected} AND ${replace ? 1 : 0} = 1 RETURNING name`
-      ).pipe(
-        Effect.map(rows => rows.length > 0),
-        Effect.mapError(SqlFailure.of),
-      ),
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const before = keep
+              ? yield* sql<{ readonly config: string; readonly revision: string }>`SELECT config, revision FROM mcp_servers WHERE name = ${config.name}`
+              : []
+            const written = yield* expected === undefined
+              ? sql<{
+                  readonly revision: string
+                }>`INSERT INTO mcp_servers (name, config, updated_at, revision) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()}, hex(randomblob(16)))
+                  ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at, revision = excluded.revision
+                  WHERE ${replace ? 1 : 0} = 1 RETURNING revision`
+              : sql<{
+                  readonly revision: string
+                }>`UPDATE mcp_servers SET config = ${text}, updated_at = ${WallClock.currentTimeMillis()}, revision = hex(randomblob(16))
+                  WHERE name = ${config.name} AND revision = ${expected} AND ${replace ? 1 : 0} = 1 RETURNING revision`
+            const revision = written[0]?.revision
+            const previous = before[0]
+            if (revision === undefined || previous === undefined) return revision !== undefined
+            const carried = yield* sql`UPDATE mcp_server_kept SET written = ${revision}, updated_at = ${WallClock.currentTimeMillis()}
+                WHERE name = ${config.name} AND written = ${previous.revision} RETURNING name`
+            if (carried.length === 0)
+              yield* sql`INSERT INTO mcp_server_kept (name, config, written, updated_at) VALUES (${config.name}, ${previous.config}, ${revision}, ${WallClock.currentTimeMillis()})
+                  ON CONFLICT (name) DO UPDATE SET config = excluded.config, written = excluded.written, updated_at = excluded.updated_at`
+
+            return true
+          }),
+        )
+        .pipe(Effect.mapError(SqlFailure.of)),
     ),
+  /** The kept settings of a server and how it stands now; `undefined` when nothing is kept for it. */
+  kept: (name: string) =>
+    Effect.gen(function* () {
+      const kept = yield* sql<{ readonly config: string; readonly written: string }>`SELECT config, written FROM mcp_server_kept WHERE name = ${name}`
+      const current = yield* sql<{ readonly config: string; readonly revision: string }>`SELECT config, revision FROM mcp_servers WHERE name = ${name}`
+      const row = kept[0]
+      if (row === undefined) return undefined
+      const now = current[0]
+
+      return {
+        written: row.written,
+        server: yield* decodeConfig(row.config),
+        current: now === undefined ? undefined : { revision: now.revision, server: yield* decodeConfig(now.config) },
+      }
+    }).pipe(Effect.mapError(SqlFailure.of)),
+  /** Puts the kept settings back while the server holds the revision the kept change wrote; its switch stays as it is. */
+  restore: (name: string, written: string) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const rows = yield* sql`UPDATE mcp_servers SET config = (SELECT config FROM mcp_server_kept WHERE name = ${name}),
+              updated_at = ${WallClock.currentTimeMillis()}, revision = hex(randomblob(16))
+              WHERE name = ${name} AND revision = ${written} AND EXISTS (SELECT 1 FROM mcp_server_kept WHERE name = ${name}) RETURNING name`
+          if (rows.length === 0) return false
+          yield* sql`DELETE FROM mcp_server_kept WHERE name = ${name}`
+
+          return true
+        }),
+      )
+      .pipe(Effect.mapError(SqlFailure.of)),
   /** The saved tool list of each server, kept only where it was saved under the server's current config. */
   savedTools: (configs: ReadonlyArray<ServerConfig>) =>
     Effect.gen(function* () {
@@ -297,6 +387,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
   remove: (name: string) =>
     sql`DELETE FROM mcp_oauth WHERE name = ${name}`.pipe(
       Effect.andThen(sql`DELETE FROM mcp_tool_lists WHERE name = ${name}`),
+      Effect.andThen(sql`DELETE FROM mcp_server_kept WHERE name = ${name}`),
       Effect.andThen(sql`DELETE FROM mcp_servers WHERE name = ${name}`),
       Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`),
       Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
@@ -494,7 +585,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           name: 'pool',
           run: input =>
             Effect.gen(function* () {
-              if (!(yield* store.put(input.server, input.expectedRevision, input.replace === true)))
+              if (!(yield* store.put(input.server, input.expectedRevision, input.replace === true, input.keep === true)))
                 return yield* new McpServerConflict({
                   name: input.server.name,
                   message:
@@ -524,6 +615,47 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               yield* refreshKernel
 
               return { name: input.name, removed }
+            }),
+        }),
+        contribute(mcpServersRestore).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const kept = yield* store.kept(input.name)
+              if (kept === undefined || kept.current === undefined)
+                return yield* new McpServerNotFound({
+                  name: McpServerAsks.displayName(input.name),
+                  message: `no earlier settings are kept for ${McpServerAsks.displayName(input.name)}; mcp.servers.config shows how it stands`,
+                })
+              if (kept.current.revision !== kept.written)
+                return yield* new McpServerConflict({
+                  name: input.name,
+                  message: `${input.name} changed after the change that kept its earlier settings, so they are not put back over it.`,
+                  hint: `Keep it as it is now, or remove it (notre mcp remove ${input.name}) and add it again the way you want it.`,
+                })
+              const changes = changedSettings(kept.current.server, kept.server)
+              if (input.confirm !== true) return { name: input.name, restored: false, changes }
+              if (!(yield* store.restore(input.name, kept.written)))
+                return yield* new McpServerConflict({
+                  name: input.name,
+                  message: `${input.name} changed while its earlier settings were being put back.`,
+                  hint: `Look at it in MCP servers, then run notre mcp restore ${input.name} again.`,
+                })
+              yield* refreshKernel
+              yield* settled(input.name)
+
+              return { name: input.name, restored: true, changes }
+            }),
+        }),
+        // Putting settings back starts a program like saving them: the same question as mcp.servers.add, for the kept settings.
+        contribute(mcpServersRestore).admit({
+          name: 'server-asks',
+          guard: input =>
+            Effect.gen(function* () {
+              const kept = yield* Effect.option(store.kept(input.name))
+              if (Option.isNone(kept)) return Verdict.deny('Cannot read the server. Check MCP servers and try again.')
+              const servers = kept.value === undefined ? [] : [kept.value.server]
+              return yield* McpServerAsks.judgeServerAdds(readStored, mcpServersRestore.id, turnOperations)(servers)
             }),
         }),
         contribute(mcpServersDisable).impl({ name: 'store', run: input => switched(input, true) }),

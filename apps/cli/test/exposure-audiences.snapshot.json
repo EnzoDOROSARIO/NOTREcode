@@ -776,6 +776,7 @@
     "mcp.servers.logout",
     "mcp.servers.refresh",
     "mcp.servers.remove",
+    "mcp.servers.restore",
     "members.decide",
     "memory.apply",
     "memory.archive",

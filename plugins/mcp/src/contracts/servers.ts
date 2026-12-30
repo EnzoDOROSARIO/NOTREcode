@@ -203,8 +203,32 @@ export const mcpServersAdd = defineOperation({
       description:
         'With `replace`: the revision of the stored server this change was reviewed against, as `mcp.servers.config` with `includeRevision` shows it; refused when the server changed since.',
     }),
+    keep: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'With `replace`: keep the settings this change replaces, so `mcp.servers.restore` can put them back. A pack sets it for the servers it changes; the kept settings are never answered.',
+    }),
   }),
   output: ServerStatus,
+  error: ServersError,
+})
+
+export const mcpServersRestore = defineOperation({
+  id: 'mcp.servers.restore',
+  kind: 'mutation',
+  asksAs: 'puts back the earlier settings of an MCP server',
+  exposure: ['admin'],
+  description:
+    "Put back the settings an MCP server had before a change made with `keep` (a pack does that), and forget the kept copy. Refused when the server changed again since. Only the settings come back: a server switched off stays off. Without `confirm: true` it answers what would change and changes nothing; it never answers a setting's value. Runs only when the user asked.",
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'The MCP server, as `notre mcp list` names it.' }),
+    confirm: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  output: Schema.Struct({
+    name: Schema.String,
+    restored: Schema.Boolean,
+    /** The parts of the settings that change back, by name (`command`, `arguments`, `tools`…), never their values. */
+    changes: Schema.Array(Schema.String),
+  }),
   error: ServersError,
 })
 

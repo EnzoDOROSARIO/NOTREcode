@@ -67,6 +67,22 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'mcp.servers.restore',
+    cli: { capabilities: [], path: ['mcp', 'restore'], aliases: [['mcp', 'servers', 'restore']], positional: ['name'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{restored|map:true=1,*=}', lines: ['{name} has its earlier settings again: {changes|join:, |default:nothing changed}'] },
+        {
+          when: '{restored|map:true=,*=1}',
+          lines: ['{name} would get its earlier settings again: {changes|join:, |default:nothing changes}; next: notre mcp restore {name} --confirm'],
+        },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'mcp.servers.disable',
     cli: { capabilities: [], path: ['mcp', 'disable'], aliases: [['mcp', 'servers', 'disable']], positional: ['name'] },
     render: { _tag: 'Text', lines: ['{name} is off: its tools are gone, its configuration stays; next: notre mcp enable {name}'] },

@@ -438,6 +438,7 @@ export const builtinContributors: Contributors = {
   "mcp.servers.logout": ["self-improve"],
   "mcp.servers.refresh": ["members","self-improve","tools"],
   "mcp.servers.remove": ["members","self-improve","tools"],
+  "mcp.servers.restore": ["members","self-improve","tools"],
   "members.accept": ["mcp","self-improve"],
   "members.add": ["mcp","self-improve","tools"],
   "members.decide": ["mcp","self-improve","tools"],

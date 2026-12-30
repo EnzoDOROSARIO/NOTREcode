@@ -260,6 +260,7 @@ describe('server profile over loopback', () => {
               'mcp.servers.logout',
               'mcp.servers.refresh',
               'mcp.servers.remove',
+              'mcp.servers.restore',
               'members.decide',
               'models.catalog.refresh',
               'models.fallbacks.set',

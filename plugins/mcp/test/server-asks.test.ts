@@ -8,7 +8,16 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Kernel as KernelService } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList, mcpServersRefresh, mcpServersRemove } from '../src/contracts/servers.ts'
+import {
+  mcpServersAdd,
+  mcpServersConfig,
+  mcpServersDisable,
+  mcpServersEnable,
+  mcpServersList,
+  mcpServersRefresh,
+  mcpServersRemove,
+  mcpServersRestore,
+} from '../src/contracts/servers.ts'
 import { McpServerAsks, McpServerLike } from '@notrecode/runtime-contracts/mcp-server-asks'
 import { mcpPlugin } from '../src/index.ts'
 import { services } from './harness.ts'
@@ -178,6 +187,32 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         assert.strictEqual(rows?.[2]?.after, '1, names not shown here')
         assert.notInclude(JSON.stringify(rows), 'private/')
         assert.include(JSON.stringify(asked(yield* refusalOf(kernel, agentOf(local), { server: docs })).change?.rows), 'All tools of this server')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('putting kept settings back asks an agent the way saving them does, a guest’s too', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* kernelIn('ask')
+        const program = { name: 'docs', transport: { _tag: 'Stdio' as const, command: 'docs-server', args: ['--stdio'] } }
+        yield* seed(kernel, program)
+        const asPerson = withInvocation({ participant: local, scope: {}, correlationId: 'keep' })
+        const revision = (yield* asPerson(kernel.invoke(mcpServersConfig, { name: 'docs', includeRevision: true })))[0]?.revision ?? ''
+        yield* asPerson(kernel.invoke(mcpServersAdd, { server: docs, replace: true, expectedRevision: revision, keep: true }))
+
+        const restoreAs = (participant: Participant) =>
+          withInvocation({ participant, scope: {}, correlationId: 'server-asks' })(
+            kernel.invokeEncoded(mcpServersRestore.id, { name: 'docs', confirm: true }).pipe(
+              Effect.as(undefined),
+              // SAFETY: a kernel error is a tagged error; `Refusal` names only the fields the assertions read.
+              Effect.catch(error => Effect.succeed(error as Refusal)),
+            ),
+          )
+        const card = asked(yield* restoreAs(agentOf(local)))
+        assert.include(JSON.stringify(card.change), 'docs-server', 'the card says what would run again')
+        asked(yield* restoreAs(guestTurn))
+        assert.strictEqual(yield* restoreAs(local), undefined, 'the person decides for themself')
       }),
     ).pipe(Effect.provide(services())),
   )
