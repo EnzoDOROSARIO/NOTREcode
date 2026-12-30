@@ -1,13 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { EventBus, EventBuses } from '@notrecode/kernel-test/events'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
-import { type PortalAttachEvent, portalsAttach, portalsClose, portalsConnect, portalsLink, portalsOpen, portalsPlugin } from '@notrecode/portals'
 import { relayPlugin } from '@notrecode/relay'
 import { makeRelayPortals, RelayPortals, type RelayPortalsShape } from '@notrecode/relay/config'
 import { devicesPair, relayPair, relayServe, relayStatus } from '@notrecode/relay/contracts'
@@ -21,6 +20,7 @@ import { Context, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path, Queue,
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { writeScreenshotReported } from '@notrecode/web-testing'
+import { type PortalAttachEvent, portalsAttach, portalsClose, portalsConnect, portalsLink, portalsOpen, portalsPlugin } from '../src/index.ts'
 
 /**
  * A portal through two installations, in a real browser: the owner installation opens a portal on a dev server's port,
@@ -236,7 +236,7 @@ const shot = (page: Page, name: string) =>
   Effect.gen(function* () {
     if (!screenshots) return
     const path = yield* Path.Path
-    const directory = path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'portals', 'artifacts')
+    const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
     const fs = yield* FileSystem.FileSystem
     yield* fs.makeDirectory(directory, { recursive: true })
     const bytes = yield* Effect.promise(() => page.screenshot({ fullPage: true, animations: 'disabled' }))

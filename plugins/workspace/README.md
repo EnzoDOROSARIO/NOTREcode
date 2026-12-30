@@ -620,12 +620,12 @@ program.pipe(
   create beside the project, snapshot, status, `workspace.root`; a clean integrate that advances `main` and then
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
   is cleaned up by `force: true`.
-- `apps/cli/test/workspace.system.test.ts` composes this plugin with threads, runs, tools-core, models (scripted) and
-  the agent loop: `threads.create` leaves no workspace and returns at once, the first `agent.run` provisions a real
-  workspace beside the project before the turn writes inside it (not in the project root), and the default agent lists
-  `workspaces.integrate`; and a folder of
-  repositories through the real CLI: `notre workspaces project` lists both, `create` branches both, `diff` reports both,
-  `integrate` lands both. Recorded CLI session:
+- `plugins/integration-queue/test/automatic-workspace.system.test.ts` composes this plugin with threads, runs,
+  tools-core, models (scripted), the landing queue and the agent loop: `threads.create` leaves no workspace and returns
+  at once, the first `agent.run` provisions a real workspace beside the project before the turn writes inside it (not in
+  the project root), and the default agent is offered `landing.enqueue`, never `workspaces.integrate`.
+- `apps/cli/test/workspace.system.test.ts` drives a folder of repositories through the real CLI: `notre workspaces
+  project` lists both, `create` branches both, `diff` reports both, `workspaces.integrate` lands both. Recorded CLI session:
   [plugins/workspace/artifacts/workspaces-multirepo.txt](../../plugins/workspace/artifacts/workspaces-multirepo.txt) (refreshed by that
   test with `NOTRECODE_SCREENSHOTS=1`).
 

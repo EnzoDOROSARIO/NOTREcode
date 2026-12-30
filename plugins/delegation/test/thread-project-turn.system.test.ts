@@ -2,10 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
+import { checkout } from '@notrecode/cli-testing/checkout'
 import { scratch } from '@notrecode/cli-testing/scratch'
-import { delegationPlugin } from '@notrecode/delegation'
-import { agentDelegate } from '@notrecode/delegation/contracts'
-import { makeKernelWithBus } from '@notrecode/kernel-test/events'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsPlugin, runsGet, runsWatch } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -14,6 +13,8 @@ import { messagesList, threadsCreate, threadsGet } from '@notrecode/threads/cont
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { triggersFire, triggersPlugin, wakeMe } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { agentDelegate } from '../src/contracts.ts'
+import { delegationPlugin } from '../src/index.ts'
 
 describe('thread projects before a turn', () => {
   for (const agent of ['default', 'claude-code']) {
@@ -26,7 +27,7 @@ describe('thread projects before a turn', () => {
               const dirs = yield* scratch
               const path = yield* Path.Path
               const fs = yield* FileSystem.FileSystem
-              const cli = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
+              const cli = path.join((yield* checkout).plugin('agent-runtimes'), 'test', 'fixtures', 'fake-cli.mjs')
               yield* fs.writeFileString(path.join(dirs.project, 'marker'), 'only-parent')
               const services = Layer.mergeAll(
                 NodeServices.layer,

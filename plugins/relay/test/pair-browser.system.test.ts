@@ -1,4 +1,4 @@
-import { makeKernelWithBus } from '@notrecode/kernel-test/events'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { inboxPlugin } from '@notrecode/inbox'
