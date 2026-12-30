@@ -440,6 +440,11 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             operation: threadsUnsubscribe.id,
             render: { _tag: 'Text', lines: ['{removed|yes:stopped the turn-end notices for that thread}{removed|no:that thread was not watching it}'] },
           },
+          {
+            _tag: 'Internal',
+            operation: threadsSubscriptionsWatch.id,
+            reason: 'subscription: the Subscriptions and Subscribers cards follow it; threads.subscriptions is the exposed read',
+          },
         ],
       })
 
