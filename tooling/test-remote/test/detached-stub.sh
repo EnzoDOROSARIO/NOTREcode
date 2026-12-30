@@ -269,9 +269,19 @@ check "and a green run comes back with its line and exit code 0" '[ $handed = 0 
 # Its stdin is a FIFO this stub keeps open: `script` ends its session when its stdin reaches end of file, as /dev/null is.
 mkfifo "$T/in"; exec 9<>"$T/in"
 # `--fresh`: the same file on the same tree may have a run that ended already (the case above), and a joined one ends at once.
-# Darwin's script requires a terminal on stdin. Allocate a fresh pty and propagate the child's exit status.
+# Darwin's script requires a terminal on stdin. Allocate a fresh pty and propagate the child's exit status. The copy ends at the
+# pty's end of file and never reads stdin: Python 3.9's pty.spawn (macOS's /usr/bin/python3) waits on a stdin that never ends.
 if [ "$(uname)" = Darwin ]; then
-  python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' node "$HERE/tooling/test-remote/main.ts" run unit --fresh t/hold.test.ts <&9 >"$T/term" 2>"$T/err" & term=$!
+  python3 -c '
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0: os.execvp(sys.argv[1], sys.argv[1:])
+while True:
+    try: data = os.read(fd, 4096)
+    except OSError: break
+    if not data: break
+    os.write(1, data)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))' node "$HERE/tooling/test-remote/main.ts" run unit --fresh t/hold.test.ts <&9 >"$T/term" 2>"$T/err" & term=$!
 else script -qfec "node '$HERE/tooling/test-remote/main.ts' run unit --fresh t/hold.test.ts" /dev/null <&9 >"$T/term" 2>"$T/err" & term=$!; fi
 # The Node client is read at its first look, while it still waits: the run may end soon after.
 for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 1 ] && break; sleep 0.05; done
