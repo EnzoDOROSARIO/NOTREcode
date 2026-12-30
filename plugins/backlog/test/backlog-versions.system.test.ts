@@ -40,9 +40,9 @@ const board = (page: Page) =>
 /** The row of one kind of change, by its words. */
 const version = (page: Page, words: string) => page.locator('button[id^="backlog-version-"]').filter({ hasText: words }).first()
 
+/** The item's page, from the board already on screen. */
 const openedItem = (page: Page) =>
   Effect.gen(function* () {
-    yield* board(page)
     yield* Effect.promise(() => page.locator(`#backlog-column-doing button[id^="backlog-card-"]:has-text("${title}")`).first().click())
     yield* seeVisible(page, '#backlog-sheet[data-open="page"] #backlog-history')
   })
@@ -63,6 +63,7 @@ describe('web: an item’s history, from the real board', () => {
           yield* invoke('backlog.update', { id, body: longAfter })
           yield* invoke('backlog.move', { id, status: 'doing' })
 
+          yield* board(page)
           yield* openedItem(page)
           yield* seeVisible(page, '#backlog-history[data-layout="reader"]')
           yield* Effect.promise(() => version(page, 'Description').click())
@@ -70,7 +71,12 @@ describe('web: an item’s history, from the real board', () => {
 
           yield* Effect.promise(() => page.locator('#backlog-history-layout').click())
           yield* seeVisible(page, '#backlog-history[data-layout="inline"]')
+          // The layout turns at once; the address takes the pick a moment later. A reload before that reads the old one.
+          yield* Effect.promise(() => page.waitForURL(/\.history=inline(&|$)/, { timeout: 5_000 }))
           yield* Effect.promise(() => page.reload())
+          // The address names the board's panel, so the reload brings the board back by itself. Opening it from the menu
+          // again raced that: once the board is back, "Board" names two buttons, and the press fails or opens another panel.
+          yield* seeVisible(page, '#backlog', 15_000)
           yield* openedItem(page)
           yield* seeVisible(page, '#backlog-history[data-layout="inline"]')
 
