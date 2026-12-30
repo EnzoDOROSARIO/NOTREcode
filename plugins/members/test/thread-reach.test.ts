@@ -34,6 +34,7 @@ const Ends = Schema.Array(Schema.Struct({ title: Schema.NullOr(Schema.String) })
 const pull = (threadId: string, number: number, gh = '/nowhere/gh') => ({ repo: 'acme/table', number, threadId, gh })
 const openPull = {
   state: 'OPEN',
+  isDraft: false,
   title: 'Add a table',
   url: 'https://github.com/acme/table/pull/1',
   reviewDecision: 'REVIEW_REQUIRED',
