@@ -7,21 +7,17 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { leftoversPlugin } from '../src/index.ts'
-import { leftoversDeclare, leftoversList, leftoversPreview, leftoversReap, leftoversRemove, leftoversUndeclare } from '../src/contracts.ts'
+import { leftoversDeclare, leftoversList, leftoversOwnerGone, leftoversPreview, leftoversReap, leftoversRemove, leftoversUndeclare } from '../src/contracts.ts'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
-import { runsPlugin } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { threadsPlugin } from '@notrecode/threads'
-import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { triggersCreate, triggersGet, triggersPlugin } from '@notrecode/triggers'
 
 /**
  * Clean-up steps, the function an effect returns: a thread declares one tool call, `leftovers.list { thread }` shows it,
- * and a person's confirmed clean-up makes it through the real `tools.call`, beside the real threads and
- * triggers a thread's clean-up covers.
+ * and a person's confirmed clean-up makes it through the real `tools.call`. Whether the thread is gone is the one answer
+ * the threads plugin gives in a full installation; the probe plugin gives it here.
  */
 
 const archived = 'thread-archived'
@@ -57,6 +53,16 @@ const probePlugin = (seen: Array<Seen>) =>
     version: '1.0.0',
     operations: [probeNote, probeFail, probeHang, probeAsked, probeNested, probeHidden],
     setup: Effect.succeed([
+      contribute(leftoversOwnerGone).impl({
+        name: 'threads',
+        match: { keys: ['thread'] },
+        run: owner =>
+          Effect.succeed(
+            owner.thread === archived
+              ? { state: 'gone' as const, reason: `thread ${archived} is archived`, since: 0 }
+              : { state: 'live' as const, reason: `thread ${owner.thread} is open`, since: null },
+          ),
+      }),
       contribute(probeNote).impl({
         name: 'note',
         run: ({ text }) =>
@@ -96,11 +102,8 @@ const setup = Effect.gen(function* () {
   )
   const seen: Array<Seen> = []
   const kernel = yield* makeKernelWithBus([
-    threadsPlugin,
-    runsPlugin(),
     mcpPlugin({}),
-    triggersPlugin({ reconcileInterval: '1 hour', restartDelay: '50 millis' }),
-    leftoversPlugin({ home: path.join(dir, 'home'), kinds: ['owned', 'trigger'], stepTimeout: '50 millis' }),
+    leftoversPlugin({ home: path.join(dir, 'home'), kinds: ['owned'], stepTimeout: '50 millis' }),
     probePlugin(seen),
   ]).pipe(Effect.provideContext(services))
 
@@ -260,48 +263,6 @@ describe('clean-up steps', () => {
       assert.isTrue((yield* kernel.invoke(leftoversUndeclare, { id: step.id }).pipe(agent)).removed)
       assert.isFalse((yield* kernel.invoke(leftoversUndeclare, { id: step.id }).pipe(agent)).removed, 'withdrawn once')
       assert.lengthOf(seen, 0, 'nothing ran')
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  )
-
-  it.live('a wake nobody declared is listed for its own thread only, and one made for a thread already archived is turned off', () =>
-    Effect.gen(function* () {
-      const { kernel } = yield* setup
-      const wakeFor = (id: string) =>
-        kernel
-          .invoke(triggersCreate, {
-            name: `wake ${id}`,
-            source: { type: 'timer', config: { every: '30m' } },
-            action: { _tag: 'Wake', threadId: id, message: 'check the build' },
-          })
-          .pipe(
-            agentOf(id),
-            Effect.map(wake => ({ id, wake: wake.id, row: `trigger:${wake.id}` })),
-          )
-      const threadWithWake = Effect.flatMap(kernel.invoke(threadsCreate, { title: 'Clean-up' }).pipe(person), ({ id }) => wakeFor(id))
-      const own = yield* threadWithWake
-      const other = yield* threadWithWake
-      assert.deepStrictEqual(yield* rowsOf(kernel, own.id), [[own.row, 'turn-off', `disable trigger wake ${own.id}`]])
-      assert.strictEqual((yield* kernel.invoke(leftoversList, { thread: own.id })).items[0]?.title, 'Automation: check the build')
-
-      const attempt = Effect.fn('wakes clean up')(function* (mine: { readonly wake: string; readonly row: string }) {
-        const ids = [mine.row, other.row]
-        const { token } = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids, thread: own.id })
-        const { outcomes } = yield* kernel.invoke(leftoversRemove, { ids, confirm: true, expectedToken: token, thread: own.id })
-        const armed = yield* Effect.forEach([mine.wake, other.wake], id => Effect.map(kernel.invoke(triggersGet, { id }), found => found.enabled))
-
-        return { removed: outcomes.map(outcome => outcome.removed), armed }
-      }, person)
-      assert.deepStrictEqual(yield* attempt(own), { removed: [false, false], armed: [true, true] }, 'an open thread keeps its wakes, even confirmed')
-
-      yield* kernel.invoke(threadsArchive, { thread: own.id }).pipe(person)
-      assert.isFalse((yield* kernel.invoke(triggersGet, { id: own.wake })).enabled, 'archiving turned it off')
-      assert.deepStrictEqual(yield* rowsOf(kernel, own.id), [], 'so nothing is left to clean up')
-
-      // Archiving reaches only the wakes there are: one made for the thread afterwards stays on until a clean-up.
-      const late = yield* wakeFor(own.id)
-      assert.deepStrictEqual(yield* rowsOf(kernel, own.id), [[late.row, 'turn-off', `disable trigger wake ${own.id}`]])
-      assert.deepStrictEqual(yield* attempt(late), { removed: [true, false], armed: [false, true] })
-      assert.deepStrictEqual((yield* kernel.invoke(leftoversList, {})).items, [], 'without a thread an armed wake is no leftover')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

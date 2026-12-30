@@ -7776,9 +7776,6 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../mcp
-      '@notrecode/runs':
-        specifier: workspace:*
-        version: link:../../runs
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -7788,12 +7785,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../threads
-      '@notrecode/triggers':
-        specifier: workspace:*
-        version: link:../../triggers
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -7851,12 +7842,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/agent-loop':
-        specifier: workspace:*
-        version: link:../../agent-loop
-      '@notrecode/backlog':
-        specifier: workspace:*
-        version: link:../../backlog
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
@@ -7866,9 +7851,6 @@ importers:
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../../federation
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -7878,9 +7860,6 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
-      '@notrecode/plugin-manager':
-        specifier: workspace:*
-        version: link:../../plugin-manager
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -7908,9 +7887,6 @@ importers:
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
-      '@notrecode/webmcp':
-        specifier: workspace:*
-        version: link:../../webmcp
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -13041,6 +13017,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../docklayout
