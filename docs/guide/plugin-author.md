@@ -408,6 +408,10 @@ another `threadId` is dropped, one naming none gets the frame's own.
     id), rings the control inside the focused panel of that kind and puts a small card beside it; missing or hidden
     controls are skipped, and nothing opens on its own or is stored. `plugins/backlog/src/ui-metadata.ts`
     (`boardWalkthrough`) is the worked example.
+17. **A page's floor on a phone.** What floats over a phone's page (follow mode's tag) stands above the bottom bar and
+    above the page's own bottom controls, which carry the CSS anchor name `--notre-phone-floor` (the thread's composer,
+    a board's toolbar). A panel kind with buttons at its bottom edge names its control row the same way, as a literal
+    `anchorName: '--notre-phone-floor'`, or the tag covers them.
 
 Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`
 (`NOTRECODE_WEB_ENABLE=members` also turns on a built-in that is off by default).

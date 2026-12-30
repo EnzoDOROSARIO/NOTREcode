@@ -496,6 +496,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'var(--notre-conversation-text, 14px)',
     count: 1,
   },
+  // Follow mode's tag stands on a page's floor, in another box: CSS anchor positioning needs a name there, and the preset
+  // has no anchor tokens.
+  { file: '../../plugins/threads/src/ui/composer-component.ts', recipe: 'styles.field', property: 'anchorName', value: '--notre-phone-floor', count: 1 },
+  { file: 'src/web/shell/phone-nav.ts', recipe: 'styles.bar.phone', property: 'anchorName', value: '--notre-phone-nav', count: 1 },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',

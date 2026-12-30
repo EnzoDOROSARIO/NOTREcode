@@ -1162,8 +1162,18 @@ export const makeShellView = (options: ShellViewOptions) => {
                       : h.div.class(styles.seat).children(
                           FollowFrame(h, {
                             key: 'follow-frame',
-                            props: { name: model.follow.name, color: model.follow.color, folded: model.follow.folded },
-                            onEmit: event => (event._tag === 'Fold' ? ShellMessage.FoldedFollow() : ShellMessage.Unfollowed()),
+                            props: {
+                              name: model.follow.name,
+                              color: model.follow.color,
+                              folded: model.follow.folded,
+                              show: ShellRead.followShow(model)?.title ?? null,
+                            },
+                            onEmit: event =>
+                              event._tag === 'Fold'
+                                ? ShellMessage.FoldedFollow()
+                                : event._tag === 'Show'
+                                  ? ShellMessage.ShowedFollowed()
+                                  : ShellMessage.Unfollowed(),
                           }),
                         ),
                   'core:rail-undo': () =>
