@@ -182,6 +182,61 @@ describe('html → markdown', () => {
       assert.strictEqual(htmlToMarkdown({ html: ariaHidden }).content, 'a b')
     })
   })
+
+  describe('svg keeps the words of its text boxes and bars', () => {
+    /** An `<svg>` of one `<foreignObject>` per text, as arXiv draws a box, a bar or a chart label. */
+    const parts = (...texts: ReadonlyArray<string>) => `<svg>${texts.map(text => `<foreignObject><div>${text}</div></foreignObject>`).join('')}</svg>`
+
+    it('keeps the number of a table cell drawn as a bar, and leaves out an icon title and a text outside a foreignObject', () => {
+      const html = [
+        '<table><tr><th>Model</th><th>Accuracy</th></tr>',
+        '<tr><td>Alpha</td><td><svg width="200" height="20"><rect width="180" height="20"/>',
+        '<foreignObject width="200" height="20"><div>68.5</div></foreignObject><text>label</text></svg></td></tr>',
+        '<tr><td><svg><title>Info</title><path d="M0 0"/></svg></td><td><svg><foreignObject><span>9</span></foreignObject><text>x</text></svg></td></tr></table>',
+      ].join('')
+      assert.strictEqual(htmlToMarkdown({ html }).content, ['| Model | Accuracy |', '| --- | --- |', '| Alpha | 68.5 |', '|  | 9 |'].join('\n'))
+      assert.strictEqual(htmlToMarkdown({ html, plain: true }).content, ['Model | Accuracy', 'Alpha | 68.5', ' | 9'].join('\n'))
+    })
+
+    it('reads a box of a title and a body as two paragraphs, a body with a paragraph or a list too, and two parts of one cell on one line', () => {
+      const box = [
+        '<main><svg width="300" height="200">',
+        '<foreignObject><div>Prompt</div></foreignObject>',
+        '<foreignObject><p>Answer in one word.</p><ul><li>one</li><li>two</li></ul></foreignObject>',
+        '</svg></main>',
+      ].join('')
+      assert.strictEqual(htmlToMarkdown({ html: box }).content, 'Prompt\n\nAnswer in one word.\n\n- one\n- two')
+      const cell = '<table><tr><td><svg><foreignObject><div>Prompt</div></foreignObject><foreignObject><p>Answer</p></foreignObject></svg></td></tr></table>'
+      assert.strictEqual(htmlToMarkdown({ html: cell }).content, '| Prompt Answer |\n| --- |')
+    })
+
+    it('keeps one part inside its sentence', () => {
+      const html =
+        '<p>Score <svg><foreignObject><div>1</div></foreignObject><text>x</text></svg> points, and <svg><foreignObject><span>7</span></foreignObject></svg> more.</p>'
+      assert.strictEqual(htmlToMarkdown({ html }).content, 'Score 1 points, and 7 more.')
+    })
+
+    it('keeps a box of three parts, drops a chart of four, a hidden svg and a hidden part, and does not count an empty part', () => {
+      assert.strictEqual(htmlToMarkdown({ html: `<main>${parts('A', 'B', 'C')}</main>` }).content, 'A\n\nB\n\nC')
+      assert.strictEqual(htmlToMarkdown({ html: `<main><p>Before</p>${parts('A', 'B', 'C', 'D')}<p>After</p></main>` }).content, 'Before\n\nAfter')
+      assert.strictEqual(htmlToMarkdown({ html: `<main><p>Before</p><svg hidden>${parts('A')}</svg><p>After</p></main>` }).content, 'Before\n\nAfter')
+      const hiddenPart = '<p>Value <svg><foreignObject hidden><div>secret</div></foreignObject><foreignObject><span>7</span></foreignObject></svg></p>'
+      assert.strictEqual(htmlToMarkdown({ html: hiddenPart }).content, 'Value 7')
+      const emptyPart = `<main>${parts('A', '  ', 'B', 'C')}</main>`
+      assert.strictEqual(htmlToMarkdown({ html: emptyPart }).content, 'A\n\nB\n\nC')
+    })
+
+    it('reads the words of a box inside a box once', () => {
+      const html =
+        '<main><svg><foreignObject><div>Outer title<svg><foreignObject><div>inner words</div></foreignObject></svg></div></foreignObject><foreignObject><div>Body</div></foreignObject></svg></main>'
+      assert.strictEqual(htmlToMarkdown({ html }).content, 'Outer title inner words\n\nBody')
+    })
+
+    it('keeps the text of a data: link and not its address', () => {
+      const html = '<p>Read <a href="data:text/plain;base64,SGVsbG8=">the listing</a> and <a href="https://example.com/more">more</a>.</p>'
+      assert.strictEqual(htmlToMarkdown({ html }).content, 'Read the listing and [more](https://example.com/more).')
+    })
+  })
 })
 
 describe('address guard', () => {

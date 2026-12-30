@@ -46,5 +46,6 @@ doaj           papers        yes    no key needed
 huggingface    models        yes    no key needed
 github         code, models  yes    no key needed
 stackexchange  code          yes    no key needed
+githubissues   code          yes    no key needed
 npm            code          yes    no key needed
 [exit 0]

@@ -124,7 +124,9 @@ meaningful words within that.
 
 1. **Build the extractor, adopt the parser.** HTML is parsed by parse5 (MIT, the WHATWG algorithm browsers use, already
    in the tree), then a ~300-line tree walk writes markdown. No readability scoring: the root is the first `<main>`, else
-   `<article>`, else `<body>`; `nav`, `aside`, `footer`, `form`, scripts, styles and hidden nodes are dropped. Same bytes,
+   `<article>`, else `<body>`; `nav`, `aside`, `footer`, `form`, scripts, styles and hidden nodes are dropped. Of an `<svg>` only
+   its `<foreignObject>` text boxes are read: one to three are kept (a bar, a box's title and body), four or more are a chart and
+   dropped whole. Same bytes,
    same text. opencode's streaming `htmlparser2` converter (`packages/core/src/tool/html-markdown.ts`) was the reference;
    Claude Code's WebFetch summarizes through a model, which we reject here (tokens, non-determinism).
    We keep our own because it loses less on 17 saved real pages (measured 2026-12-26): all 509 code blocks and 911 of 913

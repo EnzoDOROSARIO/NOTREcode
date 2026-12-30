@@ -3,7 +3,8 @@ import { type DefaultTreeAdapterTypes, defaultTreeAdapter as tree, parse } from 
 /**
  * Deterministic HTML → markdown: the same bytes always give the same text, with no heuristics that score nodes.
  * Readable content comes from the first `<main>`, else the first `<article>`, else `<body>`; scripts, styles, forms,
- * navigation, asides, footers and hidden nodes are dropped. Headings, paragraphs, lists, block quotes, code, tables,
+ * navigation, asides, footers and hidden nodes are dropped, and of an `<svg>` only its text boxes (`<foreignObject>`) are kept,
+ * unless it draws more than `maxSvgBoxes` of them (a chart). Headings, paragraphs, lists, block quotes, code, tables,
  * links and images become markdown; `plain` drops the markup and keeps the words. An element this file does not know is
  * a block when it holds any of those structures, else part of the sentence around it. A formula (`math`) is never a block:
  * it stays in its sentence as its TeX, between dollar signs in markdown, or as its words.
@@ -25,6 +26,12 @@ interface Context {
 /** Deeper nesting than this is dropped: a hostile page cannot overflow the stack. */
 const maxDepth = 200
 
+/**
+ * An `<svg>` with up to this many text boxes is kept: one box is a bar or a circled number, two or three a box's title and
+ * body. A chart draws a text box per axis label, so more than this many means a chart or a diagram, dropped whole.
+ */
+const maxSvgBoxes = 3
+
 const dropped = new Set([
   'script',
   'style',
@@ -33,7 +40,6 @@ const dropped = new Set([
   'iframe',
   'object',
   'embed',
-  'svg',
   'canvas',
   'head',
   'nav',
@@ -99,7 +105,26 @@ const isHidden = (element: Element) => attribute(element, 'hidden') !== undefine
 
 const childrenOf = (node: Node): ReadonlyArray<Node> => ('childNodes' in node ? tree.getChildNodes(node) : [])
 
-const elementsOf = (node: Node) => childrenOf(node).filter(child => tree.isElementNode(child))
+/** The text boxes of an `<svg>`, looking through its groups but not into a box, a hidden element or an empty box. */
+const textBoxesOf = (node: Node, depth = 0): ReadonlyArray<Element> =>
+  depth > maxDepth
+    ? []
+    : childrenOf(node).flatMap(child => {
+        if (!tree.isElementNode(child) || isHidden(child)) return []
+        if (tree.getTagName(child) !== 'foreignObject') return textBoxesOf(child, depth + 1)
+        return rawText(child).trim() === '' ? [] : [child]
+      })
+
+/** What an `<svg>` keeps: its text boxes, or none when it draws more than `maxSvgBoxes` of them. Its icon titles and labels never count. */
+const svgContent = (svg: Element): ReadonlyArray<Element> => {
+  const boxes = textBoxesOf(svg)
+  return boxes.length > maxSvgBoxes ? [] : boxes
+}
+
+/** The children a node contributes to the page: an `<svg>` only its text boxes, any other element all its children. */
+const contentOf = (node: Node): ReadonlyArray<Node> => (tree.isElementNode(node) && tree.getTagName(node) === 'svg' ? svgContent(node) : childrenOf(node))
+
+const elementsOf = (node: Node) => contentOf(node).filter(child => tree.isElementNode(child))
 
 const findFirst = (node: Node, name: string, depth = 0): Element | undefined => {
   if (depth > maxDepth) return undefined
@@ -130,15 +155,22 @@ const rawText = (node: Node, depth = 0): string => {
 const wrappersIn = (root: Node): ReadonlySet<Node> => {
   const wrappers = new Set<Node>()
   const parents = new Map<Node, Node>()
+  /** Adds an element and its ancestors, up to the first one already added. */
+  const addWithAncestors = (start: Node) => {
+    for (let above: Node | undefined = start; above !== undefined && !wrappers.has(above); above = parents.get(above)) {
+      wrappers.add(above)
+    }
+  }
   const stack: Array<Node> = [root]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     for (const child of elementsOf(node)) {
       const name = tree.getTagName(child)
       if (dropped.has(name) || isHidden(child)) continue
       parents.set(child, node)
-      if (structural.has(name)) {
-        for (let above: Node | undefined = node; above !== undefined && !wrappers.has(above); above = parents.get(above)) wrappers.add(above)
-      }
+      // A text box beside another one in its `<svg>` is a block of its own: a box's title and its body.
+      const boxOfBox = name === 'foreignObject' && elementsOf(node).length > 1
+      if (boxOfBox) wrappers.add(child)
+      if (structural.has(name) || boxOfBox) addWithAncestors(node)
       stack.push(child)
     }
   }
@@ -213,17 +245,17 @@ const inline = (node: Node, context: Context): string => {
   if (dropped.has(name) || isHidden(node)) return ''
   if (name === 'math') return mathText(node, context.plain)
   const inner = () =>
-    childrenOf(node)
+    contentOf(node)
       .map(child => inline(child, { ...context, depth: context.depth + 1 }))
       .join('')
   if (name === 'br') return '\n'
-  if (blocks.has(name)) return ` ${inner()} `
+  if (blocks.has(name) || (name === 'foreignObject' && context.wrappers.has(node))) return ` ${inner()} `
   if (context.plain) return name === 'img' ? (attribute(node, 'alt') ?? '') : inner()
   switch (name) {
     case 'a': {
       const text = inner()
       const href = attribute(node, 'href')
-      const target = href === undefined || href.startsWith('#') || /^\s*javascript:/iu.test(href) ? undefined : resolve(href, context.base)
+      const target = href === undefined || href.startsWith('#') || /^\s*(?:javascript|data):/iu.test(href) ? undefined : resolve(href, context.base)
       return target === undefined || text.trim() === '' ? text : `[${text.trim()}](${target.replaceAll(' ', '%20').replaceAll(')', '%29')})`
     }
     case 'img': {
@@ -346,7 +378,7 @@ const block = (element: Element, context: Context): ReadonlyArray<string> => {
       ]
     }
     default:
-      return blockList(childrenOf(element), nested)
+      return blockList(contentOf(element), nested)
   }
 }
 

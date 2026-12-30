@@ -4,7 +4,7 @@
     {
       "id": "fetch",
       "title": "A URL becomes readable markdown",
-      "summary": "web.fetch fetches a page and answers its main content as markdown: chrome, scripts and hidden nodes dropped and links resolved, plain text kept as words. A PDF's text comes page by page, each under a `[page n of total]` line, and `pages` picks some. It is cached, size-bounded and time-bounded by `web-tools.fetch` (`maxBytes`, `maxChars`, `timeoutMillis`, `maxRedirects`, `cacheEntries`, `cacheSeconds`), and web.providers lists which search providers are configured.",
+      "summary": "web.fetch fetches a page and answers its main content as markdown: chrome, scripts and hidden nodes dropped and links resolved, plain text kept as words. An `<svg>` keeps its text boxes and coloured bars (one to three) and drops a chart. A PDF's text comes page by page, each under a `[page n of total]` line, and `pages` picks some. It is cached, size-bounded and time-bounded by `web-tools.fetch` (`maxBytes`, `maxChars`, `timeoutMillis`, `maxRedirects`, `cacheEntries`, `cacheSeconds`), and web.providers lists which search providers are configured.",
       "surfaces": ["cli", "agent"],
       "operations": ["web.fetch", "web.providers"],
       "settings": ["web-tools.fetch"],
@@ -18,6 +18,11 @@
           "kind": "unit",
           "file": "plugins/web-tools/test/web-tools.test.ts",
           "test": "survives malformed and deeply nested HTML"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-tools/test/web-tools.test.ts",
+          "test": "keeps a box of three parts, drops a chart of four, a hidden svg and a hidden part, and does not count an empty part"
         },
         {
           "kind": "unit",
