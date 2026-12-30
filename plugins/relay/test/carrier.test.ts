@@ -62,7 +62,8 @@ const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect
 describe('relay carrier', () => {
   it.effect('moves records in and out of the relay frames, and says how they travel', () =>
     Effect.gen(function* () {
-      const mailbox = yield* Queue.unbounded<string, Cause.Done>()
+      const frames = yield* Queue.unbounded<string, Cause.Done>()
+      const mailbox = { frames, bytes: 0, limit: 64 * 1024 }
       const sent: Array<HostToRelay> = []
       const carrier = DeviceCarrier.fromRelay({
         client: 'c1',
@@ -76,17 +77,19 @@ describe('relay carrier', () => {
       assert.deepStrictEqual(carrier.path, memoryPath)
 
       const record = Uint8Array.from([1, 2, 3])
-      yield* Queue.offer(mailbox, Base64Url.encode(record))
+      yield* Queue.offer(frames, Base64Url.encode(record))
+      mailbox.bytes += Base64Url.encode(record).length
       assert.deepStrictEqual(yield* carrier.receive, record)
+      assert.strictEqual(mailbox.bytes, 0, 'a frame taken out no longer counts against the mailbox')
 
       yield* carrier.send(record)
       assert.deepStrictEqual(sent, [{ _tag: 'Data', client: 'c1', data: Base64Url.encode(record) }])
 
-      yield* Queue.offer(mailbox, 'not-a-base64url-frame!')
+      yield* Queue.offer(frames, 'not-a-base64url-frame!')
       const malformed = yield* Effect.flip(carrier.receive)
       assert.strictEqual(malformed._tag, 'CarrierMalformed')
 
-      yield* Queue.end(mailbox)
+      yield* Queue.end(frames)
       const closed = yield* Effect.flip(carrier.receive)
       assert.strictEqual(closed._tag, 'CarrierClosed')
       assert.strictEqual(closed._tag === 'CarrierClosed' ? closed.code : 0, 1000)
