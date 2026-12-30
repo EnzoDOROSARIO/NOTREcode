@@ -39,7 +39,7 @@ it.effect('uses the selected credit on the same isolated app-server that reporte
     yield* fs.chmod(binary, 0o700)
     const session = yield* openSession(profile, binary)
     const store = yield* makeSaved
-    const target = { account: 'Emi', identity: profile, credit: 'selected' }
+    const target = { account: 'Eve', identity: profile, credit: 'selected' }
     expect(yield* store.use(target, session)).toEqual({ left: 1, answer: 'Reset used.' })
   }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: ':memory:' })), Effect.provide(NodeServices.layer)),
 )

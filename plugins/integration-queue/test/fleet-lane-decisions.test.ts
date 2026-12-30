@@ -849,7 +849,7 @@ describe('fleet lane decisions', () => {
         ])
         const [requeued = '', ...rest] = yield* t.events(13)
         assert.deepStrictEqual(rest, [], requeued)
-        // git's own reason rides along, one line: `fetch-failed` alone hid why cachyos refused #2925's commit.
+        // git's own reason rides along, one line: `fetch-failed` alone hid why cascade refused #2925's commit.
         assert.match(requeued, /^queued verified commit not pushed: fetch-failed \(git: [^\n]+\); re-gating$/u)
         const pushed = yield* t.main
         assert.deepStrictEqual(yield* t.events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])

@@ -89,12 +89,12 @@ describe('Profile settings on Effect UI', () => {
         .toHaveValue('Alba')
         .expect(Locator.attr('data-command', 'participants.set'))
         .toBeDisabled()
-        .type(Locator.attr('id', 'profile-name'), 'Alex S.')
+        .type(Locator.attr('id', 'profile-name'), 'Alan S.')
         .click(Locator.attr('data-command', 'participants.set'))
-        .expectExact(SaveProfile.make({ change: { name: 'Alex S.' } }))
-        .resolve(SaveProfile, ProfileMessage.Saved({ me: { ...me, name: 'Alex S.' }, avatar: '' }))
+        .expectExact(SaveProfile.make({ change: { name: 'Alan S.' } }))
+        .resolve(SaveProfile, ProfileMessage.Saved({ me: { ...me, name: 'Alan S.' }, avatar: '' }))
         .expect(Locator.attr('id', 'profile-name'))
-        .toHaveValue('Alex S.')
+        .toHaveValue('Alan S.')
     }),
   )
 
@@ -229,12 +229,12 @@ describe('a saved profile refreshes the faces already drawn', () => {
       const save = yield* SaveProfile.pipe(Effect.provide(SaveProfile.layer), Effect.provideService(KernelClient, client))
 
       refuse = true
-      yield* save({ change: { name: 'Alex' } })
+      yield* save({ change: { name: 'Alan' } })
       yield* settled
       assert.strictEqual(resolves(), 1, 'a refused save changed nothing, so nothing is read again')
 
       refuse = false
-      yield* save({ change: { name: 'Alex' } })
+      yield* save({ change: { name: 'Alan' } })
       yield* nextDrawn
       assert.strictEqual(resolves(), 2)
     }).pipe(Effect.scoped, Effect.provide(framework)),

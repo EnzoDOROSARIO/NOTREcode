@@ -21,7 +21,7 @@ const fixture = (live: ReadonlySet<string>) =>
     yield* TestClock.setTime(t0)
     const status = yield* makeLandingStatus({
       directory,
-      landers: 'm1 cachyos local',
+      landers: 'm1 cascade local',
       lanes: 2,
       limits: { heartbeatStaleSeconds: 300, maxSelectedSeconds: 900, repairSeconds: 600 },
       probes: { localHost: 'queue', alive: (host, pid) => Effect.succeed(live.has(`${host}:${pid}`)) },
@@ -172,13 +172,13 @@ describe('fleet status', () => {
       assert.notInclude(yield* status.text(false), 'fleet:')
       yield* write(
         'fleet-versions.tsv',
-        `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'b'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tfailed install\n`,
+        `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncascade\t${'b'.repeat(40)}\tt\tok\ncascade\t${'a'.repeat(40)}\tt\tfailed install\n`,
       )
-      const line = 'fleet: notre aaaaaaaaaaaa probated; behind: cachyos (notre bbbbbbbbbbbb behind aaaaaaaaaaaa; last push failed install)'
+      const line = 'fleet: notre aaaaaaaaaaaa probated; behind: cascade (notre bbbbbbbbbbbb behind aaaaaaaaaaaa; last push failed install)'
       assert.strictEqual((yield* status.text(false)).split('\n')[2], line)
       // SAFETY: status.json writes this exact shape with JSON.stringify in landing-status.ts.
       assert.strictEqual((JSON.parse(yield* status.json(false)) as { fleet: string | null }).fleet, line)
-      yield* write('fleet-versions.tsv', `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tok\n`)
+      yield* write('fleet-versions.tsv', `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncascade\t${'a'.repeat(40)}\tt\tok\n`)
       assert.strictEqual((yield* status.text(false)).split('\n')[2], 'fleet: every lander on notre aaaaaaaaaaaa')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -187,13 +187,13 @@ describe('fleet status', () => {
     Effect.gen(function* () {
       const { status, write, at } = yield* fixture(new Set())
       yield* write('lander', 'm1\n')
-      yield* write('lander.skipped', 'cachyos (unreachable)\n')
+      yield* write('lander.skipped', 'cascade (unreachable)\n')
       yield* write('lane1', `m1\t${String(now - 30)}\t3:c\n`)
       yield* write('lane2', 'idle\n')
       const rows = Array.from({ length: 12 }, (_, i) => `${String(i + 1)}\t${at(100 - i)}\tl${String(i + 1)}\tpushed\tok\n`).join('')
       yield* write('ledger.tsv', `${rows}3\t${at(5)}\tl3\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n`)
       const lines = (yield* status.text(false)).split('\n')
-      assert.strictEqual(lines[1], 'lander: m1 (candidates: m1 cachyos local; skipped: cachyos (unreachable))')
+      assert.strictEqual(lines[1], 'lander: m1 (candidates: m1 cascade local; skipped: cascade (unreachable))')
       assert.deepStrictEqual(lines.slice(2, 4), ['lane 1: m1 (30s) 3:c', 'lane 2: idle'])
       assert.deepStrictEqual(
         lines.slice(4).map(line => line.trim().split(/\s+/u)[0]),

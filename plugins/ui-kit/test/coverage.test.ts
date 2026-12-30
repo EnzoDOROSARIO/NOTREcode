@@ -202,7 +202,7 @@ const kitComponentsIn = (text: string) =>
 
 /**
  * Every `@effect/ui-kit` component a view of this repository imports. It reads every source file, so the reads overlap:
- * one after another they passed the 10 s limit on a busy fleet host (cachyos, 2026-12-23).
+ * one after another they passed the 10 s limit on a busy fleet host (cascade, 2026-12-23).
  */
 const usedKitComponents = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

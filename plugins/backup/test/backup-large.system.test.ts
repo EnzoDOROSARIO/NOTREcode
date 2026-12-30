@@ -17,7 +17,7 @@ const bulkBytes = 256 * 1024 * 1024
  * operation. A buffer lives outside V8's old space, so the heap cap does not notice it and this limit has to. The memory
  * left at the end does not show it either: a buffer is often given back before the report.
  *
- * Measured on cachyos, 2026-12-24, under the cap of 128 MB: the streamed backup rises by 63 MB, the same backup with the
+ * Measured on cascade, 2026-12-24, under the cap of 128 MB: the streamed backup rises by 63 MB, the same backup with the
  * 256 MB file read whole by 162 to 164 MB. The limit sits between the two. The dry run rises by 14 to 60 MB; one that
  * reads the file whole was not measured.
  */
@@ -51,7 +51,7 @@ const bounded = (held: { readonly booted: number; readonly peak: number }, what:
 
 /**
  * A child with 128 MB of old space, half of the 256 MB file under `plugins/`. Starting the runtime alone needs between 96 and
- * 112 MB (cachyos, 2026-12-24; under 80 MB on 2026-12-13), so a cap of 96 stopped the child before it reached the backup.
+ * 112 MB (cascade, 2026-12-24; under 80 MB on 2026-12-13), so a cap of 96 stopped the child before it reached the backup.
  * The cap refuses a backup that keeps the file on the JavaScript heap; `maxGrowth` refuses one that keeps it in a `Buffer`.
  */
 const run = (options: { readonly args: ReadonlyArray<string> }) =>
@@ -120,7 +120,7 @@ describe('backing up a home larger than the heap', () => {
         assert.isDefined(huge, 'the dry run lists the 256 MB file')
         assert.strictEqual(huge?.action, 'add')
       }).pipe(Effect.scoped, Effect.provide(environment({}))),
-    // Two children, each starting the runtime and moving 256 MB through gzip and SHA-256. One child alone on cachyos,
+    // Two children, each starting the runtime and moving 256 MB through gzip and SHA-256. One child alone on cascade,
     // 2026-12-24: 20 s at a load of 15 to 18, 30 s at 37, 104 s at 42. The heap cap does not decide it (21 s with 1024 MB,
     // 20 s with 128 MB), the other work on the host does; 120 s ended the test there. 300 s is two slow children and a third.
     300_000,

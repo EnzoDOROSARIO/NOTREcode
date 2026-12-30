@@ -20,13 +20,13 @@ interface World {
 /** One switched-on account and a Codex in memory that counts how often it is started; a test changes what either of them says. */
 const running = Effect.gen(function* () {
   const store = yield* makeSaved
-  yield* store.configure({ account: 'emi', identity: 'signed-in', enabled: true, minutes: 5 }, true)
+  yield* store.configure({ account: 'eve', identity: 'signed-in', enabled: true, minutes: 5 }, true)
   const world: World = { usedPercent: 20, refusedUntil: null, news: 'none', broken: false, expiresAt: 30 * day }
   const starts: number[] = []
   const sent: number[] = []
   const profile = () =>
     Effect.succeed<LocalAccount>({
-      name: 'Emi',
+      name: 'Eve',
       directory: '/nowhere',
       limit: 100,
       refusedUntil: world.refusedUntil,

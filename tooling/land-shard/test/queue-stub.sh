@@ -19,21 +19,21 @@ unset FAKE_HOST
 # A real shard's env reaches the tests it runs locally (main-check exports SHARD_RESERVE, SHARD_MIN_CAPACITY, LANDER_CONFIG):
 # this fake fleet starts from none of them.
 unset $(compgen -v | grep -E '^(SHARD|LANDER)_')
-mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/emi@emi" "$S/hosts/me@cachyos"
+mkdir -p "$S/bin" "$S/hosts" "$S/tree" "$S/hosts/eve@eve" "$S/hosts/me@cascade"
 export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.json SHARD_REMOTE_ROOT=fleet/ci SHARD_PNPM=$S/bin/pnpm PATH=$S/bin:$PATH
 
-# What each file takes on each host: `a` 40 s here and 400 s on the others, `s` (its tests skip here) longest on cachyos.
+# What each file takes on each host: `a` 40 s here and 400 s on the others, `s` (its tests skip here) longest on cascade.
 node -e '
 const times = { a: [40, 400, 400], b: [90, 100, 100], c: [90, 100, 100], d: [90, 100, 100], e: [90, 100, 100], f: [50, 50, 50], s: [1, 20, 30] }
 const files = at => Object.fromEntries(Object.entries(times).map(([name, on]) => [`${name}.test.ts`, { duration: on[at] * 1000 }]))
 const write = (file, projects) => require("fs").writeFileSync(`${process.argv[1]}/${file}`, JSON.stringify({ version: 1, projects }))
 write("results.json", { unit: { files: files(2) } })
-write("host-durations.json", { me: { files: files(0) }, emi: { files: files(1) }, cachyos: { files: files(2) } })' "$S"
+write("host-durations.json", { me: { files: files(0) }, eve: { files: files(1) }, cascade: { files: files(2) } })' "$S"
 export FAKE_FILES="a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts s.test.ts"
 echo "it.skipIf(notLinux)('runs there', () => {})" >"$S/tree/s.test.ts"
-printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"
-for h in emi@emi me@cachyos; do echo 1 >"$S/hosts/$h/load"; done
-echo emi >"$S/hosts/emi@emi/name"; echo cachyos >"$S/hosts/me@cachyos/name"
+printf 'me local 22 10 4 4.8\neve eve@eve 2222 16 2 1.2\ncascade me@cascade 22 12 2 1.0\n' >"$S/hosts.tsv"
+for h in eve@eve me@cascade; do echo 1 >"$S/hosts/$h/load"; done
+echo eve >"$S/hosts/eve@eve/name"; echo cascade >"$S/hosts/me@cascade/name"
 
 cat >"$S/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
@@ -50,11 +50,11 @@ cat >"$S/bin/rsync" <<'EOF'
 args=(); while [ $# -gt 0 ]; do case $1 in -e | --exclude) shift 2 ;; -*) shift ;; *) args+=("$1"); shift ;; esac; done
 src=${args[0]}; dest=${args[1]}
 case $dest in *:*) t=${dest%%:*}; [ -f "$FAKE_ROOT/hosts/$t/load" ] || exit 255; dest=$FAKE_ROOT/hosts/$t/${dest#*:} ;; esac
-# Case 3 kills the host that claimed first, so that host has to be emi: its tree ships here before the others', and the
-# queue host starts its own shard only once every remote said `.log.shipped`. Another host waits for emi's first batch.
-if [ -e "$FAKE_ROOT/emi-first" ] && [ "$(cat "$FAKE_ROOT/hosts/$t/name" 2>/dev/null)" != emi ]; then
-  for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-emi" ] && break; sleep 0.05; done
-  [ -e "$FAKE_ROOT/emi-overdue" ] && sleep 1 # case 3h: twice what the plan gives emi's first batch
+# Case 3 kills the host that claimed first, so that host has to be eve: its tree ships here before the others', and the
+# queue host starts its own shard only once every remote said `.log.shipped`. Another host waits for eve's first batch.
+if [ -e "$FAKE_ROOT/eve-first" ] && [ "$(cat "$FAKE_ROOT/hosts/$t/name" 2>/dev/null)" != eve ]; then
+  for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-eve" ] && break; sleep 0.05; done
+  [ -e "$FAKE_ROOT/eve-overdue" ] && sleep 1 # case 3h: twice what the plan gives eve's first batch
 fi
 mkdir -p "$dest"
 case $src in */tree/) echo "$t" >>"$FAKE_ROOT/ships"; [ -e "$FAKE_ROOT/ship-waits" ] && for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ship-goes" ] && break; sleep 0.05; done ;; esac
@@ -95,10 +95,10 @@ fi
 [ -e "$FAKE_ROOT/hangs-$host" ] && { echo $$ >"$FAKE_ROOT/hung-pid"; exec sleep 60; }
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
-# Case 10: emi drops out in its second batch, once this host is inside its first; that one ends when emi is known lost.
+# Case 10: eve drops out in its second batch, once this host is inside its first; that one ends when eve is known lost.
 if [ -e "$FAKE_ROOT/halfway" ]; then
   runs=$(grep -c "^$host " "$FAKE_ROOT/calls")
-  if [ "$host" = emi ] && [ "$runs" -ge 2 ]; then
+  if [ "$host" = eve ] && [ "$runs" -ge 2 ]; then
     for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-local" ] && break; sleep 0.05; done
     echo "Killed"; exit 137
   elif [ "$host" = local ] && [ "$runs" = 1 ]; then
@@ -126,19 +126,19 @@ check "no host lost: no note of one" '[ ! -e "$out/lost.note" ]'
 check "every file ran exactly once" '[ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" -eq 0 ]'
 check "all seven files ran" '[ "$(runs | sort -u | wc -l)" -eq 7 ]'
 check "a host ten times slower leaves the long file to the fast one, though it asks first" 'grep -q "^local .*a.test.ts" "$S/calls"'
-check "a file with tests that skip here runs on the host where they run" 'grep -q "^cachyos .*s.test.ts" "$S/calls"'
+check "a file with tests that skip here runs on the host where they run" 'grep -q "^cascade .*s.test.ts" "$S/calls"'
 check "the answer log has one section per host that ran" '[ "$(grep -c "^=== shard" "$out/tests.log")" -ge 2 ]'
 check "the note names the queue, the ends and their spread" 'grep -q "queue 7 files, longest 90s, rounds" "$out/shards.note" && grep -q "ends .*spread" "$out/shards.note"'
 
-check "nothing skipped, no command missing there: the note mentions neither" '! grep -Eq "skipped tests|commands:.* on (emi|cachyos)" "$out/shards.note"'
-printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/skips"; echo jq, >"$S/hosts/emi@emi/no-command"; out=$S/run1s; run "$out"; : >"$S/skips"
+check "nothing skipped, no command missing there: the note mentions neither" '! grep -Eq "skipped tests|commands:.* on (eve|cascade)" "$out/shards.note"'
+printf 'local b.test.ts\neve b.test.ts\ncascade b.test.ts\n' >"$S/skips"; echo jq, >"$S/hosts/eve@eve/no-command"; out=$S/run1s; run "$out"; : >"$S/skips"
 check "skipped: exit 0, and the note names the file" '[ "$(cat "$out.rc")" = 0 ] && grep -q "; skipped tests: b.test.ts 2/2 on " "$out/shards.note"'
 
-check "a host that lacks a command: named, and the run stays green" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "; missing commands: (.* on me, )?jq on emi$" "$out/shards.note"'
-rm -f "$S/hosts/emi@emi/no-command"
+check "a host that lacks a command: named, and the run stays green" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "; missing commands: (.* on me, )?jq on eve$" "$out/shards.note"'
+rm -f "$S/hosts/eve@eve/no-command"
 
 # 2. A red file leaves the run at 1 and its FAIL line is in the merged log.
-printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
+printf 'local b.test.ts\neve b.test.ts\ncascade b.test.ts\n' >"$S/rules"; out=$S/run2; run "$out"
 check "red: exit 1" '[ "$(cat "$out.rc")" = 1 ]'
 check "the red file is in the merged log" 'grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
 check "every file still ran once" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]'
@@ -147,13 +147,13 @@ fi
 
 if part dead; then
 # 3. A host whose run dies leaves no summary: it stops claiming, another host runs its files, the run is green. Every
-# other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
-rm -f "$S/ran-emi"; touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
+# other host waits for eve's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
+rm -f "$S/ran-eve"; touch "$S/dies-eve" "$S/eve-first"; out=$S/run3; run "$out"; rm -f "$S/dies-eve" "$S/eve-first" "$S/ran-eve"
 check "dead run: exit 0 once another host ran the files" '[ "$(cat "$out.rc")" = 0 ]'
-check "the lost host is named with what it finished and why, and only that one" '[ "$(cat "$out/lost.note")" = "helper lost: emi after 0 files (Killed)" ]'
-check "the killed batch is named in the log" 'grep -q "=== batch 1 emi (did not complete)" "$out/emi.log"'
+check "the lost host is named with what it finished and why, and only that one" '[ "$(cat "$out/lost.note")" = "helper lost: eve after 0 files (Killed)" ]'
+check "the killed batch is named in the log" 'grep -q "=== batch 1 eve (did not complete)" "$out/eve.log"'
 check "a file the killed host ran went once more, on another host" '[ "$(sort "$S/calls" | awk "{print \$2}" | sort | uniq -d | wc -l)" -ge 1 ]'
-check "every file finished on a host that lived" '[ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort -u | wc -l)" -eq 7 ] && ! grep -q retried "$out/shards.note"'
+check "every file finished on a host that lived" '[ "$(grep -v "^eve " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort -u | wc -l)" -eq 7 ] && ! grep -q retried "$out/shards.note"'
 
 # 3a. The fast host dies: the plan forgets it, or its long file would wait for a host that never asks again.
 touch "$S/dies-local"; out=$S/run3a; : >"$S/calls"; "$TIMEOUT" 30 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3a=$?; rm -f "$S/dies-local"
@@ -167,53 +167,53 @@ if part late; then
 # one of them runs those files, and the run over there is ended. Times in ms, or the plan would allow it minutes.
 cp "$S/host-durations.json" "$S/host-durations.whole"
 node -e 'const fs = require("fs"); const at = process.argv[1]; const all = JSON.parse(fs.readFileSync(at, "utf8")); for (const { files } of Object.values(all.projects)) for (const file of Object.values(files)) file.duration /= 1000; fs.writeFileSync(at, JSON.stringify(all))' "$S/host-durations.json"
-late() { # late <out>: emi hangs on its first batch → the run's exit code
-  rm -f "$S/ran-emi" "$S/hung-pid"; touch "$S/hangs-emi" "$S/emi-first"; : >"$S/calls"
-  SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; rm -f "$S/hangs-emi" "$S/emi-first" "$S/ran-emi"
+late() { # late <out>: eve hangs on its first batch → the run's exit code
+  rm -f "$S/ran-eve" "$S/hung-pid"; touch "$S/hangs-eve" "$S/eve-first"; : >"$S/calls"
+  SHARD_REMOTE_ROUND_MS=100 "$TIMEOUT" 40 node "$SU" "$S/tree" "$1" >/dev/null 2>&1; echo $? >"$1.rc"; rm -f "$S/hangs-eve" "$S/eve-first" "$S/ran-eve"
 }
-once_elsewhere() { [ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]; }
+once_elsewhere() { [ "$(grep -v "^eve " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ]; }
 counted() { grep -oE " [0-9]+w [0-9]+f " "$1/shards.note" | awk '{ sub("f", "", $2); n += $2 } END { print n }'; } # files the note counts, over every host
 out=$S/run3d; late "$out"
 check "late helper: exit 0, long before its batch would have ended" '[ "$(cat "$out.rc")" = 0 ]'
 check "every file it held finished on another host, once" 'once_elsewhere'
-check "the note names it, how late it was and who ran its files" 'grep -Eq "^helper lost: emi after 0 files \(0m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
+check "the note names it, how late it was and who ran its files" 'grep -Eq "^helper lost: eve after 0 files \(0m[0-9]+s late with [1-7] files, run again on (me|cascade)\)$" "$out/lost.note"'
 gone=0; for _ in $(seq 1 100); do kill -0 "$(cat "$S/hung-pid")" 2>/dev/null || { gone=1; break; }; sleep 0.05; done
 check "its run was ended over there" '[ "$gone" = 1 ]'
 
 # 3e. A red counts from either side: from a file the late helper had ended, and from the run that took its files over.
-touch "$S/hangs-red-emi"; out=$S/run3e; late "$out"; rm -f "$S/hangs-red-emi"; hung=$(cat "$S/hung-red")
+touch "$S/hangs-red-eve"; out=$S/run3e; late "$out"; rm -f "$S/hangs-red-eve"; hung=$(cat "$S/hung-red")
 check "a file the late helper ended red refuses, though it is green elsewhere" '[ "$(cat "$out.rc")" = 1 ]'
 check "the merged log names that red test once" '[ "$(grep -cF " FAIL  $hung > it works" "$out/tests.log")" = 1 ]'
 check "its files still ran once elsewhere, and the note counts each once" 'once_elsewhere && [ "$(counted "$out")" = 7 ]'
-for f in $FAKE_FILES; do printf 'local %s\ncachyos %s\n' "$f" "$f"; done >"$S/rules"; out=$S/run3g; late "$out"; : >"$S/rules"
-check "a red of the run that took the files over refuses" '[ "$(cat "$out.rc")" = 1 ] && grep -q "^helper lost: emi" "$out/lost.note"'
+for f in $FAKE_FILES; do printf 'local %s\ncascade %s\n' "$f" "$f"; done >"$S/rules"; out=$S/run3g; late "$out"; : >"$S/rules"
+check "a red of the run that took the files over refuses" '[ "$(cat "$out.rc")" = 1 ] && grep -q "^helper lost: eve" "$out/lost.note"'
 # 3h. It is past its time before the others claim: a plan that takes it for free leaves it files nobody else asks for.
-touch "$S/emi-overdue"; out=$S/run3h; late "$out"; rm -f "$S/emi-overdue"
+touch "$S/eve-overdue"; out=$S/run3h; late "$out"; rm -f "$S/eve-overdue"
 check "files planned for a helper that is late run elsewhere: exit 0, each once" '[ "$(cat "$out.rc")" = 0 ] && once_elsewhere'
-check "that helper is named, and how late it was" 'grep -Eq "^helper lost: emi after 0 files \([0-9]+m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
+check "that helper is named, and how late it was" 'grep -Eq "^helper lost: eve after 0 files \([0-9]+m[0-9]+s late with [1-7] files, run again on (me|cascade)\)$" "$out/lost.note"'
 mv "$S/host-durations.whole" "$S/host-durations.json"
 
 # 3f. A healthy helper that is only the last to end keeps its files: the others are free and idle, and it is not late.
-rm -f "$S/ran-emi"; touch "$S/last-emi" "$S/emi-first"; out=$S/run3f; run "$out"; rm -f "$S/last-emi" "$S/emi-first" "$S/ran-emi"
+rm -f "$S/ran-eve"; touch "$S/last-eve" "$S/eve-first"; out=$S/run3f; run "$out"; rm -f "$S/last-eve" "$S/eve-first" "$S/ran-eve"
 check "a healthy helper keeps its files: exit 0, nobody is named lost" '[ "$(cat "$out.rc")" = 0 ] && [ ! -e "$out/lost.note" ]'
-check "each file ran once, some on that helper, and the note counts seven" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && grep -q "^emi " "$S/calls" && [ "$(counted "$out")" = 7 ]'
+check "each file ran once, some on that helper, and the note counts seven" '[ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && grep -q "^eve " "$S/calls" && [ "$(counted "$out")" = 7 ]'
 fi
 
 if part dropped; then
 # 3b. Every host drops its first batch: nobody claims any more, so the rest runs once more on a host that answers.
-for h in local emi cachyos; do touch "$S/drops-$h"; done; out=$S/run3b; run "$out"; rm -f "$S"/drops-*
+for h in local eve cascade; do touch "$S/drops-$h"; done; out=$S/run3b; run "$out"; rm -f "$S"/drops-*
 check "every host dropped: the rest is retried, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && grep -q "retried 7 files on" "$out/shards.note" && grep -q "^=== retry .* 7 files" "$out/tests.log"'
-for h in local emi cachyos; do touch "$S/dies-$h"; done; out=$S/run3c; run "$out"; rm -f "$S"/dies-*
+for h in local eve cascade; do touch "$S/dies-$h"; done; out=$S/run3c; run "$out"; rm -f "$S"/dies-*
 check "no host ever completes: rc 75, never green" '[ "$(cat "$out.rc")" = 75 ] && [ "$(cat "$out/rc")" = 75 ]'
 
 fi
 
 if part disk; then
 # 3h. A host under 10 GB free gets nothing, also when no other host is left; at 10 GB it helps.
-echo 9 >"$S/hosts/emi@emi/disk"; echo 10 >"$S/hosts/me@cachyos/disk"; : >"$S/ships"; out=$S/run3h; run "$out"
-check "a full helper: exit 0, every file ran once, none there, and nothing was sent there" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && ! grep -q "^emi " "$S/calls" && ! grep -q "^emi@emi" "$S/ships"'
-check "the note names it with what is free, and the host at the limit helped" 'grep -q "emi skipped (disk-9G)" "$out/shards.note" && grep -q "^cachyos " "$S/calls"'
-echo 3 >"$S/hosts/me@cachyos/disk"; out=$S/run3i; run "$out"; rm -f "$S"/hosts/*/disk
+echo 9 >"$S/hosts/eve@eve/disk"; echo 10 >"$S/hosts/me@cascade/disk"; : >"$S/ships"; out=$S/run3h; run "$out"
+check "a full helper: exit 0, every file ran once, none there, and nothing was sent there" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && ! grep -q "^eve " "$S/calls" && ! grep -q "^eve@eve" "$S/ships"'
+check "the note names it with what is free, and the host at the limit helped" 'grep -q "eve skipped (disk-9G)" "$out/shards.note" && grep -q "^cascade " "$S/calls"'
+echo 3 >"$S/hosts/me@cascade/disk"; out=$S/run3i; run "$out"; rm -f "$S"/hosts/*/disk
 check "every helper full: this host runs it all" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | wc -l)" -eq 7 ] && ! grep -qv "^local " "$S/calls"'
 fi
 
@@ -235,26 +235,26 @@ away() { : >"$S/calls"; SHARD_AWAY_FILES=$S/away.files SHARD_FILES=$2 node "$SU"
 if part away; then
 out=$S/run5a; away "$out" "$S/empty.files"
 check "own file alone: it runs on one other host, not here, and the plain one nowhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs)" = s.test.ts ] && ! grep -q "^local" "$S/calls" && grep -q "s.test.ts (1 test)" "$out/tests.log"'
-check "own file alone: the note names the host" 'grep -q "also ran on emi: s.test.ts" "$out/away.note"'
+check "own file alone: the note names the host" 'grep -q "also ran on eve: s.test.ts" "$out/away.note"'
 out=$S/run5b; away "$out" "$S/selected.files"
 check "own file beside a selection: every file once, the own one elsewhere" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | tr "\n" " ")" = "a.test.ts c.test.ts s.test.ts " ] && ! grep -q "^local .*s.test.ts" "$S/calls"'
-echo "emi s.test.ts" >"$S/skips"; echo jq, >"$S/hosts/emi@emi/no-command"; out=$S/run5g; away "$out" "$S/empty.files"; : >"$S/skips"; rm -f "$S/hosts/emi@emi/no-command"
-check "own file skipped elsewhere: still green, and the note says it was skipped there and what that host lacks" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on emi: s.test.ts; skipped tests: s.test.ts 2/2 on emi; missing commands: jq on emi$" "$out/away.note"'
-echo "emi s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
+echo "eve s.test.ts" >"$S/skips"; echo jq, >"$S/hosts/eve@eve/no-command"; out=$S/run5g; away "$out" "$S/empty.files"; : >"$S/skips"; rm -f "$S/hosts/eve@eve/no-command"
+check "own file skipped elsewhere: still green, and the note says it was skipped there and what that host lacks" '[ "$(cat "$out.rc")" = 0 ] && grep -q "also ran on eve: s.test.ts; skipped tests: s.test.ts 2/2 on eve; missing commands: jq on eve$" "$out/away.note"'
+echo "eve s.test.ts" >"$S/rules"; out=$S/run5c; away "$out" "$S/empty.files"; : >"$S/rules"
 check "own file red elsewhere: exit 1 and its FAIL line is in the merged log" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| s.test.ts" "$out/tests.log"'
 fi
 
 if part away-lost; then
-touch "$S/dies-emi"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-emi"
-check "the other host dies: the selection still ends green, the own file is named as not run" '[ "$(cat "$out.rc")" = 0 ] && grep -q "not run on another host (emi did not finish): s.test.ts" "$out/away.note"'
-for h in emi@emi me@cachyos; do mv "$S/hosts/$h/load" "$S/hosts/$h/off"; done
+touch "$S/dies-eve"; out=$S/run5d; away "$out" "$S/selected.files"; rm -f "$S/dies-eve"
+check "the other host dies: the selection still ends green, the own file is named as not run" '[ "$(cat "$out.rc")" = 0 ] && grep -q "not run on another host (eve did not finish): s.test.ts" "$out/away.note"'
+for h in eve@eve me@cascade; do mv "$S/hosts/$h/load" "$S/hosts/$h/off"; done
 out=$S/run5e; away "$out" "$S/empty.files"
-for h in emi@emi me@cachyos; do mv "$S/hosts/$h/off" "$S/hosts/$h/load"; done
+for h in eve@eve me@cascade; do mv "$S/hosts/$h/off" "$S/hosts/$h/load"; done
 check "no other host answers: nothing runs, exit 0, the note says so" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && grep -q "not run on another host (none answered): s.test.ts" "$out/away.note"'
 # A quarantined own file: the unit project of no host runs it, so no host is asked and none is lost over it.
 mkdir -p "$S/tree/tooling/quarantine"
 printf '{"entries":[{"file":"s.test.ts"}]}' >"$S/tree/tooling/quarantine/quarantine.json"
-touch "$S/dies-emi"; out=$S/run5f; away "$out" "$S/empty.files"; rm -f "$S/dies-emi" "$S/tree/tooling/quarantine/quarantine.json"
+touch "$S/dies-eve"; out=$S/run5f; away "$out" "$S/empty.files"; rm -f "$S/dies-eve" "$S/tree/tooling/quarantine/quarantine.json"
 check "own file in quarantine: no host runs it, exit 0, no note about it" '[ "$(cat "$out.rc")" = 0 ] && [ ! -s "$S/calls" ] && [ ! -s "$out/away.note" ]'
 
 fi
@@ -275,20 +275,20 @@ cp "$S/host-durations.json" "$S/host-durations.whole"
 many=$(for n in $(seq 10 33); do printf 'g%s.test.ts ' "$n"; done); many=${many% }
 node -e '
 const files = Object.fromEntries(process.argv[2].split(" ").map(name => [name, { duration: 40_000 }]))
-require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, projects: { me: { files }, emi: { files } } }))' "$S/host-durations.json" "$many"
+require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, projects: { me: { files }, eve: { files } } }))' "$S/host-durations.json" "$many"
 seven=$FAKE_FILES; export FAKE_FILES=$many
 batches() { grep -c "^$1 " "$S/calls"; }
-every() { [ "$(grep -v "^emi " "$S/calls" | cat - "$S/emi-done" | awk '{ for (i = 2; i <= NF; i++) print $i }' | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 24 ]; }
-: >"$S/emi-done"; export SHARD_EXCLUDE="emi|cachyos"
+every() { [ "$(grep -v "^eve " "$S/calls" | cat - "$S/eve-done" | awk '{ for (i = 2; i <= NF; i++) print $i }' | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 24 ]; }
+: >"$S/eve-done"; export SHARD_EXCLUDE="eve|cascade"
 out=$S/run10a; run "$out"
 check "one host: every file in one run, exit 0, and the note says one round" '[ "$(cat "$out.rc")" = 0 ] && [ "$(batches local)" = 1 ] && every && grep -q "rounds me 1" "$out/shards.note"'
 echo "local g20.test.ts" >"$S/rules"; out=$S/run10b; run "$out"; : >"$S/rules"
 check "one host: a red in that one run refuses and is named" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| g20.test.ts" "$out/tests.log"'
-export SHARD_EXCLUDE=cachyos
-out=$S/run10c; run "$out"; grep "^emi " "$S/calls" >"$S/emi-done"
-check "two hosts: both take part, every file once, nobody lost" '[ "$(cat "$out.rc")" = 0 ] && [ "$(batches local)" -ge 1 ] && [ "$(batches emi)" -ge 1 ] && every && [ ! -e "$out/lost.note" ]'
-out=$S/run10d; rm -f "$S/ran-local"; echo "$out" >"$S/halfway"; run "$out"; rm -f "$S/halfway"; grep -m 1 "^emi " "$S/calls" >"$S/emi-done"
-check "the second host drops out halfway: exit 0, it is named with what it finished" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "^helper lost: emi after [1-9][0-9]* files \(Killed\)$" "$out/lost.note"'
+export SHARD_EXCLUDE=cascade
+out=$S/run10c; run "$out"; grep "^eve " "$S/calls" >"$S/eve-done"
+check "two hosts: both take part, every file once, nobody lost" '[ "$(cat "$out.rc")" = 0 ] && [ "$(batches local)" -ge 1 ] && [ "$(batches eve)" -ge 1 ] && every && [ ! -e "$out/lost.note" ]'
+out=$S/run10d; rm -f "$S/ran-local"; echo "$out" >"$S/halfway"; run "$out"; rm -f "$S/halfway"; grep -m 1 "^eve " "$S/calls" >"$S/eve-done"
+check "the second host drops out halfway: exit 0, it is named with what it finished" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "^helper lost: eve after [1-9][0-9]* files \(Killed\)$" "$out/lost.note"'
 check "its first batch counts, the files of its second and all others end here, each once" every
 check "what was left then ran in one run" '[ "$(batches local)" = 2 ]'
 unset SHARD_EXCLUDE; export FAKE_FILES=$seven; mv "$S/host-durations.whole" "$S/host-durations.json"
@@ -297,8 +297,8 @@ fi
 if part first; then
 # 11. A gate's likely reds and direct tests: one helper alone claims exactly those first, the short likely red among them.
 printf 'b.test.ts\nc.test.ts\n' >"$S/direct.files"; echo f.test.ts >"$S/red.files"
-out=$S/run11; export SHARD_EXCLUDE="me|cachyos" SHARD_FIRST=$S/direct.files SHARD_LIKELY_RED=$S/red.files; run "$out"; unset SHARD_EXCLUDE SHARD_FIRST SHARD_LIKELY_RED
-check "the first batch holds the likely red and the direct tests, no other file" '[ "$(head -1 "$S/calls" | tr " " "\n" | sort | tr "\n" " ")" = "b.test.ts c.test.ts emi f.test.ts " ]'
+out=$S/run11; export SHARD_EXCLUDE="me|cascade" SHARD_FIRST=$S/direct.files SHARD_LIKELY_RED=$S/red.files; run "$out"; unset SHARD_EXCLUDE SHARD_FIRST SHARD_LIKELY_RED
+check "the first batch holds the likely red and the direct tests, no other file" '[ "$(head -1 "$S/calls" | tr " " "\n" | sort | tr "\n" " ")" = "b.test.ts c.test.ts eve f.test.ts " ]'
 check "every file still ran once, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | grep -c .)" = 7 ]'
 fi
 
@@ -311,13 +311,13 @@ ready() { : >"$S/ships"; rm -rf "$S/prep"; mkdir "$S/prep"; node "$SU" "$S/tree"
 prun() { : >"$S/ships"; SHARD_PREPARED=$S/prep run "$1"; }
 all() { [ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 7 ]; }
 : >"$S/calls"; ready
-check "prepare: exit 0, both hosts sent the tree once, no test ran" '[ "$prc" = 0 ] && [ "$(sort "$S/ships" | tr "\n" " ")" = "emi@emi me@cachyos " ] && [ ! -s "$S/calls" ]'
+check "prepare: exit 0, both hosts sent the tree once, no test ran" '[ "$prc" = 0 ] && [ "$(sort "$S/ships" | tr "\n" " ")" = "eve@eve me@cascade " ] && [ ! -s "$S/calls" ]'
 out=$S/run7a; prun "$out"
 check "prepared: nothing is sent again, every file ran once" 'all && [ ! -s "$S/ships" ] && ! grep -q "shipped again" "$out/shards.note"'
 ready; echo changed >"$S/tree/new.txt"; out=$S/run7b; prun "$out"
-check "the tree changed since: both hosts get the new one" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && [ -e "$S/hosts/emi@emi/fleet/ci/shard-lander/new.txt" ] && [ "$(grep -o "shipped again (prepared for another tree)" "$out/shards.note" | grep -c .)" = 2 ]'
-ready; echo other >"$S/hosts/emi@emi/fleet/ci/shard-lander.tree"; out=$S/run7c; prun "$out"
-check "another run shipped to one host since: that host alone is sent the tree" 'all && [ "$(cat "$S/ships")" = emi@emi ] && [ "$(grep -o "[a-z0-9]* shipped again ([^)]*)" "$out/shards.note")" = "emi shipped again (it holds another tree)" ]'
+check "the tree changed since: both hosts get the new one" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && [ -e "$S/hosts/eve@eve/fleet/ci/shard-lander/new.txt" ] && [ "$(grep -o "shipped again (prepared for another tree)" "$out/shards.note" | grep -c .)" = 2 ]'
+ready; echo other >"$S/hosts/eve@eve/fleet/ci/shard-lander.tree"; out=$S/run7c; prun "$out"
+check "another run shipped to one host since: that host alone is sent the tree" 'all && [ "$(cat "$S/ships")" = eve@eve ] && [ "$(grep -o "[a-z0-9]* shipped again ([^)]*)" "$out/shards.note")" = "eve shipped again (it holds another tree)" ]'
 rm -rf "$S/prep"; mkdir "$S/prep"; : >"$S/prep/done"; out=$S/run7d; prun "$out"
 check "the preparation died: the run ships itself" 'all && [ "$(grep -c . "$S/ships")" = 2 ] && grep -q "shipped again (not prepared)" "$out/shards.note"'
 touch "$S/ship-waits"; rm -f "$S/ship-goes"; rm -rf "$S/prep"; : >"$S/ships"; mkdir "$S/prep"
@@ -327,8 +327,8 @@ out=$S/run7e; : >"$S/calls"; SHARD_LOCAL_AFTER=$S/never SHARD_PREPARED=$S/prep n
 for _ in $(seq 1 400); do [ -s "$out/hosts.active" ] && break; sleep 0.05; done
 early=$(grep -c . "$S/calls"); touch "$S/ship-goes"; wait "$slow"; : >"$S/never"; wait "$main"; echo $? >"$out.rc"; rm -f "$S/ship-waits"
 check "still preparing: the run waits for it and sends nothing itself" 'all && [ "$early" = 0 ] && [ "$(grep -c . "$S/ships")" = 2 ]'
-echo git >"$S/hosts/emi@emi/lacks"; out=$S/run7f; : >"$S/ships"; run "$out"; rm "$S/hosts/emi@emi/lacks"
-check "a host without a needed program: named in the note, nothing sent there, the others run every file" 'all && grep -q "emi 2w failed-install (has no git on its PATH)" "$out/shards.note" && ! grep -q emi "$S/ships"'
+echo git >"$S/hosts/eve@eve/lacks"; out=$S/run7f; : >"$S/ships"; run "$out"; rm "$S/hosts/eve@eve/lacks"
+check "a host without a needed program: named in the note, nothing sent there, the others run every file" 'all && grep -q "eve 2w failed-install (has no git on its PATH)" "$out/shards.note" && ! grep -q eve "$S/ships"'
 
 # 8. `--stored` (a gate): each host runs its batches through the verdict store's entry, shipped with the tree. Only the
 # shard on this host may sign. The fake entry notes its flags and hands the files to the fake runner.
@@ -344,23 +344,23 @@ out=$S/run7; : >"$S/calls"; : >"$S/stored"; node "$SU" "$S/tree" "$out" --stored
 check "stored: exit 0, every file once, every batch through the store" '[ "$rc6" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && [ "$(wc -l <"$S/stored")" -eq "$(wc -l <"$S/calls")" ]'
 check "stored: every batch trusts signed passes only and says its install was frozen" '! grep -v -- "vitest --trust signed --frozen-install" "$S/stored"'
 check "stored: a shard on another host never signs, and only that one" '[ "$(grep -vc "^local " "$S/stored")" -ge 1 ] && ! grep -v "^local " "$S/stored" | grep -v -- --unsigned && ! grep "^local " "$S/stored" | grep -- --unsigned'
-printf 'local b.test.ts\nemi b.test.ts\ncachyos b.test.ts\n' >"$S/rules"; out=$S/run7r; node "$SU" "$S/tree" "$out" --stored 2>/dev/null; rc7=$?; : >"$S/rules"
+printf 'local b.test.ts\neve b.test.ts\ncascade b.test.ts\n' >"$S/rules"; out=$S/run7r; node "$SU" "$S/tree" "$out" --stored 2>/dev/null; rc7=$?; : >"$S/rules"
 check "stored: a red file still ends the run at 1, named in the log" '[ "$rc7" = 1 ] && grep -q "FAIL  |unit| b.test.ts" "$out/tests.log"'
 : >"$S/stored"; node "$SU" "$S/tree" "$S/run8" --record --stored 2>"$S/run8.err"; rc8=$?
 check "a recording run refuses the store" '[ "$rc8" = 64 ] && grep -q "cannot be --stored" "$S/run8.err" && [ ! -s "$S/stored" ]'
 
 # 9. The table's last column: a host marked `forks` runs its batches in worker processes, the others keep the project's
-# pool, and a word nobody knows keeps it too and is named. Which hosts get a batch is a race, so one run has emi alone.
+# pool, and a word nobody knows keeps it too and is named. Which hosts get a batch is a race, so one run has eve alone.
 cp "$S/hosts.tsv" "$S/hosts.plain"
-printf 'me local 22 10 4 4.8\nemi emi@emi 2222 16 2 1.2 forks\ncachyos me@cachyos 22 12 2 1.0 fork\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9; run "$out"
-check "one host marked forks: no other host gets the flag, every file ran once" 'all && grep -q default "$S/pools" && ! grep -qxE "local|cachyos|emi default" "$S/pools"'
-check "an unknown pool is named, a known one is not" 'grep -q " cachyos pool fork unknown, threads used;" "$out/shards.note" && ! grep -q "emi pool" "$out/shards.note"'
-: >"$S/pools"; out=$S/run9b; export SHARD_EXCLUDE="me|cachyos"; run "$out"; unset SHARD_EXCLUDE
-check "that host alone: every batch gets the flag" 'all && [ "$(sort -u "$S/pools")" = emi ]'
-: >"$S/stored"; export SHARD_EXCLUDE="me|cachyos"; node "$SU" "$S/tree" "$S/run9s" --stored 2>/dev/null; rc9=$?; unset SHARD_EXCLUDE
+printf 'me local 22 10 4 4.8\neve eve@eve 2222 16 2 1.2 forks\ncascade me@cascade 22 12 2 1.0 fork\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9; run "$out"
+check "one host marked forks: no other host gets the flag, every file ran once" 'all && grep -q default "$S/pools" && ! grep -qxE "local|cascade|eve default" "$S/pools"'
+check "an unknown pool is named, a known one is not" 'grep -q " cascade pool fork unknown, threads used;" "$out/shards.note" && ! grep -q "eve pool" "$out/shards.note"'
+: >"$S/pools"; out=$S/run9b; export SHARD_EXCLUDE="me|cascade"; run "$out"; unset SHARD_EXCLUDE
+check "that host alone: every batch gets the flag" 'all && [ "$(sort -u "$S/pools")" = eve ]'
+: >"$S/stored"; export SHARD_EXCLUDE="me|cascade"; node "$SU" "$S/tree" "$S/run9s" --stored 2>/dev/null; rc9=$?; unset SHARD_EXCLUDE
 check "a gate's stored run tells the store's entry the pool too" '[ "$rc9" = 0 ] && [ -s "$S/stored" ] && ! grep -v -- "--pool=forks" "$S/stored"'
-printf 'me local 22 10 4 4.8 forks\nemi emi@emi 2222 16 2 1.2\ncachyos me@cachyos 22 12 2 1.0\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9c; run "$out"
-check "this host marked forks: its own batches get the flag, no other does" 'all && grep -qx local "$S/pools" && ! grep -qxE "emi|cachyos|local default" "$S/pools"'
+printf 'me local 22 10 4 4.8 forks\neve eve@eve 2222 16 2 1.2\ncascade me@cascade 22 12 2 1.0\n' >"$S/hosts.tsv"; : >"$S/pools"; out=$S/run9c; run "$out"
+check "this host marked forks: its own batches get the flag, no other does" 'all && grep -qx local "$S/pools" && ! grep -qxE "eve|cascade|local default" "$S/pools"'
 cp "$S/hosts.plain" "$S/hosts.tsv"
 
 echo "pass=$pass fail=$fail"

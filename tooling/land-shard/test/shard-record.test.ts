@@ -54,7 +54,7 @@ describe('shard record merge', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  // 2026-12-23: the table gave emi the reference's speed where it was 2.4 times faster, and the record lost half its seconds.
+  // 2026-12-23: the table gave eve the reference's speed where it was 2.4 times faster, and the record lost half its seconds.
   it.effect('a file costs the same whichever host ran it: the speed is measured on its share of the run, not read from the table', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

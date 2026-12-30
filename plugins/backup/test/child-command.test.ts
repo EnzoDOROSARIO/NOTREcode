@@ -55,11 +55,11 @@ describe('how this build starts one of its children', () => {
       Child.command({
         source: '/repo/plugins/backup/src/check-archive-main.ts',
         sourceExists: false,
-        execPath: '/home/alex/.notrecode/bin/notre',
+        execPath: '/home/alan/.notrecode/bin/notre',
         script: '/$bunfs/root/notre',
         entry: Child.check,
       }),
-      { execPath: '/home/alex/.notrecode/bin/notre', args: ['__check-archive'] },
+      { execPath: '/home/alan/.notrecode/bin/notre', args: ['__check-archive'] },
     )
   })
 
@@ -96,7 +96,7 @@ describe('how this build starts one of its children', () => {
       assert.deepStrictEqual(fromSource?.execPath, '/usr/bin/node')
       // The same reader from a bundle: nothing sits beside the chunk, so the running binary re-enters itself.
       assert.deepStrictEqual(
-        (yield* Child.of({ entry: Child.check, execPath: '/home/alex/.notrecode/bin/notre', script: '/$bunfs/root/notre', moduleUrl: chunkUrl }))?.args,
+        (yield* Child.of({ entry: Child.check, execPath: '/home/alan/.notrecode/bin/notre', script: '/$bunfs/root/notre', moduleUrl: chunkUrl }))?.args,
         ['__check-archive'],
       )
       assert.deepStrictEqual(
@@ -107,7 +107,7 @@ describe('how this build starts one of its children', () => {
     }).pipe(Effect.provide(node)))
 
   it('a child’s own arguments drop the hidden command a bundle re-enters it with', () => {
-    const args = ['__backup', '/home/alex/.notrecode', '/home/alex/.notrecode/data', 'notrecode.sqlite']
+    const args = ['__backup', '/home/alan/.notrecode', '/home/alan/.notrecode/data', 'notrecode.sqlite']
     assert.deepStrictEqual(Child.args({ args, entry: Child.backup }), args.slice(1), 'the bundle path carries its own name')
     assert.deepStrictEqual(Child.args({ args: args.slice(1), entry: Child.backup }), args.slice(1), 'the source path carries the arguments alone')
   })

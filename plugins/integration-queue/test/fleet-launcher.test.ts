@@ -25,7 +25,7 @@ const conf = [
   'repo=/srv/fleet/landq/git',
   'stats_cmd=ssh\\ -n\\ m1\\ \\"cd\\ /x\\ \\&\\&\\ node\\ gates-main.ts\\ stats\\"',
   "retake_main=ssh\\ m1\\ \\'cd\\ ~/fleet\\ \\&\\&\\ PATH=\\$PATH:/opt/bin\\ nohup\\ bash\\ retake.sh\\ \\&\\'",
-  'never=wsl-box\\ emi',
+  'never=wsl-box\\ eve',
   'origin=git@example.com:o/r.git',
   'host m1,config=/m1/lander.conf,cmd=bash /m1/bin/land-git.sh',
   'host wsl-box,ssh=wsl,config=/w/lander.conf,cmd=bash /w/land-git.sh',
@@ -48,7 +48,7 @@ describe('fleet launcher config', () => {
   it('reads the printf %q values and keeps the host order', () => {
     const config = configOf(conf)
     assert.deepStrictEqual(config.landers, ['m1', 'wsl-box', 'cachy'])
-    assert.deepStrictEqual(config.never, ['wsl-box', 'emi'])
+    assert.deepStrictEqual(config.never, ['wsl-box', 'eve'])
     assert.deepStrictEqual(config.limits.lanes, 2)
     assert.deepStrictEqual(configOf(`${conf}\nlanes=3`).limits.lanes, 3)
     assert.deepStrictEqual(configOf(`${conf}\nlanes=0`).limits.lanes, 2)
@@ -551,7 +551,7 @@ describe('fleet launcher lane-2 auto-deploy', () => {
     ),
   )
 
-  // Planted fault: reading "unreachable" as an outdated script sends an install to a host that is off (emi-wsl, 2026-12-24).
+  // Planted fault: reading "unreachable" as an outdated script sends an install to a host that is off (eve-wsl, 2026-12-24).
   it.effect('skips a lander that does not answer, says so on the line, and lands on the next one', () =>
     run(
       Effect.gen(function* () {

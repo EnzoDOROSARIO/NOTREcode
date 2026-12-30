@@ -55,7 +55,7 @@ const script = <E>(ledger: {
   Effect.gen(function* () {
     yield* ledger.enqueue('l-alpha', 'thread-t1')
     yield* ledger.enqueue('l-beta', 'lead')
-    yield* ledger.append(1, 'l-alpha', 'running', 'batch of 1 on cachyos (lane 2)\twith a tab')
+    yield* ledger.append(1, 'l-alpha', 'running', 'batch of 1 on cascade (lane 2)\twith a tab')
     yield* ledger.note({ seq: 1, branch: 'l-alpha', detail: 'handed over to consumer m4:42' })
     yield* ledger.append(1, 'l-alpha', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')
     yield* ledger.cancel('l-beta', 'astahmer')

@@ -216,7 +216,7 @@ describe('fleet push', () => {
       Effect.gen(function* () {
         const { run, root, queue, lander, sha, earlierRepo, originMain, own, push } = yield* fixture
         // The consumer's repo speaks protocol 0, as an ssh fetch can: there a clone without allowAnySHA1InWant refuses any
-        // sha no ref names (2026-12-22: #2925 READY on cachyos, then `_lander` moved to the next bisection gate).
+        // sha no ref names (2026-12-22: #2925 READY on cascade, then `_lander` moved to the next bisection gate).
         yield* earlierRepo
         yield* run(root, ['--git-dir', `${queue}/git`, 'config', 'protocol.version', '0'])
         yield* run(lander, ['config', 'uploadpack.allowAnySHA1InWant', 'false'])

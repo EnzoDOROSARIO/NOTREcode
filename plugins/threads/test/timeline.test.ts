@@ -380,10 +380,10 @@ describe('timeline', () => {
     const alice = { id: 'alice', kind: 'human', installation: null } as const
     const names = new Map<string, AuthorName>([
       ['agent:auditor', { name: 'Auditor', kind: 'agent', initials: 'AU', color: 'cobalt' }],
-      ['alice', { name: 'Alex', kind: 'human', initials: 'AL', color: 'ink' }],
+      ['alice', { name: 'Alan', kind: 'human', initials: 'AL', color: 'ink' }],
     ])
     const [item] = rows(input({ messages: [message(1, auditor, [{ _tag: 'Text', text: 'Checked.' }], [alice])], names }))
-    assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alex')
+    assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alan')
   })
 
   it('names the people a co-typed message records beside its author, "you" for me, and leaves the words alone (M41)', () => {

@@ -7,7 +7,7 @@ import { accountsAdd, accountsList } from '../src/contracts.ts'
 import { accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel } from './harness.ts'
 
-const owner: Participant = { id: 'alex', kind: 'human' }
+const owner: Participant = { id: 'alan', kind: 'human' }
 const as = (participant: Participant, scope: Invocation['scope'] = {}) => withInvocation({ participant, scope, correlationId: 'spending' })
 const ownerCredential = Effect.provideService(CallerOwner, true)
 

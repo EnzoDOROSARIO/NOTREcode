@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 /**
  * Whether this host's PATH can run `jq`, read once at collection time. The lane picker shells every JSON reading through
  * `jq` and its own guard names the install step (exit 2) on an image without it; the GitHub and CircleCI images ship it,
- * while a fleet shard host may not (emi-wsl has none), where the lane tests say so and skip instead of turning a whole
+ * while a fleet shard host may not (eve-wsl has none), where the lane tests say so and skip instead of turning a whole
  * unit project red. `false` keeps the tests running, a string is the reason `describe.skipIf` prints.
  */
 export const jqAbsent = await Effect.runPromise(

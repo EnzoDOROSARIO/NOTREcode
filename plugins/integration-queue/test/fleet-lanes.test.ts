@@ -271,7 +271,7 @@ describe('fleet lanes', () => {
     ),
   )
 
-  it.effect('a down mark past LANDQ_DOWN_TTL no longer holds a lander out: its probe decides, so m1-perso is not skipped all day', () =>
+  it.effect('a down mark past LANDQ_DOWN_TTL no longer holds a lander out: its probe decides, so m1-prime is not skipped all day', () =>
     run(
       Effect.gen(function* () {
         const { lanes, write, asked } = yield* fixture({ landed: 'a\n' })

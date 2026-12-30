@@ -114,11 +114,11 @@ describe('fleet verdicts', () => {
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const output = `HOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos b.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc123 gate ${'z'.repeat(400)}\n`
+        const output = `HOST_RED m1 cascade a.test.ts > holds\nHOST_RED m1 cascade a.test.ts > holds\nHOST_RED m1 cascade b.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc123 gate ${'z'.repeat(400)}\n`
         yield* verdicts.record({ output, lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'm1' })
         const [row = ''] = yield* events(1)
         assert.isTrue(row.startsWith('pushed abc123 gate z'))
-        assert.isTrue(row.endsWith('; HOST RED 2 fails alone on m1, passes on cachyos: a.test.ts > holds'))
+        assert.isTrue(row.endsWith('; HOST RED 2 fails alone on m1, passes on cascade: a.test.ts > holds'))
         assert.strictEqual(row.length, 'pushed '.length + 300)
       }),
     ),
@@ -177,16 +177,16 @@ describe('fleet verdicts', () => {
         const file = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-reds-' })}/main-red.log`
         const tell = (output: string) => tellHostReds({ output, notify: Option.some(file) })
         yield* fs.writeFileString(file, '12:59 MAIN-RED a.test.ts > holds after 23722530f793\n')
-        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc\n')
-        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\nHOST_RED m1 cachyos a.test.ts > holds twice\n')
+        yield* tell('HOST_RED m1 cascade a.test.ts > holds\nVERDICT agent-imp-l-a PUSHED abc\n')
+        yield* tell('HOST_RED m1 cascade a.test.ts > holds\nHOST_RED m1 cascade a.test.ts > holds twice\n')
         yield* tell('VERDICT agent-imp-l-a PUSHED abc\n')
         yield* TestClock.setTime(Date.parse('2026-12-24T09:00:00'))
-        yield* tell('HOST_RED m1 cachyos a.test.ts > holds\n')
+        yield* tell('HOST_RED m1 cascade a.test.ts > holds\n')
         assert.deepStrictEqual((yield* fs.readFileString(file)).split('\n'), [
           '12:59 MAIN-RED a.test.ts > holds after 23722530f793',
-          '13:05 MAIN-RED (host m1) a.test.ts > holds passes on cachyos, 2026-12-23',
-          '13:05 MAIN-RED (host m1) a.test.ts > holds twice passes on cachyos, 2026-12-23',
-          '09:00 MAIN-RED (host m1) a.test.ts > holds passes on cachyos, 2026-12-24',
+          '13:05 MAIN-RED (host m1) a.test.ts > holds passes on cascade, 2026-12-23',
+          '13:05 MAIN-RED (host m1) a.test.ts > holds twice passes on cascade, 2026-12-23',
+          '09:00 MAIN-RED (host m1) a.test.ts > holds passes on cascade, 2026-12-24',
           '',
         ])
       }),
@@ -307,7 +307,7 @@ describe('fleet verdicts', () => {
           lines: lines.slice(0, 1),
           pushWhy: '',
           over: '',
-          lander: 'emi',
+          lander: 'eve',
         })
         yield* failed
         yield* failed
@@ -317,7 +317,7 @@ describe('fleet verdicts', () => {
           Array.flatten(Array.makeBy(3, () => ['host-failed spare lander: ssh 255', 'queued requeued after a spare lander failed'])),
         )
         const over = 'gate over its 600 s budget, ran out of time at step system 560s, after landing what it had'
-        yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'emi' })
+        yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'eve' })
         assert.deepStrictEqual(yield* events(2), [`host-failed spare lander: ${over}`, 'queued requeued after a spare lander failed'])
         const { verdicts: main, events: after } = yield* fixture(false)
         yield* main.record({ output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n', lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })

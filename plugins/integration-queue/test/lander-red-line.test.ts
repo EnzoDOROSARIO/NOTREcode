@@ -56,10 +56,10 @@ describe('LanderRedLine', () => {
         mainReds: ['m.test.ts > n'],
         newIds: ['a.test.ts > b'],
         flaky: ['f.test.ts > g'],
-        rerunWhere: 'cachyos',
+        rerunWhere: 'cascade',
         shadow: 'refuse 1',
       }),
-      'reds new=1 already-red-on-main=1 flaky=1; first new: a.test.ts > b; reran alone on cachyos; flake-shadow refuse 1',
+      'reds new=1 already-red-on-main=1 flaky=1; first new: a.test.ts > b; reran alone on cascade; flake-shadow refuse 1',
     )
   })
 
@@ -144,11 +144,11 @@ describe('LanderRedLine', () => {
       yield* fs.writeFileString(path.join(root, 'tests.rc'), '1\n')
       yield* fs.writeFileString(path.join(root, 'tests.failing'), 'a.test.ts > b\n')
       yield* fs.writeFileString(path.join(root, 'tests.new'), 'a.test.ts > b\n')
-      yield* fs.writeFileString(path.join(root, 'tests.rerunwhere'), 'RERAN emi\n')
+      yield* fs.writeFileString(path.join(root, 'tests.rerunwhere'), 'RERAN eve\n')
       const child = yield* spawner.spawn(ChildProcess.make('node', [main, 'red-line', 'tests', root], { stdin: 'ignore' }))
       const [printed, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
       assert.strictEqual(code, 0)
-      assert.strictEqual(printed, 'reds new=1 already-red-on-main=0 flaky=0; first new: a.test.ts > b; reran alone on emi\n')
+      assert.strictEqual(printed, 'reds new=1 already-red-on-main=0 flaky=0; first new: a.test.ts > b; reran alone on eve\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

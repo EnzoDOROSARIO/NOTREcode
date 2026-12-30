@@ -7,17 +7,17 @@ describe('a host the fleet holds back takes no test run', () => {
   it('leaves out the workers the live roster holds paused, by fleet host or by name, and says why', () => {
     // What `HostRoster.heldIn` reads from the live roster (plugins/fleet/test/host-roster.test.ts proves the decode).
     const held = [
-      { id: 'emi-fixe', name: 'emi-fixe', why: { _tag: 'paused', until: null } },
-      { id: 'cachyos', name: 'cachyos', why: { _tag: 'paused', until: now + 30 * 60_000 } },
+      { id: 'eve-fixe', name: 'eve-fixe', why: { _tag: 'paused', until: null } },
+      { id: 'cascade', name: 'cascade', why: { _tag: 'paused', until: now + 30 * 60_000 } },
       { id: 'spare-mac', name: '', why: { _tag: 'hours', words: 'Allowed 00:00–08:00' } },
     ] as const
     const parsed = parseWorkersFile(
       JSON.stringify({
         workers: [
-          { name: 'emi', ssh: 'emi-wsl', host: 'emi-fixe' },
-          { name: 'cachyos', ssh: 'cachyos-lan' },
+          { name: 'eve', ssh: 'eve-wsl', host: 'eve-fixe' },
+          { name: 'cascade', ssh: 'cascade-lan' },
           { name: 'spare-mac', ssh: 'spare-mac' },
-          { name: 'm1', ssh: 'm1-perso', host: 'm1-perso' },
+          { name: 'm1', ssh: 'm1-prime', host: 'm1-prime' },
         ],
       }),
     )
@@ -31,8 +31,8 @@ describe('a host the fleet holds back takes no test run', () => {
       'an unpaused host keeps its runs',
     )
     assert.deepEqual(result.skipped, [
-      { workerId: 'emi', message: 'fleet host emi-fixe is paused (until resumed); `notre fleet resume emi-fixe` lets runs in' },
-      { workerId: 'cachyos', message: 'fleet host cachyos is paused (30 min left); `notre fleet resume cachyos` lets runs in' },
+      { workerId: 'eve', message: 'fleet host eve-fixe is paused (until resumed); `notre fleet resume eve-fixe` lets runs in' },
+      { workerId: 'cascade', message: 'fleet host cascade is paused (30 min left); `notre fleet resume cascade` lets runs in' },
       {
         workerId: 'spare-mac',
         message:
@@ -42,7 +42,7 @@ describe('a host the fleet holds back takes no test run', () => {
   })
 
   it('keeps every worker when the roster holds nothing back', () => {
-    const workers = [{ workerId: 'emi', sshTarget: 'emi-wsl' }]
+    const workers = [{ workerId: 'eve', sshTarget: 'eve-wsl' }]
     assert.deepEqual(withoutHeld({ workers, held: [], now }).kept, workers)
   })
 })

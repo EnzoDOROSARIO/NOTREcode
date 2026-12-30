@@ -28,7 +28,7 @@ const thread = 'by=thread-5a6693d2'
 /** The three attempts the owner named, retried by one thread, each queued minutes after the one before it refused. */
 const seams = [
   event(100, '2026-12-22 12:29:01', 'l-comp-4c-seams-rest-3', 'queued', thread),
-  event(101, '2026-12-22 12:31:52', 'l-comp-4c-seams-rest-3', 'running', 'batch of 4 on m1-perso (lane 1)'),
+  event(101, '2026-12-22 12:31:52', 'l-comp-4c-seams-rest-3', 'running', 'batch of 4 on m1-prime (lane 1)'),
   event(102, '2026-12-22 12:53:10', 'l-comp-4c-seams-rest-3', 'refused', 'NOT_PUSHED gate=tests reds=tests'),
   event(103, '2026-12-22 12:59:09', 'l-comp-4c-seams-rest-4', 'queued', thread),
   event(104, '2026-12-22 13:03:12', 'l-comp-4c-seams-rest-4', 'refused', 'NOT_PUSHED gate=tests reds=tests'),
@@ -81,7 +81,7 @@ describe('a refusal still asks for attention only while somebody could act on it
       event(200, '2026-12-22 09:00:00', 'l-main-green-18', 'queued', thread),
       event(201, '2026-12-22 09:20:00', 'l-main-green-18', 'refused', 'NOT_PUSHED gate=tests'),
       event(202, '2026-12-22 10:00:00', 'l-main-green-19', 'queued', thread),
-      event(203, '2026-12-22 10:30:00', 'l-main-green-19', 'running', 'batch of 1 on m1-perso (lane 1)'),
+      event(203, '2026-12-22 10:30:00', 'l-main-green-19', 'running', 'batch of 1 on m1-prime (lane 1)'),
     ]
     const attention = attentionOf(events)
 

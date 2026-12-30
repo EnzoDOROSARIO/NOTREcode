@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ People · 4 ─────────────────────────────────────────────────────────────┐ │
-│ │ › ● Alex      human · seen here · no nickname · set here                 │ │
+│ │ › ● Alan      human · seen here · no nickname · set here                 │ │
 │ │   ▸ Captain   agent · seen here · nicknamed Captain · your nickname      │ │
 │ │   ▫ Phone     device · seen here · no nickname · set here                │ │
 │ │   ▸ librarian agent · seen here · no nickname · default name             │ │

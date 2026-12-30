@@ -30,7 +30,7 @@ describe('landing store (local ledger)', () => {
         const { store, ledger } = yield* fixture
         for (const branch of ['a', 'b', 'c']) yield* store.enqueue({ branch, by: 'me' })
         const one = yield* store.claim({ host: 'm1', max: 2, leaseMillis: 60_000 })
-        const two = yield* store.claim({ host: 'cachyos', max: 2, leaseMillis: 60_000 })
+        const two = yield* store.claim({ host: 'cascade', max: 2, leaseMillis: 60_000 })
         const none = yield* store.claim({ host: 'm1', max: 2, leaseMillis: 60_000 })
         assert.deepStrictEqual(one._tag === 'Claimed' ? [one.lease, one.lines.map(line => line.branch)] : one, ['L1', ['a', 'b']])
         assert.deepStrictEqual(two._tag === 'Claimed' ? [two.lease, two.lines.map(line => line.branch)] : two, ['L2', ['c']])
@@ -38,7 +38,7 @@ describe('landing store (local ledger)', () => {
         const rows = yield* ledger
         assert.deepStrictEqual(
           rows.filter(row => row.state === 'running').map(row => `${row.branch} ${row.detail}`),
-          ['a batch of 2 on m1 (lease L1)', 'b batch of 2 on m1 (lease L1)', 'c batch of 1 on cachyos (lease L2)'],
+          ['a batch of 2 on m1 (lease L1)', 'b batch of 2 on m1 (lease L1)', 'c batch of 1 on cascade (lease L2)'],
         )
       }),
     ),
@@ -50,7 +50,7 @@ describe('landing store (local ledger)', () => {
         const { store } = yield* fixture
         for (const branch of ['a', 'b', 'c', 'd']) yield* store.enqueue({ branch, by: 'me' })
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000, seqs: [2] })
-        const partial = yield* store.claim({ host: 'cachyos', max: 8, leaseMillis: 60_000, seqs: [3, 2, 1] })
+        const partial = yield* store.claim({ host: 'cascade', max: 8, leaseMillis: 60_000, seqs: [3, 2, 1] })
         assert.deepStrictEqual(partial._tag === 'Claimed' ? partial.lines.map(line => line.seq) : partial, [1, 3])
       }),
     ),
@@ -73,15 +73,15 @@ describe('landing store (local ledger)', () => {
         yield* store.enqueue({ branch: 'a', by: 'me' })
         yield* store.enqueue({ branch: 'b', by: 'me' })
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
-        yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
+        yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 60_000 })
         const first = yield* store.pushTurn({ lease: 'L1', host: 'm1' })
-        const busy = yield* store.pushTurn({ lease: 'L2', host: 'cachyos' })
+        const busy = yield* store.pushTurn({ lease: 'L2', host: 'cascade' })
         assert.deepStrictEqual(first, { _tag: 'Granted', fence: 1 })
         assert.deepStrictEqual(busy, { _tag: 'Busy', lease: 'L1', host: 'm1' })
         assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED abc' }], fence: 1 }), {
           _tag: 'Settled',
         })
-        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
+        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'Granted', fence: 2 })
       }),
     ),
   )
@@ -94,15 +94,15 @@ describe('landing store (local ledger)', () => {
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 1_000 })
         yield* store.pushTurn({ lease: 'L1', host: 'm1' })
         yield* TestClock.adjust(1_001)
-        const retaken = yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
+        const retaken = yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 60_000 })
         assert.deepStrictEqual(retaken._tag === 'Claimed' ? [retaken.lease, retaken.lines.map(line => line.branch)] : retaken, ['L2', ['a']])
         assert.deepStrictEqual(yield* store.renew({ lease: 'L1', host: 'm1', leaseMillis: 60_000 }), { _tag: 'Lost' })
         assert.deepStrictEqual(yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED x' }], fence: 1 }), {
           _tag: 'Lost',
         })
         // The expired holder's turn went with its lease: the new holder gets the next fence, never the old one.
-        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
-        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED y' }], fence: 1 }), {
+        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'Granted', fence: 2 })
+        assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cascade', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED y' }], fence: 1 }), {
           _tag: 'Fenced',
           fence: 2,
         })
@@ -124,7 +124,7 @@ describe('landing store (local ledger)', () => {
         yield* TestClock.adjust(900)
         assert.strictEqual((yield* store.renew({ lease: 'L1', host: 'm1', leaseMillis: 1_000 }))._tag, 'Renewed')
         yield* TestClock.adjust(900)
-        assert.strictEqual((yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 1_000 }))._tag, 'Empty')
+        assert.strictEqual((yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 1_000 }))._tag, 'Empty')
       }),
     ),
   )
@@ -136,13 +136,13 @@ describe('landing store (local ledger)', () => {
         yield* store.enqueue({ branch: 'a', by: 'me' })
         yield* store.enqueue({ branch: 'b', by: 'me' })
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
-        yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
+        yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 60_000 })
         yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'refused', detail: 'NOT_PUSHED gate=lint' }] })
-        yield* store.settle({ lease: 'L2', host: 'cachyos', rows: [{ seq: 2, state: 'host-failed', detail: 'ssh timeout' }] })
+        yield* store.settle({ lease: 'L2', host: 'cascade', rows: [{ seq: 2, state: 'host-failed', detail: 'ssh timeout' }] })
         const snapshot = yield* store.snapshot
         assert.deepStrictEqual(
           snapshot.lines.map(line => [line.branch, line.state, line.detail]),
-          [['b', 'queued', 'requeued: cachyos failed: ssh timeout']],
+          [['b', 'queued', 'requeued: cascade failed: ssh timeout']],
         )
         assert.deepStrictEqual(snapshot.leases, [])
         assert.strictEqual((yield* store.enqueue({ branch: 'a', by: 'me' }))._tag, 'Queued')
@@ -198,11 +198,11 @@ describe('landing store (local ledger)', () => {
         const { store } = yield* fixture
         for (const branch of ['a', 'b']) yield* store.enqueue({ branch, by: 'me' })
         yield* store.claim({ host: 'm1', max: 1, leaseMillis: 60_000 })
-        yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 60_000 })
+        yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 60_000 })
         yield* store.pushTurn({ lease: 'L1', host: 'm1' })
-        assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'NotHeld' }, 'only the holder gives it back')
+        assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'NotHeld' }, 'only the holder gives it back')
         assert.deepStrictEqual(yield* store.releaseTurn({ lease: 'L1', host: 'm1' }), { _tag: 'Released' })
-        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
+        assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'Granted', fence: 2 })
         const late = yield* store.settle({ lease: 'L1', host: 'm1', rows: [{ seq: 1, state: 'pushed', detail: 'PUSHED abc' }], fence: 1 })
         assert.deepStrictEqual(late, { _tag: 'Fenced', fence: 2 })
         assert.strictEqual((yield* store.renew({ lease: 'L1', host: 'm1', leaseMillis: 60_000 }))._tag, 'Renewed', 'the batch keeps its lease')
@@ -262,7 +262,7 @@ describe('landing store (local ledger)', () => {
           '7\t2026-12-20 10:00:00\tx\tqueued\tby=me\n7\t2026-12-20 10:01:00\tx\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n',
         )
         yield* TestClock.adjust(86_400_000)
-        assert.strictEqual((yield* store.claim({ host: 'cachyos', max: 1, leaseMillis: 1_000 }))._tag, 'Empty')
+        assert.strictEqual((yield* store.claim({ host: 'cascade', max: 1, leaseMillis: 1_000 }))._tag, 'Empty')
         assert.deepStrictEqual(yield* store.enqueue({ branch: 'y', by: 'me' }), { _tag: 'Queued', seq: 8 })
         assert.deepStrictEqual(yield* store.cancel({ key: 'x', by: 'me' }), { _tag: 'Running', seq: 7 })
       }),

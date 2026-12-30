@@ -5,7 +5,7 @@ import { live } from './cluster.ts'
 
 /**
  * A coordinator a tailnet access rule hides looks like a dead port from the worker. The hint has to name the rule and the
- * exact host and port, not only "start the coordinator again": emi-fixe's worker was diagnosed as an outbound network fault
+ * exact host and port, not only "start the coordinator again": eve-fixe's worker was diagnosed as an outbound network fault
  * while the coordinator ran and the tailnet admitted it on one port only (2026-12-19).
  */
 describe('worker dial failure', () => {

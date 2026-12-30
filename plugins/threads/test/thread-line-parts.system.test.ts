@@ -253,7 +253,7 @@ describe('web: the bands and a late card above the composer', () => {
             assert.isAtMost(Math.abs(movement.bandRowMovedAcross ?? 0), 1, 'the drawn band rows keep their place across the line when the card joins')
             assert.strictEqual(movement.probeMoved, 0, 'the last message does not move when the card joins')
           } else {
-            // Measured on cachyos (run f482f0d31aa5ff40): no message moves when the line appears, at the bottom or scrolled up.
+            // Measured on cascade (run f482f0d31aa5ff40): no message moves when the line appears, at the bottom or scrolled up.
             // The picture shows the reason here: the answer ends about 100 px above the composer, so the line takes free space.
             // A conversation that fills that space is not measured by this test.
             assert.strictEqual(movement.probeMoved, 0, 'a message the reader sees does not move when the line appears')

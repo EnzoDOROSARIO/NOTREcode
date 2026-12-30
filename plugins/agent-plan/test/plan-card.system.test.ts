@@ -43,7 +43,7 @@ describe('web: plan card', () => {
           const durations = [121000, 1129000, 569000, 1166000]
           const steps = [
             'Recover progress and inspect surviving visual and test artifacts',
-            'Validate graph behavior and capture demo on cachyos',
+            'Validate graph behavior and capture demo on cascade',
             'Obtain visual council verdict',
             'Queue green revision and verify landing',
           ].map((content, index) => ({

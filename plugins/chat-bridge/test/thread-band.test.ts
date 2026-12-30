@@ -4,7 +4,7 @@ import { chatBridgeBand } from '../src/ui-metadata.ts'
 
 /** The bridge's card folds into the thread's one line (plans/work/web-thread-ux.md RM-8): what it says there. */
 describe('the chat bridge’s band', () => {
-  const pause = { pausedBy: 'alex' }
+  const pause = { pausedBy: 'alan' }
   const said = (offer: { readonly count: number } | null, paused: typeof pause | null) => {
     const view = ThreadBands.view(chatBridgeBand, { offer, pause: paused })
     return view === null ? null : [view.state, view.text]

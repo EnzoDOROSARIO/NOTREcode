@@ -106,7 +106,7 @@ describe('the thread row hover card lines', () => {
         subagents: 2,
         jobs: 1,
         model: 'opencode-go/deepseek-v4.1-flash',
-        account: 'opencode-go-mathias',
+        account: 'opencode-go-maxwell',
       }),
       machine: '',
       offline: false,
@@ -118,7 +118,7 @@ describe('the thread row hover card lines', () => {
     assert.deepStrictEqual(parts(lines), {
       state: 'Running · Using fs.read · 5s',
       children: '2 subagents · 1 job running',
-      model: 'deepseek-v4.1-flash · opencode-go-mathias',
+      model: 'deepseek-v4.1-flash · opencode-go-maxwell',
       where: 'notrecode',
       usage: '2 turns · 5 steps · ≈$0.42 · 12K tok · 81% cached',
     })

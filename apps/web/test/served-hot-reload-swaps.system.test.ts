@@ -9,7 +9,7 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
     // Breaker finding P3 (verification/bench/hmr/README.md): every web view swap left one more `<link rel=modulepreload>` in the
     // head (30 swaps: 204 → 235 links, +1 per swap; ten swaps show it as +9): Vite's preload helper links each new chunk and nothing ever removes
     // an older build's hint. The old view's listeners are not leaked (the registry unmounts it); the chunk heap a swap keeps
-    // is what a browser never unloads for an ES module, and a reload reclaims it. Measured on cachyos (2026-12-23), 40 swaps:
+    // is what a browser never unloads for an ES module, and a reload reclaims it. Measured on cascade (2026-12-23), 40 swaps:
     // 24.6 MB after the first, 28.7 after 5, 32.8 after 10, 41.6 after 20, 58.6 after 40, so 0.87 MB per swap, for two
     // chunks imported afresh per build (this view's 277 KB, the 49 KB table) and no fiber, element or listener more.
     // Importing the view's chunk again without drawing it costs 0.33 MB; compiled code is 0.58 MB of a swap. The stated
@@ -77,7 +77,7 @@ describe('notre serve --hot: repeated web view swaps stay bounded', () => {
           assert.strictEqual(loads, 0, 'the page never reloaded')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice[data-status="update"]').count()), 0, 'no Reload to update prompt')
         }).pipe(Effect.scoped),
-      // The --hot server's first full web build and ten rebuilds (~30 s each on emi), each waited on before the next save.
+      // The --hot server's first full web build and ten rebuilds (~30 s each on eve), each waited on before the next save.
       600_000,
     )
   })

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { makeSaved, type ResetSession, type Seen } from '../src/saved.ts'
 
-const signIn = { account: 'emi', identity: 'signed-in' }
+const signIn = { account: 'eve', identity: 'signed-in' }
 const target = { ...signIn, credit: 'a7' }
 const on = { ...signIn, enabled: true, minutes: 5 } as const
 const quiet: Seen = { limit: 100, refusedUntil: null, news: 'none' }

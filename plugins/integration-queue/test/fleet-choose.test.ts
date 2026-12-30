@@ -7,7 +7,7 @@ import { choosePass, ChooseRules, DownRules, SpareRules } from '../src/landing-c
  */
 const input = {
   landers: ['host-a', 'host-b', 'local'],
-  never: ['emi'],
+  never: ['eve'],
   exclude: [],
   affinity: Option.none<string>(),
   allowDrift: false,
@@ -44,7 +44,7 @@ describe('fleet choose', () => {
   it('puts the refusing lander first and never lists local', () => {
     assert.deepStrictEqual(ChooseRules.order(['host-a', 'host-b', 'local'], Option.some('host-b')), ['host-b', 'host-a'])
     assert.deepStrictEqual(ChooseRules.order(['host-a', 'local'], Option.some('local')), ['host-a'])
-    assert.deepStrictEqual(ChooseRules.order(['host-a', 'host-b'], Option.some('emi')), ['host-a', 'host-b'])
+    assert.deepStrictEqual(ChooseRules.order(['host-a', 'host-b'], Option.some('eve')), ['host-a', 'host-b'])
   })
 
   it.effect('takes the first candidate that can land and names every skip in order', () =>
@@ -70,8 +70,8 @@ describe('fleet choose', () => {
       assert.deepStrictEqual(stale.lander, Option.some('host-a'))
       const lane = yield* choosePass({ ...input, requireIdle: true, exclude: ['host-a'] }, checks({ busy: ['host-b'] }).checks)
       assert.deepStrictEqual(lane.skips, ['host-a (holds the other lane)', 'host-b (busy with a gate)'])
-      const probed = yield* choosePass({ ...input, landers: ['emi', 'host-a'] }, checks({ probe: { 'host-a': 'unreachable' } }).checks)
-      assert.deepStrictEqual(probed, { lander: Option.none(), skips: ['emi (never-lands)', 'host-a (unreachable)'] })
+      const probed = yield* choosePass({ ...input, landers: ['eve', 'host-a'] }, checks({ probe: { 'host-a': 'unreachable' } }).checks)
+      assert.deepStrictEqual(probed, { lander: Option.none(), skips: ['eve (never-lands)', 'host-a (unreachable)'] })
     }),
   )
 
@@ -79,7 +79,7 @@ describe('fleet choose', () => {
     const mark = '1797491057 ssh 255\n'
     assert.isTrue(DownRules.holds(mark, 1797491057 + 299, 300))
     assert.isFalse(DownRules.holds(mark, 1797491057 + 300, 300))
-    assert.isFalse(DownRules.holds(mark, 1797514695, 300), 'the m1-perso mark of 2026-12-17, six hours on')
+    assert.isFalse(DownRules.holds(mark, 1797514695, 300), 'the m1-prime mark of 2026-12-17, six hours on')
     assert.isFalse(DownRules.holds('garbage', 1797491057, 300))
   })
 
@@ -92,7 +92,7 @@ describe('fleet choose', () => {
 
   it('counts a spare lander failures inside 24 h only, so a second crash a day later does not disable it', () => {
     const now = 1797800000
-    assert.strictEqual(SpareRules.recent(`${String(now - 3600)} lander emi answered nothing (ssh 255)\n`, now), 1)
+    assert.strictEqual(SpareRules.recent(`${String(now - 3600)} lander eve answered nothing (ssh 255)\n`, now), 1)
     assert.strictEqual(SpareRules.recent(`${String(now - 90_000)} old\n${String(now - 60)} new\n`, now), 1)
     assert.strictEqual(SpareRules.recent(`${String(now - 600)} a\n${String(now - 60)} b\n`, now), SpareRules.limit)
     assert.strictEqual(SpareRules.recent('garbage\n\n', now), 0)

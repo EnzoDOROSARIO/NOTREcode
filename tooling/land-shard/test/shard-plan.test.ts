@@ -3,7 +3,7 @@ import { Option } from 'effect'
 import { ShardPlan } from '../shard-plan.ts'
 
 /**
- * main-check's whole-project record run, 2026-12-22: cachyos was landing and m1 is reserve, so emi alone got 2837 files
+ * main-check's whole-project record run, 2026-12-22: cascade was landing and m1 is reserve, so eve alone got 2837 files
  * on 1 worker against SHARD_TIMEOUT 1500 s, timed out and was retried on itself with the same list. The plan must
  * say before the start that it cannot fit, and a timeout must never be retried on the host that timed out.
  */
@@ -53,17 +53,17 @@ describe('the split of a record run', () => {
   })
 
   it('starts the longest files first', () => {
-    assert.deepStrictEqual(plan('emi 1 1.0\n').hosts[0]?.files, ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'])
+    assert.deepStrictEqual(plan('eve 1 1.0\n').hosts[0]?.files, ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'])
   })
 })
 
 describe('shard plan fit', () => {
   it('names the host whose recorded seconds at its workers and speed overrun the timeout', () => {
-    assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('emi 1 1.0\n'), timeoutSeconds: 1500 }), [{ name: 'emi', seconds: 2000 }])
+    assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('eve 1 1.0\n'), timeoutSeconds: 1500 }), [{ name: 'eve', seconds: 2000 }])
   })
 
   it('fits when the same list spreads over enough workers or speed', () => {
-    assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('emi 2 1.0\n'), timeoutSeconds: 1500 }), [])
+    assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('eve 2 1.0\n'), timeoutSeconds: 1500 }), [])
     assert.deepStrictEqual(ShardPlan.unfit({ plan: plan('m1 1 4.8\n'), timeoutSeconds: 1500 }), [])
   })
 
@@ -74,18 +74,18 @@ describe('shard plan fit', () => {
 
 describe('shard reserve steps', () => {
   const m1 = { name: 'm1', maxWorkers: 4, landing: true, spare: true }
-  const cachyos = { name: 'cachyos', maxWorkers: 3, landing: true, spare: false }
+  const cascade = { name: 'cascade', maxWorkers: 3, landing: true, spare: false }
 
   it('a landing host joins at 2 workers, then at its most, and the reserve joins last beside it', () => {
-    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve: [m1, cachyos] }), [
-      [{ name: 'cachyos', workers: 2, landing: true }],
-      [{ name: 'cachyos', workers: 3, landing: true }],
+    assert.deepStrictEqual(ShardPlan.reserveSteps({ reserve: [m1, cascade] }), [
+      [{ name: 'cascade', workers: 2, landing: true }],
+      [{ name: 'cascade', workers: 3, landing: true }],
       [
-        { name: 'cachyos', workers: 3, landing: true },
+        { name: 'cascade', workers: 3, landing: true },
         { name: 'm1', workers: 2, landing: true },
       ],
       [
-        { name: 'cachyos', workers: 3, landing: true },
+        { name: 'cascade', workers: 3, landing: true },
         { name: 'm1', workers: 4, landing: true },
       ],
     ])
@@ -303,15 +303,15 @@ describe('the split of a record run and host-bound tests', () => {
 
 describe('shard retry host', () => {
   it('never retries a timeout on the host that timed out', () => {
-    assert.isTrue(Option.isNone(ShardPlan.retryHost({ host: 'emi', firstRc: '124', complete: [] })))
+    assert.isTrue(Option.isNone(ShardPlan.retryHost({ host: 'eve', firstRc: '124', complete: [] })))
   })
 
   it('moves a timeout to a host that completed its own list', () => {
-    assert.deepStrictEqual(ShardPlan.retryHost({ host: 'emi', firstRc: '124', complete: ['cachyos'] }), Option.some('cachyos'))
+    assert.deepStrictEqual(ShardPlan.retryHost({ host: 'eve', firstRc: '124', complete: ['cascade'] }), Option.some('cascade'))
   })
 
   it('retries any other failure on the same host when no other completed', () => {
-    assert.deepStrictEqual(ShardPlan.retryHost({ host: 'emi', firstRc: '75', complete: [] }), Option.some('emi'))
+    assert.deepStrictEqual(ShardPlan.retryHost({ host: 'eve', firstRc: '75', complete: [] }), Option.some('eve'))
   })
 
   it('names the program a host lacks, also beside a line of many million characters', () => {

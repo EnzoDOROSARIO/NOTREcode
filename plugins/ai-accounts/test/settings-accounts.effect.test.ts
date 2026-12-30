@@ -104,7 +104,7 @@ const dshPreview = {
       sourceId: 'codex-second',
       sourceKind: 'codex',
       kind: 'codex',
-      displayName: 'CodexEmiAlex',
+      displayName: 'CodexEveAlan',
       account: 'codex-second',
       target: '/home/me/.codex-dshx/primary',
     }),

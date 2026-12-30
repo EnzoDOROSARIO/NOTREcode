@@ -439,11 +439,11 @@ describe('the new-thread start bar', () => {
   it.effect('a machine row says how busy it is and the memory fleet reported', () =>
     Effect.gen(function* () {
       const choices = hostChoices(
-        [{ name: 'cachyos', status: 'online' }],
+        [{ name: 'cascade', status: 'online' }],
         [
           {
-            ...fleetHost('cachyos'),
-            name: 'cachyos-x8664-alex',
+            ...fleetHost('cascade'),
+            name: 'cascade-x8664-alan',
             connected: true,
             status: 'online',
             paused: false,
@@ -454,13 +454,13 @@ describe('the new-thread start bar', () => {
         ],
         now,
       )
-      assert.deepStrictEqual(choices, [startHost('cachyos', { label: 'cachyos-x8664-alex', busy: 0, slots: 8, memory: 41 * 1024 ** 3 })])
+      assert.deepStrictEqual(choices, [startHost('cascade', { label: 'cascade-x8664-alan', busy: 0, slots: 8, memory: 41 * 1024 ** 3 })])
       const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
       )
-      s.expect(Locator.attr('data-host-option', 'host:cachyos')).toHaveText(/cachyos.*Online, 0 of 8 slots busy, 41 GB memory free/u)
+      s.expect(Locator.attr('data-host-option', 'host:cascade')).toHaveText(/cascade.*Online, 0 of 8 slots busy, 41 GB memory free/u)
     }),
   )
 
@@ -468,14 +468,14 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const choices = hostChoices(
         [
-          { name: 'cachyos', status: 'online' },
+          { name: 'cascade', status: 'online' },
           { name: 'box', status: 'online' },
         ],
         [
           {
             ...fleetHost('fixture'),
-            id: 'cachyos',
-            name: 'cachyos',
+            id: 'cascade',
+            name: 'cascade',
             connected: true,
             status: 'online',
             paused: false,
@@ -511,14 +511,14 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const choices = hostChoices(
         [
-          { name: 'cachyos', status: 'online' },
+          { name: 'cascade', status: 'online' },
           { name: 'box', status: 'offline' },
         ],
         [
           {
             ...fleetHost('fixture'),
-            id: 'cachyos',
-            name: 'cachyos',
+            id: 'cascade',
+            name: 'cascade',
             connected: true,
             status: 'busy',
             paused: false,
@@ -553,10 +553,10 @@ describe('the new-thread start bar', () => {
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
         StartBarEvents.Loaded({ project: '', host: 'box', vcs: null, base: '', mode: 'folder' }),
       )
-      s.expect(Locator.attr('data-start-offline', 'box')).toHaveText(/box is offline\. Your text is kept\. cachyos is free right now\./u)
-      s.expect(Locator.attr('data-start-use-host', 'cachyos')).toHaveText(/Use cachyos/u)
+      s.expect(Locator.attr('data-start-offline', 'box')).toHaveText(/box is offline\. Your text is kept\. cascade is free right now\./u)
+      s.expect(Locator.attr('data-start-use-host', 'cascade')).toHaveText(/Use cascade/u)
       s.expect(Locator.attr('data-start-pick-host')).toHaveText(/Pick a machine/u)
-      s.click(Locator.attr('data-start-use-host', 'cachyos')).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.ChoseHost({ host: 'cachyos' }))
+      s.click(Locator.attr('data-start-use-host', 'cascade')).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.ChoseHost({ host: 'cascade' }))
       s.resolve(HtmlCommand.Focus, { found: true })
     }),
   )
@@ -565,14 +565,14 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const choices = hostChoices(
         [
-          { name: 'cachyos', status: 'online' },
+          { name: 'cascade', status: 'online' },
           { name: 'box', status: 'offline' },
         ],
         [
           {
             ...fleetHost('fixture'),
-            id: 'cachyos',
-            name: 'cachyos',
+            id: 'cascade',
+            name: 'cascade',
             connected: true,
             status: 'busy',
             paused: false,

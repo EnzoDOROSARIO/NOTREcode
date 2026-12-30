@@ -506,7 +506,7 @@ describe('threads.facts', () => {
       const dirs = yield* scratch
       const counts = yield* Ref.make<{ runsList: number; fetched: ReadonlyArray<string> }>({ runsList: 0, fetched: [] })
       // Only the reads the page itself makes: the queue's own `runs.list` (one per kind and thread, when a run settles)
-      // forks from its own fiber, and a counter of the whole process counted it as a fifth read of the page (m1, emi).
+      // forks from its own fiber, and a counter of the whole process counted it as a fifth read of the page (m1, eve).
       const measuring = Context.Reference<boolean>('thread-facts-measuring', { defaultValue: () => false })
       // Counted in a prepare: it runs before the read it names, in the page's own fiber, so the counter is complete when
       // the page answers. An observer runs on a detached fiber of its own, which the page's answer need not wait for.
@@ -707,7 +707,7 @@ describe('threads.facts', () => {
               'the three old failed subagents, and neither the one that completed later nor the one marked done',
             )
             assert.isAtMost(counted.placed, 5, 'the placement facts are read for the failed subagents only, five at most')
-            // Measured 5 on cachyos (2026-12-28) for 600 children: a fixed handful of bulk reads, not one per child.
+            // Measured 5 on cascade (2026-12-28) for 600 children: a fixed handful of bulk reads, not one per child.
             assert.isAtMost(counted.runsList, 5, 'the runs are read in a fixed handful of bulk reads, not one per child')
           }),
         )

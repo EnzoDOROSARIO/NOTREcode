@@ -564,7 +564,7 @@ describe('Fleet landing queue panel', () => {
       const attempt = (input: Partial<LandingHistoryRow> & Pick<LandingHistoryRow, 'n' | 'at' | 'verdict'>): LandingHistoryRow => ({
         bookmark: 'fix/mistral-reasoning-fallback-b8f7186b',
         lane: 1,
-        lander: 'cachyos',
+        lander: 'cascade',
         gateSeconds: null,
         gateText: null,
         gate: null,

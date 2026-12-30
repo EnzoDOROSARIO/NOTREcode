@@ -180,12 +180,12 @@ describe('the connected-clients chip', () => {
     s.click(Locator.inside(row('page'), Locator.attr('data-rename-self', '')))
     s.expect(Locator.attr('data-rename-field', '')).toHaveValue('NOTREcode web')
     s.expectMount(SelectRenameField({}))
-    s.type(Locator.attr('data-rename-field', ''), '  Alex’s phone ')
+    s.type(Locator.attr('data-rename-field', ''), '  Alan’s phone ')
     s.keydown(Locator.attr('data-rename-field', ''), 'Enter')
-    s.expectHas(RenameSelf.make({ name: 'Alex’s phone' }))
-    s.resolve(RenameSelf, ClientsChipMessage.Renamed({ session: 'page', name: 'Alex’s phone' }))
+    s.expectHas(RenameSelf.make({ name: 'Alan’s phone' }))
+    s.resolve(RenameSelf, ClientsChipMessage.Renamed({ session: 'page', name: 'Alan’s phone' }))
     s.expect(Locator.attr('data-rename-field', '')).toBeAbsent()
-    s.expect(Locator.inside(row('page'), Locator.text('Alex’s phone'))).toExist()
+    s.expect(Locator.inside(row('page'), Locator.text('Alan’s phone'))).toExist()
   })
 
   it('says why a rename was refused, in the server’s words, and an empty name goes back to what the client reports', () => {

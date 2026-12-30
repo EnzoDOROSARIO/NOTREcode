@@ -300,7 +300,7 @@ const pureCalls = [
 // over that for the lander's next host.
 // 39 760 → 39 980 on 2026-12-17 for a thread view that follows the focused thread: `panelBody` hands a view with no
 // `threadId` the focused one, or draws No thread is focused. The fleet measured 40 055 B gz with the offers module
-// imported and 39 876 B with the check inlined (cachyos); ~100 B over that for the lander's next host.
+// imported and 39 876 B with the check inlined (cascade); ~100 B over that for the lander's next host.
 // 39 980 → 40 470 on 2026-12-17: main@origin itself measured 40 365 B gz on the lander (gate 1514 main rerun), so every
 // gate went red on a budget main already exceeded; ~100 B over that for the lander's next host.
 // 40 470 → 40 570 on 2026-12-17 for a phone's More sheet: a host that draws its own phone navigation turns the switcher
@@ -315,12 +315,12 @@ const pureCalls = [
 // that for the lander's next host.
 // 41 600 → 42 450 on 2026-12-22 for the scroll keeper every view swap uses (`scroll-keep.ts`): a swapped view keeps its
 // own scrollers' offsets in every build, only within its container, and stops when the person scrolls. 42 341 B gz
-// measured on emi (Linux); ~100 B over that for the lander's next host.
+// measured on eve (Linux); ~100 B over that for the lander's next host.
 // 42 450 → 42 550 on 2026-12-22 for `IslandEvents.RunAsked`: an island asks the page to ask a person and then run a
 // declared operation. The event union is one Schema every view decodes at boot, so its fields cannot load later.
-// 42 464 B gz measured on cachyos (Linux).
+// 42 464 B gz measured on cascade (Linux).
 // 42 550 → 43 100 on 2026-12-24 for the Retry of a view whose code could not load: it is drawn while the server is away,
-// so neither it nor its button style can load later. 41 969 → 42 889 B gz measured on emi (Linux), nearly all of it
+// so neither it nor its button style can load later. 41 969 → 42 889 B gz measured on eve (Linux), nearly all of it
 // `button-classes.ts`, which the bundler keeps whole; the hints' Schemas were cut out first (`retry-button.ts`). m1
 // (macOS) measures 42 999 B for the same button; ~100 B over that for the lander's next host.
 // 43 100 → 43 900 on 2026-12-25 for the layout's own lazy code loading through the page's retries (`pageCode`): a press on a

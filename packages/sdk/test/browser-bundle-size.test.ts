@@ -60,7 +60,7 @@ const pageStep = new URL('../../../apps/web/src/pure-contract-calls.ts', import.
 // 80 150 → 80 600 (2026-12-17): the exposure-channel line adds descriptions and exposure entries to operations the client
 // contract carries, measured 80 462 B gz on the lander against the 80 400 budget; the SDK client decodes those Schemas
 // and no lazy split applies to its contract surface, so the budget keeps ~140 B headroom for the next line.
-// 80 700 → 81 150 (2026-12-17): the sync-reads line measures 81 021 B gz on emi (Linux) against main@origin acf5c571
+// 80 700 → 81 150 (2026-12-17): the sync-reads line measures 81 021 B gz on eve (Linux) against main@origin acf5c571
 // under 80 700, with no new module in the chunk: runs.watch's threadId, threads.watch's limit and the operation stats'
 // bytes-out fields with their descriptions (80 900), then the transport client's remembered answers (+121).
 // 81 150 → 81 650 (2026-12-18): main@origin a788da62 measures 81 116 B gz on this Mac (the lander reads 81 248). The web
@@ -85,21 +85,21 @@ const pageStep = new URL('../../../apps/web/src/pure-contract-calls.ts', import.
 // from +77; the fields themselves are contract Schemas the client decodes, so no lazy split applies.
 // 82 300 → 82 400 (2026-12-20): the project bubbles' two operations (projects.setImage, drafts.append) add 44 B to the
 // generated table. Every view's read runs it.
-// 82 400 → 82 600 (2026-12-21): main@origin b3683c8a measures 82 518 B gz on cachyos, over 82 400 since threads.watch's
+// 82 400 → 82 600 (2026-12-21): main@origin b3683c8a measures 82 518 B gz on cascade, over 82 400 since threads.watch's
 // revision cursor, threads.titles and runs' routing and archive fields landed; the megaland pass-3 fold on it measures
 // 82 524 (+6) with the same modules in the chunk. They are contract Schemas the client decodes, so no lazy split applies.
 // Kept at 82 600 (M65): the presence line (M11–M35: focus, following, presenting, agent faces, visibility, overview,
-// here, typing) pushed it to 83 614 on cachyos. Presence and MCP now split their contracts by audience behind
+// here, typing) pushed it to 83 614 on cascade. Presence and MCP now split their contracts by audience behind
 // `"sideEffects": false` barrels, so the client bundles only the heartbeat, `tools.search` and `events.*`: 81 542.
-// 82 600 → 83 100 (2026-12-21): main@origin 39096c8345 measures 82 959 B gz on emi (Linux) and 82 845 here, over 82 600
+// 82 600 → 83 100 (2026-12-21): main@origin 39096c8345 measures 82 959 B gz on eve (Linux) and 82 845 here, over 82 600
 // since #66/#77/#79 and #86 added generated operation table rows (plugins.followRevert, threads.adopt, skills.diff,
 // skills.history) and the skills pack's Repository contract type. No module entered the chunk: the client decodes those
 // generated contract entries, so no lazy split applies.
 // 83 100 → 83 200 (2026-12-21): inbox.markAllRead's new optional view field adds 25 B gz on the gate (83 125 on
-// cachyos); contract field the client decodes, no new module in the chunk, ~75 B headroom as before.
+// cascade); contract field the client decodes, no new module in the chunk, ~75 B headroom as before.
 // 83 200 → 84 400 (2026-12-22): effect 4.1.7 → 4.2.1 grows Effect's own runtime in the chunk by 1 078 B gz with the same
 // modules (internal/effect.js +3 040 B minified, Context.js +1 916, equal.js +814): main bde3c1c6 is 83 131 B gz on the
-// M4 and 84 209 with 4.2.1; the cachyos gate read 84 082 on an older main, over a first 84 000 budget. Main fits 83 200 on
+// M4 and 84 209 with 4.2.1; the cascade gate read 84 082 on an older main, over a first 84 000 budget. Main fits 83 200 on
 // the Linux landers, so 4.2.1 there is at most ~84 280: ~120 B headroom.
 // 84 400 → 84 600 (2026-12-25): the page's joined reads add 221 B gz: one client and one server frame, and where a call
 // leaves from (the line itself is `transport/read-line`, which this client does not import). On the M4 main is 84 158 and

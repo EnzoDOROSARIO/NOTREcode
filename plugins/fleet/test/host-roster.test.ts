@@ -436,16 +436,16 @@ describe('the hosts a roster file holds back', () => {
         const path = yield* Path.Path
         const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'fleet-roster-paused-' }), 'fleet', 'hosts.json')
         const roster = yield* HostRoster.make({ file })
-        yield* roster.set('emi-fixe', { ...change, pauseMinutes: 0 }, now)
-        yield* roster.set('cachyos', { ...change, pauseMinutes: 30 }, now)
-        yield* roster.set('m1-perso', { ...change, pauseMinutes: 5 }, now - 10 * 60_000)
+        yield* roster.set('eve-fixe', { ...change, pauseMinutes: 0 }, now)
+        yield* roster.set('cascade', { ...change, pauseMinutes: 30 }, now)
+        yield* roster.set('m1-prime', { ...change, pauseMinutes: 5 }, now - 10 * 60_000)
         yield* roster.set('spare-mac', { ...change, hours: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'UTC' } }, now)
 
         assert.deepEqual(
           HostRoster.heldIn({ text: yield* fs.readFileString(file), now }).map(host => ({ id: host.id, why: host.why })),
           [
-            { id: 'emi-fixe', why: { _tag: 'paused', until: null } },
-            { id: 'cachyos', why: { _tag: 'paused', until: now + 30 * 60_000 } },
+            { id: 'eve-fixe', why: { _tag: 'paused', until: null } },
+            { id: 'cascade', why: { _tag: 'paused', until: now + 30 * 60_000 } },
             { id: 'spare-mac', why: { _tag: 'hours', words: 'Allowed 00:00–08:00' } },
           ],
         )

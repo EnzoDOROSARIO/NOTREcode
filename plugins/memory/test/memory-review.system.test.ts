@@ -35,7 +35,7 @@ const call = (page: Page, operation: string, input: Schema.Json) =>
 
 const notes: ReadonlyArray<Schema.Json> = [
   { scope: 'project', kind: 'project', text: 'Staging deploys from the main branch every night at 02:00 UTC.' },
-  { scope: 'personal', kind: 'user', text: 'Alex prefers short answers that lead with the evidence.' },
+  { scope: 'personal', kind: 'user', text: 'Alan prefers short answers that lead with the evidence.' },
   { scope: 'project', kind: 'project', text: 'Run jj, not git; every revision gets a Conventional Commit title.' },
   { scope: 'project', kind: 'project', text: 'Use jj instead of git, and give every revision a Conventional Commit title.' },
   {

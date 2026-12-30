@@ -100,8 +100,8 @@ fi
 if want lost; then
 # 4b. A shard helper that stopped leads the verdict of a gate that lands and of one that is refused, and only of its own
 # gate. Two gates of 2026-12-24 lost every helper before its first test and read like any other.
-LOST='mkdir -p "$G/shards"; printf "helper lost: emi after 0 files (git log exited 128)\nhelper lost: cachyos after 3 files (Killed)\n" >"$G/shards/lost.note"'
-SAYS='(helper lost: emi after 0 files (git log exited 128); helper lost: cachyos after 3 files (Killed); install'
+LOST='mkdir -p "$G/shards"; printf "helper lost: eve after 0 files (git log exited 128)\nhelper lost: cascade after 3 files (Killed)\n" >"$G/shards/lost.note"'
+SAYS='(helper lost: eve after 0 files (git log exited 128); helper lost: cascade after 3 files (Killed); install'
 run_gate 60 0 "$(red changed.test.ts)"
 check "no helper lost: the verdict names none" '[ -s "$T/gatetime" ] && ! grep -q "helper lost" "$T/gatetime"'
 run_gate 60 0 "$LOST; $(red changed.test.ts)"

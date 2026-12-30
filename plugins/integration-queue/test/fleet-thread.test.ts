@@ -411,7 +411,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
 
         const gating = yield* enqueue(kernel, 't1aaaaaaaa')
         assert.strictEqual(gating.status, 'running')
-        yield* w.verdict(2, 't-t1aaaaaa', 'running', 'batch of 1 on cachyos (lane 2)')
+        yield* w.verdict(2, 't-t1aaaaaa', 'running', 'batch of 1 on cascade (lane 2)')
         const answered = yield* cancel(kernel, gating.id)
         assert.strictEqual(answered.status, 'running')
         assert.match(answered.note ?? '', /withdrawn while the fleet gates seq 2: that gate is stopped when no other line is in it/u)

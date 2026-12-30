@@ -131,7 +131,7 @@ describe("a user's own commit trailers", () => {
   it.live(
     // `format_signed_off_by_trailer(self)` names the signer, so the signer is pinned here: `JJ_USER` and `JJ_EMAIL` beat
     // the config file in jj, and a host that exports its own identity (the fleet hosts do) signed it instead of the
-    // `[user]` in `JJ_CONFIG`, which is the red this test gave on m1 and emi.
+    // `[user]` in `JJ_CONFIG`, which is the red this test gave on m1 and eve.
     'keep a valid trailer paragraph when the user template ends in a newline, as the jj helpers do',
     () =>
       Effect.gen(function* () {

@@ -169,15 +169,15 @@ describe('the model a thread runs on', () => {
 
   // The owner's executor, as his config holds it (read, never written): one model paid by one account, then the same
   // model paid by the other. The same need as one route: that account first, then any other.
-  const executor = { id: 'executor', model: 'go/flash', account: 'go_mathias', fallbacks: [{ model: 'go/flash', account: 'go_mine' }] }
-  const firstThenAny = { id: 'executor', model: 'go/flash', account: { ids: ['go_mathias'], rest: 'any' } } satisfies {
+  const executor = { id: 'executor', model: 'go/flash', account: 'go_maxwell', fallbacks: [{ model: 'go/flash', account: 'go_mine' }] }
+  const firstThenAny = { id: 'executor', model: 'go/flash', account: { ids: ['go_maxwell'], rest: 'any' } } satisfies {
     readonly id: string
     readonly model: string
     readonly account: AccountSet
   }
   for (const [shape, agent] of [
     ['its config as written', executor],
-    ['one route, mathias first then any', firstThenAny],
+    ['one route, maxwell first then any', firstThenAny],
   ] as const)
     it.live(
       `the owner's executor (${shape}): a spent first account hands the turn to the other account on the same model`,
@@ -201,14 +201,14 @@ describe('the model a thread runs on', () => {
                     turns: [
                       request => {
                         seen.push(request.account ?? 'none')
-                        return request.account === 'go_mathias' ? { fail: 'quota' } : { text: [`paid by ${request.account ?? 'none'}`] }
+                        return request.account === 'go_maxwell' ? { fail: 'quota' } : { text: [`paid by ${request.account ?? 'none'}`] }
                       },
                     ],
                   }),
                 ],
                 settings: {
                   retry: { retries: 0 },
-                  accounts: ['go_mathias', 'go_mine'].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
+                  accounts: ['go_maxwell', 'go_mine'].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
                 },
               },
             },
@@ -221,7 +221,7 @@ describe('the model a thread runs on', () => {
                 message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
               )
               assert.include(answers, 'paid by go_mine')
-              assert.deepStrictEqual(seen, ['go_mathias', 'go_mine'])
+              assert.deepStrictEqual(seen, ['go_maxwell', 'go_mine'])
             }),
           )
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

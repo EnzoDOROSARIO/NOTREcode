@@ -33,7 +33,7 @@ const alice = human('alice', { correlationId: 'test' })
 /** A ledger in the real format: several events per seq, newest event last, exactly as `landq.sh` appends it. */
 const fixture = [
   '1701\t2026-12-22 09:00:00\tl-alpha\tqueued\tby=thread-t1aaaaaaaa entry=e-alpha',
-  '1701\t2026-12-22 09:01:00\tl-alpha\trunning\tbatch of 1 on cachyos (lane 2) mode=selected',
+  '1701\t2026-12-22 09:01:00\tl-alpha\trunning\tbatch of 1 on cascade (lane 2) mode=selected',
   '1701\t2026-12-22 09:04:12\tl-alpha\tpushed\t(git batch of 1) 8f3a2c1d gate 3m12s',
   '1702\t2026-12-22 09:05:00\tl-beta\tqueued\tby=lead',
   '1702\t2026-12-22 09:06:00\tl-beta\trunning\tbatch of 1 on m1 (lane 1) mode=selected',
@@ -229,7 +229,7 @@ describe('the fleet ledger mirror (R3a)', () => {
         const waiting = 'entry-bravo-0002'
         yield* w.write([
           `4\t2026-12-22 09:00:00\tl-delta\tqueued\tby=thread-t1aaaaaaaa entry=${gating}`,
-          '4\t2026-12-22 09:01:00\tl-delta\trunning\tbatch of 1 on cachyos (lane 2) mode=selected',
+          '4\t2026-12-22 09:01:00\tl-delta\trunning\tbatch of 1 on cascade (lane 2) mode=selected',
           `5\t2026-12-22 09:02:00\tl-epsilon\tqueued\tby=thread-t2bbbbbbbb entry=${waiting}`,
           '5\t2026-12-22 09:03:00\tl-epsilon\trunning\tbatch of 1 on m1 (lane 1) mode=selected',
         ])
@@ -504,10 +504,10 @@ describe('the fleet ledger mirror (R3a)', () => {
         const w = yield* world
         yield* w.write([
           '5\t2026-12-22 09:00:00\tl-zeta\tqueued\tby=lead',
-          '5\t2026-12-22 09:02:00\tl-zeta\trunning\tbatch of 1 on cachyos (lane 2) mode=selected',
+          '5\t2026-12-22 09:02:00\tl-zeta\trunning\tbatch of 1 on cascade (lane 2) mode=selected',
           '5\t2026-12-22 09:05:00\tl-zeta\trefused\tNOT_PUSHED gate=tests reds=tests; first new: apps/a.test.ts > breaks',
           '5\t2026-12-22 09:06:00\tl-zeta\tqueued\texcused: main red? apps/a.test.ts > breaks held until main moves',
-          '5\t2026-12-22 09:07:00\tl-zeta\trunning\tbatch of 1 on cachyos (lane 2) mode=selected',
+          '5\t2026-12-22 09:07:00\tl-zeta\trunning\tbatch of 1 on cascade (lane 2) mode=selected',
           '5\t2026-12-22 09:12:00\tl-zeta\tpushed\t(git batch of 1) 9b4d2e1f gate 2m01s',
         ])
         yield* withMirror(w, mirror =>
@@ -532,8 +532,8 @@ describe('the fleet ledger mirror (R3a)', () => {
             assert.deepStrictEqual(
               history.rows.map(row => [row.n, row.verdict, row.sha, row.gateText, row.lane, row.lander]),
               [
-                [5, 'pushed', '9b4d2e1f', '2m01s', 2, 'cachyos'],
-                [5, 'refused', null, null, 2, 'cachyos'],
+                [5, 'pushed', '9b4d2e1f', '2m01s', 2, 'cascade'],
+                [5, 'refused', null, null, 2, 'cascade'],
               ],
             )
             const last = events.filter(event => event.n === 5).at(-1)

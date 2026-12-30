@@ -171,7 +171,7 @@ exit 0
       // The recording is what `--record` is for, so this case asks for the traces and the coverage.
       SHARD_COVERAGE: '1',
       SHARD_TRACE: '1',
-      // Named, not looked up: a host whose own pnpm comes first on a spawned child's PATH (emi) ran it instead of this
+      // Named, not looked up: a host whose own pnpm comes first on a spawned child's PATH (eve) ran it instead of this
       // fake and `pnpm exec vitest` failed there with `Command "vitest" not found`.
       SHARD_PNPM: pnpm,
       PATH: `${bin}:${globalThis.process.env['PATH'] ?? ''}`,

@@ -68,8 +68,8 @@ describe('the commands a host lacks', () => {
   })
 
   it('names only the hosts of the run, each once', () => {
-    const missing = { m1: ['bun', 'git'], emi: ['jq'], cachyos: [] }
-    assert.strictEqual(HostCommands.note({ missing, hosts: ['m1', 'cachyos', 'm1', 'emi'] }), '; missing commands: bun git on m1, jq on emi')
-    assert.strictEqual(HostCommands.note({ missing, hosts: ['cachyos', 'new'] }), '')
+    const missing = { m1: ['bun', 'git'], eve: ['jq'], cascade: [] }
+    assert.strictEqual(HostCommands.note({ missing, hosts: ['m1', 'cascade', 'm1', 'eve'] }), '; missing commands: bun git on m1, jq on eve')
+    assert.strictEqual(HostCommands.note({ missing, hosts: ['cascade', 'new'] }), '')
   })
 })

@@ -24,7 +24,7 @@ export FAKE_ROOT=$S SHARD_HOSTS_FILE=$S/hosts.tsv SHARD_DURATIONS=$S/results.jso
 
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":40000},"b.test.ts":{"duration":9000},"c.test.ts":{"duration":9000},"d.test.ts":{"duration":9000},"e.test.ts":{"duration":9000},"f.test.ts":{"duration":5000}}}}}' >"$S/results.json"
 export FAKE_FILES="a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts"
-printf 'me local 22 10 4 4.8\nemi wsl-box@wsl-box 2222 16 2 1.2\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+printf 'me local 22 10 4 4.8\neve wsl-box@wsl-box 2222 16 2 1.2\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 for h in wsl-box@wsl-box me@build-box; do echo 1 >"$S/hosts/$h/load"; done
 echo wsl-box >"$S/hosts/wsl-box@wsl-box/name"; echo build-box >"$S/hosts/me@build-box/name"
 
@@ -81,13 +81,13 @@ chmod +x "$S/bin/"*
 : >"$S/rules"
 runs() { awk 'NF > 1 { for (i = 2; i <= NF; i++) print $i }' "$S/calls"; }
 
-# The whole run's limit counts the time under a gate. emi and the reserve each finish one file and then hang on the
+# The whole run's limit counts the time under a gate. eve and the reserve each finish one file and then hang on the
 # next: the run ends at the limit, says what ran, names the rest and records nothing. It only waits, so it has a fleet of
 # its own (`$H`) and runs beside the cases below; its checks are the last ones.
 H=$S/hung; mkdir -p "$H/land-lock"; cp -R "$S/bin" "$S/hosts" "$S/tree" "$H/"; echo $$ >"$H/land-lock/pid"; : >"$H/hangs"; : >"$H/calls"
 G_FILES="g1.test.ts g2.test.ts g3.test.ts g4.test.ts g5.test.ts g6.test.ts g7.test.ts g8.test.ts"
 node -e 'const files={};for(const f of process.argv[1].split(" "))files[f]={duration:30000};process.stdout.write(JSON.stringify({version:1,projects:{unit:{files}}}))' "$G_FILES" >"$H/results.json"
-printf 'me local 22 10 4 1.0\nemi wsl-box@wsl-box 2222 16 1 1.0\n' >"$H/hosts.tsv"
+printf 'me local 22 10 4 1.0\neve wsl-box@wsl-box 2222 16 1 1.0\n' >"$H/hosts.tsv"
 if part limit; then
 (
   export FAKE_ROOT=$H FAKE_FILES=$G_FILES SHARD_HOSTS_FILE=$H/hosts.tsv SHARD_DURATIONS=$H/results.json SHARD_PNPM=$H/bin/pnpm PATH=$H/bin:$PATH
@@ -106,15 +106,15 @@ check "one shard host unreachable, still complete: exit 0, every file ran once" 
 check "the reserve lander took its share, and the note says why" 'grep -q "^local " "$S/calls" && grep -q "me reserve taken" "$out/shards.note"'
 out=$S/run2; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "enough capacity elsewhere: the reserve runs nothing" '[ "$rc" = 0 ] && ! grep -q "^local " "$S/calls" && grep -q "me reserve;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 6 ]'
-# A host the fleet file caps at one worker (emi, 2026-12-22: crashed three times under load) runs one, never two:
+# A host the fleet file caps at one worker (eve, 2026-12-22: crashed three times under load) runs one, never two:
 # before, it was skipped as under two workers and the low-capacity fallback took it back at 2w.
 mv "$S/wsl-box.load" "$S/hosts/wsl-box@wsl-box/load"
-printf 'emi wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+printf 'eve wsl-box@wsl-box 2222 16 1 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 out=$S/run3; : >"$S/calls"; node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
-check "a one-worker host runs at 1w, never taken back at 2w" '[ "$rc" = 0 ] && grep -q " emi 1w " "$out/shards.note" && ! grep -q "emi 2w\|emi taken back" "$out/shards.note"'
-# A host gating its own landing is no shard for another lander's gate (2026-12-22: m1's shards on cachyos while cachyos
+check "a one-worker host runs at 1w, never taken back at 2w" '[ "$rc" = 0 ] && grep -q " eve 1w " "$out/shards.note" && ! grep -q "eve 2w\|eve taken back" "$out/shards.note"'
+# A host gating its own landing is no shard for another lander's gate (2026-12-22: m1's shards on cascade while cascade
 # gated 2898+2899 put its floor at 218 s), not even when the rest of the fleet is under the minimum capacity.
-printf 'emi wsl-box@wsl-box 2222 16 2 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+printf 'eve wsl-box@wsl-box 2222 16 2 1.0\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 echo 1 >"$S/hosts/me@build-box/landing"
 out=$S/run4; : >"$S/calls"; SHARD_MIN_CAPACITY=2 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc=$?
 check "a host running its own gate gets no files, and the note says landing" '[ "$rc" = 0 ] && ! grep -q "^build-box " "$S/calls" && grep -q "build-box left alone (landing, " "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 6 ]'
@@ -135,11 +135,11 @@ check "a gate's own shards never give way to a gate" '[ -s "$S/calls.yield" ] &&
 
 fi
 
-# main-check's record (2026-12-23: 5dd02f5b never started, because cachyos alone could not finish it and m1 was landing).
+# main-check's record (2026-12-23: 5dd02f5b never started, because cascade alone could not finish it and m1 was landing).
 # A host that lands joins at once, whatever the record's age: its share starts no file while the gate runs. First at 2
-# workers, then at its most, the reserve last. Eight 30 s files: emi alone needs 240 s, emi with the reserve at 2w 90 s,
+# workers, then at its most, the reserve last. Eight 30 s files: eve alone needs 240 s, eve with the reserve at 2w 90 s,
 # at 4w 60 s. The reserve `me` gates its own landing (a live pid in its land lock).
-printf 'me local 22 10 4 1.0 forks\nemi wsl-box@wsl-box 2222 16 1 1.0 forks\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
+printf 'me local 22 10 4 1.0 forks\neve wsl-box@wsl-box 2222 16 1 1.0 forks\nbuild-box me@build-box 22 12 2 1.0\n' >"$S/hosts.tsv"
 export FAKE_FILES=$G_FILES
 cp "$H/results.json" "$S/results.json"
 mkdir -p "$S/land-lock" && echo $$ >"$S/land-lock/pid"
@@ -147,10 +147,10 @@ record() { out=$S/$1; shift; : >"$S/calls"; SHARD_RESERVE=me SHARD_MIN_CAPACITY=
 rm -f "$S/hosts/me@build-box/load"
 if part record; then
 RECORD_AGE="--record-age 600" record rec6 SHARD_TIMEOUT=100
-check "a new record, the reserve landing, emi cannot finish alone: the reserve joins at once, at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 10m old: me taken while landing, 2w;" "$out/shards.note" && [ "$(runs | sort | uniq -d | wc -l)" -eq 0 ] && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
+check "a new record, the reserve landing, eve cannot finish alone: the reserve joins at once, at 2w" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record 10m old: me taken while landing, 2w;" "$out/shards.note" && [ "$(runs | sort | uniq -d | wc -l)" -eq 0 ] && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
 echo 1 >"$S/hosts/wsl-box@wsl-box/landing"
 RECORD_AGE="--record-age 600" record rec7 SHARD_TIMEOUT=100
-check "every host landing: the shard host joins first, then the reserve beside it" '[ "$rc" = 0 ] && grep -q "emi (landing); me reserve (landing);\|me reserve (landing); emi (landing);" "$out/shards.note" && grep -q "record 10m old: emi taken while landing, 1w, me taken while landing, 2w;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
+check "every host landing: the shard host joins first, then the reserve beside it" '[ "$rc" = 0 ] && grep -q "eve (landing); me reserve (landing);\|me reserve (landing); eve (landing);" "$out/shards.note" && grep -q "record 10m old: eve taken while landing, 1w, me taken while landing, 2w;" "$out/shards.note" && [ "$(runs | sort -u | wc -l)" -eq 8 ]'
 check "the gates' locks stay as they were: a record run never takes or clears one" '[ "$(cat "$S/land-lock/pid")" = $$ ] && [ "$(ls "$S/land-lock")" = pid ]'
 RECORD_AGE="--record-age 600" record rec7b SHARD_TIMEOUT=20
 check "not even every host together can finish: not started (69), the note says why" '[ "$rc" = 69 ] && [ ! -s "$S/calls" ] && grep -q "not started: record 10m old; no host that answered can finish in time;" "$out/shards.note"'
@@ -167,13 +167,13 @@ RECORD_AGE="--record-age 7200" record rec9 SHARD_TIMEOUT=70
 check "2w cannot finish: the reserve runs at 4w" '[ "$rc" = 0 ] && grep -q "me taken while landing, 4w" "$out/shards.note" && grep -q "^me 4 " "$out/hosts.active"'
 RECORD_AGE="" record rec10 SHARD_TIMEOUT=100
 check "no record age: the note says so" '[ "$rc" = 0 ] && grep -q "^local " "$S/calls" && grep -q "record age unknown: me taken while landing, 2w" "$out/shards.note"'
-# One host per run, so each way of starting Vitest is checked by itself. emi's fake pnpm calls itself wsl-box.
+# One host per run, so each way of starting Vitest is checked by itself. eve's fake pnpm calls itself wsl-box.
 printf 'me local 22 10 4 1.0\n' >"$S/hosts.tsv"
 : >"$S/calls.cache"; : >"$S/calls.yield"
 RECORD_AGE="--record-age 7200" record rec11 SHARD_TIMEOUT=100
 check "main's record gives way to a gate on this host" '[ "$(sort -u "$S/calls.yield")" = "local $S/land-lock" ]'
 check "main's record keeps Vitest's module cache off on this host" '[ "$(sort -u "$S/calls.cache")" = "local false" ]'
-printf 'emi wsl-box@wsl-box 2222 16 4 1.0\n' >"$S/hosts.tsv"
+printf 'eve wsl-box@wsl-box 2222 16 4 1.0\n' >"$S/hosts.tsv"
 : >"$S/calls.cache"; : >"$S/calls.yield"
 RECORD_AGE="--record-age 7200" record rec12 SHARD_TIMEOUT=100
 check "main's record gives way to a gate over ssh" '[ "$(sort -u "$S/calls.yield")" = "wsl-box $S/land-lock" ]'

@@ -2126,7 +2126,7 @@ describe('the thread list row names its model', () => {
       s.subscription(
         Subscription.keyOf('facts', ['a,b', 0]),
         ThreadListMessage.LoadedFacts({
-          facts: [{ ...fact('a', false), model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-mathias' }, fact('b', false)],
+          facts: [{ ...fact('a', false), model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-maxwell' }, fact('b', false)],
         }),
       )
       const modelOf = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-model'))
@@ -2258,7 +2258,7 @@ describe('the row hover card', () => {
               state: 'working',
               startedAt: 5_000,
               model: 'opencode-go/deepseek-v4.1-flash',
-              account: 'opencode-go-mathias',
+              account: 'opencode-go-maxwell',
             },
           ],
         }),
@@ -2268,7 +2268,7 @@ describe('the row hover card', () => {
       s.expect(Locator.attr('data-row-card', 'a')).toExist()
       // The card is placed against the whole row (its anchor), past the sidebar's edge, not over the row's buttons.
       s.expect(Locator.attr('data-thread', 'a')).toHaveAttribute('id', 'row-a')
-      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
+      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-maxwell')
       s.expect(Locator.inside(Locator.attr('data-row-card-line', 'model'), Locator.attr('data-maker', 'opencode'))).toExist()
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText(/Running · 5s/u)
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveAttribute('data-tone', 'running')
@@ -2373,7 +2373,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
     doing: 'Run rg data-tip',
     waitsFor: '',
     model: 'opencode-go/deepseek-v4.1-flash',
-    account: 'opencode-go-mathias',
+    account: 'opencode-go-maxwell',
     startedAt: 4_000,
     since: 4_000,
   }
@@ -2409,7 +2409,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
       s.expect(Locator.attr('data-part', 'row-card-title')).toHaveText('Audit the sidebar')
       s.expect(Locator.attr('data-row-card-line', 'task')).toHaveText('Read every row and list what it hides')
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText('Running · Run rg data-tip · 6s')
-      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
+      s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-maxwell')
       s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('Reading usage…')
       said(IslandEvents.RowHovered({ phase: 'changed', row: { ...line, doing: 'Edit thread-list.ts' } }))
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText('Running · Edit thread-list.ts · 6s')

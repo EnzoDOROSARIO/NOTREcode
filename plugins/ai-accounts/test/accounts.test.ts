@@ -943,14 +943,14 @@ describe('several accounts per provider', () => {
           },
         })
         const mine = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-mine' })
-        const mathias = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-work' })
+        const maxwell = yield* kernel.invoke(accountsAdd, { kind: 'opencode', id: 'opencode-go-work' })
         assert.strictEqual(mine.profileDir, `${profilesRoot}/opencode/opencode-go-mine`)
-        assert.strictEqual(mathias.profileDir, `${profilesRoot}/opencode/opencode-go-work`)
-        assert.notStrictEqual(mine.profileDir, mathias.profileDir, 'one profile directory per account, never a shared one')
-        const alexStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-mine' })
-        const mathiasStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-work' })
-        assert.deepInclude(alexStatus, { state: 'authenticated', method: 'opencode-console' })
-        assert.strictEqual(mathiasStatus.state, 'unauthenticated')
+        assert.strictEqual(maxwell.profileDir, `${profilesRoot}/opencode/opencode-go-work`)
+        assert.notStrictEqual(mine.profileDir, maxwell.profileDir, 'one profile directory per account, never a shared one')
+        const alanStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-mine' })
+        const maxwellStatus = yield* kernel.invoke(accountsStatus, { account: 'opencode-go-work' })
+        assert.deepInclude(alanStatus, { state: 'authenticated', method: 'opencode-console' })
+        assert.strictEqual(maxwellStatus.state, 'unauthenticated')
         assert.deepStrictEqual(
           (yield* kernel.invoke(accountsSelect, { kind: 'opencode' })).account.id,
           'opencode-go-mine',

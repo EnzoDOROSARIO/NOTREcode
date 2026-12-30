@@ -81,8 +81,8 @@ describe('the gate-time book', () => {
   it('joins each record to the lander the ledger says ran it, and splits the book per lander', () => {
     const rows = GateFitRules.hosts(
       [
-        '7\t2026-12-14 10:00:00\tl-x\trunning\tbatch of 1 on m1-perso (lane 1) mode=selected',
-        '8\t2026-12-14 10:10:00\tl-y\trunning\tbatch of 2 on cachyos-x8664-alex (lane 2) mode=selected',
+        '7\t2026-12-14 10:00:00\tl-x\trunning\tbatch of 1 on m1-prime (lane 1) mode=selected',
+        '8\t2026-12-14 10:10:00\tl-y\trunning\tbatch of 2 on cascade-x8664-alan (lane 2) mode=selected',
         '9\t2026-12-14 10:09:00\tl-y\tpushed\t(git batch of 2) abc gate 1m',
       ].join('\n'),
     )
@@ -93,7 +93,7 @@ describe('the gate-time book', () => {
     ]
     assert.deepStrictEqual(
       records.map(entry => GateFitRules.hostOf(rows, entry)),
-      ['m1-perso', 'cachyos-x8664-alex', ''],
+      ['m1-prime', 'cascade-x8664-alan', ''],
     )
     const changed = new Map([
       ['s1', 10],
@@ -107,7 +107,7 @@ describe('the gate-time book', () => {
       now: 1,
     })
     assert.deepStrictEqual([fitted.all.samples, fitted.all.maxChanged], [3, 50])
-    assert.deepStrictEqual([...fitted.hosts.keys()].sort(), ['cachyos-x8664-alex', 'm1-perso'])
+    assert.deepStrictEqual([...fitted.hosts.keys()].sort(), ['cascade-x8664-alan', 'm1-prime'])
     assert.strictEqual(fitted.at, Math.floor(Date.parse('2026-12-14T10:12:00') / 1000))
   })
 
@@ -123,12 +123,12 @@ describe('the gate-time book', () => {
       [10, 100],
       [20, 200],
     ])
-    const fitted: GateFitBook = { at: 1, all, hosts: new Map([['m1-perso', small]]) }
-    assert.strictEqual(GateFitRules.pick(fitted, Option.some('m1-perso')), all)
+    const fitted: GateFitBook = { at: 1, all, hosts: new Map([['m1-prime', small]]) }
+    assert.strictEqual(GateFitRules.pick(fitted, Option.some('m1-prime')), all)
     assert.strictEqual(GateFitRules.pick(fitted, Option.some('nowhere')), all)
-    const grown: GateFitBook = { ...fitted, hosts: new Map([['m1-perso', all]]) }
-    assert.strictEqual(GateFitRules.pick(grown, Option.some('m1-perso')), all)
-    assert.strictEqual(GateFitRules.pick(grown, Option.some('cachyos-x8664-alex')), all)
+    const grown: GateFitBook = { ...fitted, hosts: new Map([['m1-prime', all]]) }
+    assert.strictEqual(GateFitRules.pick(grown, Option.some('m1-prime')), all)
+    assert.strictEqual(GateFitRules.pick(grown, Option.some('cascade-x8664-alan')), all)
   })
 
   it.effect('writes and reads the book beside the ledger', () =>
@@ -140,7 +140,7 @@ describe('the gate-time book', () => {
         [10, 110],
         [20, 210],
       ])
-      const written: GateFitBook = { at: 42, all, hosts: new Map([['m1-perso', all]]) }
+      const written: GateFitBook = { at: 42, all, hosts: new Map([['m1-prime', all]]) }
       yield* GateFits.save(directory, written)
       const read = yield* GateFits.load(directory)
       assert.deepStrictEqual(Option.getOrThrow(read), written)

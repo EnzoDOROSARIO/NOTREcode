@@ -2283,9 +2283,9 @@ describe('the new-thread page connects a computer in the background', () => {
     const pair = (from: ReturnType<typeof threadViewInitial>, name: string) =>
       send(from, ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '', name })).model
     const typed = { ...threadViewInitial('', ''), machineDraft: draft }
-    assert.deepStrictEqual(pair(threadViewInitial('', ''), 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(threadViewInitial('', ''), 'eve-wsl').machineDraft, { address: '', code: '', name: 'eve-wsl' })
     assert.deepStrictEqual(pair(typed, 'box').machineDraft, draft)
-    assert.deepStrictEqual(pair(typed, 'emi-wsl').machineDraft, { address: '', code: '', name: 'emi-wsl' })
+    assert.deepStrictEqual(pair(typed, 'eve-wsl').machineDraft, { address: '', code: '', name: 'eve-wsl' })
     assert.deepStrictEqual(pair(typed, '').machineDraft, draft, 'a plain Add machine keeps the draft')
   })
 

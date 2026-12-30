@@ -207,7 +207,7 @@ describe('Skills on Effect UI', () => {
             history: {
               name: 'tdd',
               source: 'checkout',
-              commits: [{ commit, title: 'feat(skills): tighten tdd', author: 'Alex', at: 1_766_188_800_000 }],
+              commits: [{ commit, title: 'feat(skills): tighten tdd', author: 'Alan', at: 1_766_188_800_000 }],
               reason: null,
             },
           }),

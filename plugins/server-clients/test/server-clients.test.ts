@@ -752,12 +752,12 @@ describe('clients.rename', () => {
       registry.open({ id: 'c3', transport: 'websocket', participant: person('alice'), remoteAddress: '127.0.0.1', login: 'web-mac', client: web })
       phone.started({ requestId: 'f1', operation: 'clients.rename', kind: 'invoke', input: {} })
 
-      const named = yield* kernel.invoke(clientsRename, { name: '  Alex’s phone ' }).pipe(withInvocation(as('alice', 'c1:f1')))
-      assert.deepStrictEqual(named, { session: 'c1', name: 'Alex’s phone', kept: true })
+      const named = yield* kernel.invoke(clientsRename, { name: '  Alan’s phone ' }).pipe(withInvocation(as('alice', 'c1:f1')))
+      assert.deepStrictEqual(named, { session: 'c1', name: 'Alan’s phone', kept: true })
       const names = (view: typeof serverClients.output.Type) => view.clients.map(each => [each.id, each.name])
       assert.deepStrictEqual(names(yield* kernel.invoke(serverClients, {}).pipe(withInvocation(as('root')))), [
-        ['c1', 'Alex’s phone'],
-        ['c2', 'Alex’s phone'],
+        ['c1', 'Alan’s phone'],
+        ['c2', 'Alan’s phone'],
         ['c3', null],
       ])
 
@@ -766,9 +766,9 @@ describe('clients.rename', () => {
       registry.open({ id: 'c4', transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', login: 'web-phone', client: web })
       const restarted = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
       assert.deepStrictEqual(names(yield* restarted.invoke(serverClients, {}).pipe(withInvocation(as('root')))), [
-        ['c2', 'Alex’s phone'],
+        ['c2', 'Alan’s phone'],
         ['c3', null],
-        ['c4', 'Alex’s phone'],
+        ['c4', 'Alan’s phone'],
       ])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )

@@ -14,7 +14,7 @@ const known = 'apps/a.test.ts > a > red on main'
 const flake = 'apps/b.test.ts > b > flakes'
 const real = 'apps/c.test.ts > c > broken'
 const fileOf = (id: string) => id.split(' > ')[0] ?? id
-const red = (id: string) => ({ redOn: 'm1', passesOn: 'cachyos', id })
+const red = (id: string) => ({ redOn: 'm1', passesOn: 'cascade', id })
 
 const answered = ({ stdout, code }: { readonly stdout: string; readonly code: number }) => ({ stdout, code })
 const lander = (args: ReadonlyArray<string>) => Effect.map(callLander(args), answered)
@@ -47,7 +47,7 @@ describe('LanderTriage', () => {
       flaky: [flake, real, known],
       runs: [
         { host: 'm1', files: ['apps/b.test.ts', fileOf(real), fileOf(known)], redIds: [real, known, 'apps/z.test.ts > gone'] },
-        { host: 'cachyos', files: [fileOf(real), fileOf(known)], redIds: [] },
+        { host: 'cascade', files: [fileOf(real), fileOf(known)], redIds: [] },
       ],
       tests: [fileOf(real)],
     })
@@ -61,9 +61,9 @@ describe('LanderTriage', () => {
         flaky: [],
         hostRed: [red(known)],
         strict: false,
-        rerunWhere: 'm1,cachyos (skip emi unreachable)',
+        rerunWhere: 'm1,cascade (skip eve unreachable)',
       }),
-      { pass: true, notes: [`tests: HOST RED 1 fails alone on m1, passes on cachyos (${known}): no flake, fix it for that host`] },
+      { pass: true, notes: [`tests: HOST RED 1 fails alone on m1, passes on cascade (${known}): no flake, fix it for that host`] },
     )
   })
 
@@ -72,12 +72,12 @@ describe('LanderTriage', () => {
     const sort = (runs: Parameters<typeof LanderTriage.hostReds>[0]['runs']) => LanderTriage.hostReds({ flaky: [real], runs, tests: [] })
     const m1Red = { host: 'm1', files: [file], redIds: [real] }
     // Another file went on to a third host: this one passed on the second.
-    assert.deepStrictEqual(sort([m1Red, { host: 'cachyos', files: [file], redIds: [] }, { host: 'emi', files: ['apps/b.test.ts'], redIds: [] }]).hostRed, [
+    assert.deepStrictEqual(sort([m1Red, { host: 'cascade', files: [file], redIds: [] }, { host: 'eve', files: ['apps/b.test.ts'], redIds: [] }]).hostRed, [
       red(real),
     ])
-    // cachyos skips the case, so m1 runs it again and it passes there: a flake, although the last run was elsewhere.
-    const skipped = [m1Red, { host: 'cachyos', files: [file], redIds: [] }, { host: 'm1', files: [file], redIds: [] }]
-    assert.deepStrictEqual(sort([...skipped, { host: 'cachyos', files: ['apps/b.test.ts'], redIds: [] }]), { flaky: [real], hostRed: [], own: [] })
+    // cascade skips the case, so m1 runs it again and it passes there: a flake, although the last run was elsewhere.
+    const skipped = [m1Red, { host: 'cascade', files: [file], redIds: [] }, { host: 'm1', files: [file], redIds: [] }]
+    assert.deepStrictEqual(sort([...skipped, { host: 'cascade', files: ['apps/b.test.ts'], redIds: [] }]), { flaky: [real], hostRed: [], own: [] })
     // No run shows a pass: nothing says which host is at fault.
     assert.deepStrictEqual(sort([m1Red]), { flaky: [real], hostRed: [], own: [] })
   })
@@ -92,11 +92,11 @@ describe('LanderTriage', () => {
         flaky: [flake],
         hostRed: [],
         strict: false,
-        rerunWhere: 'cachyos',
+        rerunWhere: 'cascade',
       }),
       {
         pass: true,
-        notes: ['tests: 1 already red on main', `tests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt`],
+        notes: ['tests: 1 already red on main', `tests: FLAKY 1 passed alone on cascade (${flake}), recorded in flakes.txt`],
       },
     )
     assert.deepStrictEqual(
@@ -173,8 +173,8 @@ describe('LanderTriage', () => {
       ['typecheck'],
     )
     assert.strictEqual(
-      LanderTriage.hostNote({ step: 'typecheck', why: 'cachyos: 3 GiB available' }),
-      'the host ran out of memory: typecheck was killed twice (cachyos: 3 GiB available), so the line was never gated; the queue requeues it\n',
+      LanderTriage.hostNote({ step: 'typecheck', why: 'cascade: 3 GiB available' }),
+      'the host ran out of memory: typecheck was killed twice (cascade: 3 GiB available), so the line was never gated; the queue requeues it\n',
     )
   })
 
@@ -202,11 +202,11 @@ describe('LanderTriage', () => {
       assert.strictEqual(yield* fs.readFileString(file('tests.new')), `${real}\n`)
       assert.strictEqual(yield* fs.readFileString(file('tests.flaky')), `${flake}\n`)
 
-      yield* fs.writeFileString(file('tests.rerunwhere'), 'trying m1\nRERAN m1\nRERAN cachyos\n')
+      yield* fs.writeFileString(file('tests.rerunwhere'), 'trying m1\nRERAN m1\nRERAN cascade\n')
       assert.deepStrictEqual(yield* lander(['triage-verdict', root, 'tests', '0']), { stdout: '', code: 1 })
       yield* fs.writeFileString(file('tests.new'), '')
       assert.deepStrictEqual(yield* lander(['triage-verdict', root, 'tests', '0']), {
-        stdout: `tests: 1 already red on main\ntests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt\n`,
+        stdout: `tests: 1 already red on main\ntests: FLAKY 1 passed alone on cascade (${flake}), recorded in flakes.txt\n`,
         code: 0,
       })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -233,7 +233,7 @@ describe('LanderTriage', () => {
 
         return [yield* fs.readFileString(file('tests.hostred')), yield* fs.readFileString(file('tests.flaky'))]
       })
-      assert.deepStrictEqual(yield* rerun('cachyos'), [`${real}\n`, `${flake}\n`])
+      assert.deepStrictEqual(yield* rerun('cascade'), [`${real}\n`, `${flake}\n`])
       assert.deepStrictEqual(yield* rerun('m1'), ['', `${real}\n${flake}\n`])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -294,15 +294,15 @@ describe('LanderTriage', () => {
       yield* fs.writeFileString(file('tests.killed'), '')
       assert.deepStrictEqual(yield* lander(['host-retry-steps', root]), { stdout: 'typecheck\n', code: 0 })
 
-      assert.deepStrictEqual(yield* lander(['host-verdict', 'typecheck', 'cachyos', root]), { stdout: '', code: 1 })
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'typecheck', 'cascade', root]), { stdout: '', code: 1 })
       assert.strictEqual(
         yield* fs.readFileString(file('typecheck.host')),
-        'the host ran out of memory: typecheck was killed twice (cachyos), so the line was never gated; the queue requeues it\n',
+        'the host ran out of memory: typecheck was killed twice (cascade), so the line was never gated; the queue requeues it\n',
       )
-      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cachyos', root]), { stdout: '', code: 1 })
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cascade', root]), { stdout: '', code: 1 })
       assert.isFalse(yield* fs.exists(file('lint.host')))
       yield* fs.writeFileString(file('lint.rc'), '0\n')
-      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cachyos', root]), { stdout: '', code: 0 })
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cascade', root]), { stdout: '', code: 0 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -225,7 +225,7 @@ describe('the landing consumer', () => {
       assert.notInclude(yield* Ref.get(t.calls), 'stop 123 there 0 landq run')
       const { seq } = yield* t.ledger.enqueue('a', 'me')
       yield* t.ledger.append(seq, 'a', 'running', 'batch of 1 on m1 (lane 1) mode=selected')
-      yield* t.fs.writeFileString(t.path.join(t.directory, 'lane2'), 'cachyos\t1797887482\t9:b\n')
+      yield* t.fs.writeFileString(t.path.join(t.directory, 'lane2'), 'cascade\t1797887482\t9:b\n')
       const dead = yield* t.consumer({})
       assert.isTrue(Option.isNone(yield* dead.run()))
       const rows = yield* t.details('a')
@@ -531,7 +531,7 @@ describe('the landing consumer', () => {
 
               return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
             }).pipe(Effect.orDie),
-          chooseSecond: (_seq, _branch, exclude) => Effect.succeed(Array.findFirst(['m1', 'cachy', 'emi'], lander => !exclude.includes(lander))),
+          chooseSecond: (_seq, _branch, exclude) => Effect.succeed(Array.findFirst(['m1', 'cachy', 'eve'], lander => !exclude.includes(lander))),
           lane: (lane, lander, _mode, lines) =>
             Effect.gen(function* () {
               yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
@@ -545,14 +545,14 @@ describe('the landing consumer', () => {
         3,
         true,
         Option.none(),
-        ['m1', 'cachy', 'emi'],
+        ['m1', 'cachy', 'eve'],
       )
       yield* consumer.run()
-      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me', 'running batch of 1 on emi (lane 3) mode=selected', 'pushed abc'])
+      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me', 'running batch of 1 on eve (lane 3) mode=selected', 'pushed abc'])
       assert.deepStrictEqual(yield* Ref.get(asked), ['a.ts', 'a.ts,b.ts'])
       assert.deepStrictEqual(
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
-        ['lane 1 m1 a', 'lane 2 cachy b', 'lane 3 emi c'],
+        ['lane 1 m1 a', 'lane 2 cachy b', 'lane 3 eve c'],
       )
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

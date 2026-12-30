@@ -169,7 +169,7 @@ describe('notre status --probe', () => {
             // `notre status` reads the items a bar offers hidden too, and two of them scan the whole machine: `Processes`
             // (`processes.running`) and `Leftovers` (`leftovers.count`). On a loaded host either can miss its 2 s budget and
             // draw `<title> ?`, and then this screen answers the load instead of what the fixture holds (main's check of
-            // 7624e1e9488d went red with both rows unknown on cachyos). Both plugins are off here, so the Activity block
+            // 7624e1e9488d went red with both rows unknown on cascade). Both plugins are off here, so the Activity block
             // says the same thing on any machine, and the assertion below holds us to it.
             plugins: { builtin: { leftovers: { enabled: false }, processes: { enabled: false } } },
           }),

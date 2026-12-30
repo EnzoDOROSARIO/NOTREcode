@@ -13,13 +13,13 @@ import { ask, collect, modelsKernel, textOf } from './harness.ts'
  */
 const flash = 'go/flash'
 const glm = 'go/glm'
-const mathias = 'go_mathias'
+const maxwell = 'go_maxwell'
 const mine = 'go_mine'
 const bob = 'go_bob'
 
 /** Three accounts for the `go` provider, in the order `models.payers` reads them from the settings. */
 const paying: ModelsSettings = {
-  accounts: [mathias, mine, bob].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
+  accounts: [maxwell, mine, bob].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
 }
 
 type Outcome = 'quota' | 'rate-limited' | 'overloaded' | 'auth' | 'rate-limited-for-days'
@@ -49,55 +49,55 @@ const routed = (...routes: ReadonlyArray<ModelRoute>): ModelRequest => ({ ...ask
 describe('account routes', () => {
   it.effect("the owner's executor: a spent first account moves on to the same model on the next account", () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [mathias]: 'quota', [mine]: 'from mine' })
+      const provider = byAccount({ [maxwell]: 'quota', [mine]: 'from mine' })
       const kernel = yield* modelsKernel([provider.plugin])
-      const parts = yield* collect(kernel, routed({ model: flash, account: mathias }, { model: flash, account: mine }))
+      const parts = yield* collect(kernel, routed({ model: flash, account: maxwell }, { model: flash, account: mine }))
       assert.strictEqual(textOf(parts), 'from mine')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${flash}@${mine}`])
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${flash}@${mine}`])
     }),
   )
 
   it.effect('any account: a spent first account moves to the next usable one', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [mathias]: 'quota', [mine]: 'from mine' })
+      const provider = byAccount({ [maxwell]: 'quota', [mine]: 'from mine' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
       assert.strictEqual(textOf(yield* collect(kernel, routed({ model: flash }))), 'from mine')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${flash}@${mine}`])
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${flash}@${mine}`])
     }),
   )
 
   it.effect('a transient failure keeps the thread on its account instead of switching to the next one', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [mathias]: 'overloaded', [mine]: 'from mine' })
+      const provider = byAccount({ [maxwell]: 'overloaded', [mine]: 'from mine' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
       const error = yield* Effect.flip(collect(kernel, routed({ model: flash })))
       assert(error._tag === 'ModelError')
       assert.strictEqual(error.reason, 'overloaded')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`], 'the other account was never asked')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`], 'the other account was never asked')
     }),
   )
 
   it.effect('a rate limit resetting later than the route would wait moves on to the next account, like a spent one', () =>
     Effect.gen(function* () {
       // 2026-12-17: every OpenCode Go account answered rate-limited with an 88 h retry-after and the Mistral route never ran.
-      const provider = byAccount({ [mathias]: 'rate-limited-for-days', [mine]: 'rate-limited-for-days', [bob]: 'from bob' })
+      const provider = byAccount({ [maxwell]: 'rate-limited-for-days', [mine]: 'rate-limited-for-days', [bob]: 'from bob' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
       const parts = yield* collect(
         kernel,
-        routed({ model: flash, account: mathias }, { model: flash, account: mine }, { model: glm, account: mine }, { model: flash, account: bob }),
+        routed({ model: flash, account: maxwell }, { model: flash, account: mine }, { model: glm, account: mine }, { model: flash, account: bob }),
       )
       assert.strictEqual(textOf(parts), 'from bob')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${flash}@${mine}`, `${flash}@${bob}`], 'the account that cannot pay is not asked again')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${flash}@${mine}`, `${flash}@${bob}`], 'the account that cannot pay is not asked again')
     }),
   )
 
   it.effect('a transient failure may change the model while staying on the same account', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [`${flash}@${mathias}`]: 'overloaded', [`${glm}@${mathias}`]: 'glm on mathias' })
+      const provider = byAccount({ [`${flash}@${maxwell}`]: 'overloaded', [`${glm}@${maxwell}`]: 'glm on maxwell' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
-      const parts = yield* collect(kernel, routed({ model: flash, account: mathias }, { model: glm, account: mathias }))
-      assert.strictEqual(textOf(parts), 'glm on mathias')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${mathias}`])
+      const parts = yield* collect(kernel, routed({ model: flash, account: maxwell }, { model: glm, account: maxwell }))
+      assert.strictEqual(textOf(parts), 'glm on maxwell')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${glm}@${maxwell}`])
     }),
   )
 
@@ -110,11 +110,11 @@ describe('account routes', () => {
           skipped: result.skipped.map(each => `${each.account}: ${each.reason}`),
         }))
       assert.deepStrictEqual(yield* plan({ model: flash, account: { ids: [mine], rest: 'any' } }), {
-        attempts: [`${flash}@${mine}`, `${flash}@${mathias}`, `${flash}@${bob}`],
+        attempts: [`${flash}@${mine}`, `${flash}@${maxwell}`, `${flash}@${bob}`],
         skipped: [],
       })
-      assert.deepStrictEqual(yield* plan({ model: flash, account: { ids: [bob, mathias], order: 'best' } }), {
-        attempts: [`${flash}@${mathias}`, `${flash}@${bob}`],
+      assert.deepStrictEqual(yield* plan({ model: flash, account: { ids: [bob, maxwell], order: 'best' } }), {
+        attempts: [`${flash}@${maxwell}`, `${flash}@${bob}`],
         skipped: [],
       })
       assert.deepStrictEqual(yield* plan({ model: flash, account: { ids: ['go_ghost', mine] } }), {
@@ -123,7 +123,7 @@ describe('account routes', () => {
       })
       // Each (model, account) pair once: the second route adds nothing the first did not already try.
       assert.deepStrictEqual((yield* plan({ model: flash }, { model: flash, account: mine }, { model: glm, account: mine })).attempts, [
-        `${flash}@${mathias}`,
+        `${flash}@${maxwell}`,
         `${flash}@${mine}`,
         `${flash}@${bob}`,
         `${glm}@${mine}`,
@@ -135,19 +135,19 @@ describe('account routes', () => {
     const until = 5_000
     const plan = planRoutes({
       routes: [
-        { model: flash, account: { ids: [mathias], rest: 'any' } },
+        { model: flash, account: { ids: [maxwell], rest: 'any' } },
         { model: glm, account: mine },
       ],
       payersOf: provider =>
         provider === 'go'
           ? [
-              { id: mathias, usable: true, reason: null, until, left: 0.2 },
+              { id: maxwell, usable: true, reason: null, until, left: 0.2 },
               { id: mine, usable: true, reason: null, until: null, left: 64 },
             ]
           : [],
     })
     assert.deepStrictEqual(plan.attempts, [
-      { model: flash, account: mathias, route: 0, left: 0.2, until },
+      { model: flash, account: maxwell, route: 0, left: 0.2, until },
       { model: flash, account: mine, route: 0, left: 64, until: null },
       { model: glm, account: mine, route: 1, left: 64, until: null },
     ])
@@ -155,45 +155,45 @@ describe('account routes', () => {
 
   it.effect('an account refused once is not asked again for a later model in the same call', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [mathias]: 'quota', [`${glm}@${mine}`]: 'glm on mine' })
+      const provider = byAccount({ [maxwell]: 'quota', [`${glm}@${mine}`]: 'glm on mine' })
       const kernel = yield* modelsKernel([provider.plugin], paying)
-      const parts = yield* collect(kernel, routed({ model: flash, account: mathias }, { model: glm, account: mathias }, { model: glm, account: mine }))
+      const parts = yield* collect(kernel, routed({ model: flash, account: maxwell }, { model: glm, account: maxwell }, { model: glm, account: mine }))
       assert.strictEqual(textOf(parts), 'glm on mine')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${mine}`])
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${glm}@${mine}`])
     }),
   )
 
   it.effect('a models.fallbacks chain names the account paying for its next entry after a refusal', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [`${flash}@${mathias}`]: 'quota', [`${glm}@${bob}`]: 'glm on bob' })
+      const provider = byAccount({ [`${flash}@${maxwell}`]: 'quota', [`${glm}@${bob}`]: 'glm on bob' })
       const kernel = yield* modelsKernel([provider.plugin], {
         ...paying,
         fallbacks: [
           [
-            { model: flash, account: mathias },
+            { model: flash, account: maxwell },
             { model: glm, account: bob },
           ],
         ],
       })
       assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'glm on bob')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${bob}`])
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${glm}@${bob}`])
     }),
   )
 
   it.effect('a models.fallbacks chain changes model on the same account after a transient failure', () =>
     Effect.gen(function* () {
-      const provider = byAccount({ [`${flash}@${mathias}`]: 'rate-limited', [`${glm}@${mathias}`]: 'glm on mathias' })
+      const provider = byAccount({ [`${flash}@${maxwell}`]: 'rate-limited', [`${glm}@${maxwell}`]: 'glm on maxwell' })
       const kernel = yield* modelsKernel([provider.plugin], {
         ...paying,
         fallbacks: [
           [
-            { model: flash, account: mathias },
-            { model: glm, account: mathias },
+            { model: flash, account: maxwell },
+            { model: glm, account: maxwell },
           ],
         ],
       })
-      assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'glm on mathias')
-      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${glm}@${mathias}`])
+      assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'glm on maxwell')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${maxwell}`, `${glm}@${maxwell}`])
     }),
   )
 
@@ -213,19 +213,19 @@ describe('account routes', () => {
           },
         ],
       })
-      const go = byAccount({ none: 'quota', [mathias]: 'quota', [mine]: 'quota', [bob]: 'quota' })
+      const go = byAccount({ none: 'quota', [maxwell]: 'quota', [mine]: 'quota', [bob]: 'quota' })
       const kernel = yield* modelsKernel([go.plugin, mistral], {
         accounts: [...(paying.accounts ?? []), { id: mistralAccount, provider: 'mi', apiKey: 'secret:MI_KEY' }],
         fallbacks: [
           [
-            { model: flash, account: mathias },
+            { model: flash, account: maxwell },
             { model: flash, account: mine },
             { model: mistralModel, account: mistralAccount },
           ],
         ],
       })
       assert.strictEqual(textOf(yield* collect(kernel, ask(flash, 'hi'))), 'from mistral')
-      assert.deepStrictEqual(go.seen, [`${flash}@${mathias}`, `${flash}@${mine}`])
+      assert.deepStrictEqual(go.seen, [`${flash}@${maxwell}`, `${flash}@${mine}`])
       assert.deepStrictEqual(mistralSeen, [`${mistralModel}@${mistralAccount}`])
 
       const otherModelError = yield* Effect.flip(collect(kernel, ask(glm, 'hi')))

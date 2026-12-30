@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # stub-watch.sh: sourced by the stubs that run the real gates(). watch_stub <folder>: ends what the stub started once the
 # stub or its test run is gone. A test starts a stub in a process group of its own and the gate gives each step another, so
-# a run that is cut off reaches none of them, and it deletes the folder the gate waits on: five stubs stayed on cachyos
+# a run that is cut off reaches none of them, and it deletes the folder the gate waits on: five stubs stayed on cascade
 # that way (2026-12-23), each polling for good. The run is NOTRECODE_TEST_OWNER_PID (tooling/test-leaks/global.ts), as
 # for the servers a test starts; by hand there is none, and only the stub's own end counts.
 watch_stub() {

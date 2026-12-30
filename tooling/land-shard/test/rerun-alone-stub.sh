@@ -127,7 +127,7 @@ check "and the log names no test" '! grep -q FAIL "$S/r4.log"'
 fi
 
 if want skips; then
-# 4a. A test this host skips is not answered by its green file here (2026-12-23: a red only cachyos can have passed "alone"
+# 4a. A test this host skips is not answered by its green file here (2026-12-23: a red only cascade can have passed "alone"
 # on m1, where the case is skipped, and the gate called it a flake).
 printf 'a.test.ts > it works\nb.test.ts > it works\n' >"$S/ids"; export RERUN_RED_IDS=$S/ids
 echo "local a.test.ts" >"$S/skips"; echo "build-box a.test.ts" >"$S/rules"; : >"$S/calls"

@@ -42,7 +42,7 @@ describe('day in the life', () => {
         const where = yield* installation({ project })
         const script = path.join(where.root, 'turns.json')
         // Every CLI home a login probe reads points into the scratch user, so a runner that exports CODEX_HOME or
-        // CLAUDE_CONFIG_DIR for its own agent never hands this day a real login (a cachyos gate host does).
+        // CLAUDE_CONFIG_DIR for its own agent never hands this day a real login (a cascade gate host does).
         const env = {
           ...jjEnvironment,
           HOME: userHome,

@@ -62,12 +62,12 @@ describe('landing store Worker in workerd', () => {
           assert.deepStrictEqual(yield* store.enqueue({ branch: 'a', by: 'me' }), { _tag: 'Already', seq: 1, state: 'queued' })
 
           const one = yield* store.claim({ host: 'm1', max: 2, leaseMillis: 60_000 })
-          const two = yield* store.claim({ host: 'cachyos', max: 2, leaseMillis: 60_000 })
+          const two = yield* store.claim({ host: 'cascade', max: 2, leaseMillis: 60_000 })
           assert.deepStrictEqual(one._tag === 'Claimed' ? [one.lease, one.lines.map(line => line.branch)] : one, ['L1', ['a', 'b']])
           assert.deepStrictEqual(two._tag === 'Claimed' ? [two.lease, two.lines.map(line => line.branch)] : two, ['L2', ['c']])
 
           assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L1', host: 'm1' }), { _tag: 'Granted', fence: 1 })
-          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Busy', lease: 'L1', host: 'm1' })
+          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'Busy', lease: 'L1', host: 'm1' })
           assert.deepStrictEqual(
             yield* store.settle({
               lease: 'L1',
@@ -81,8 +81,8 @@ describe('landing store Worker in workerd', () => {
             { _tag: 'Settled' },
           )
 
-          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cachyos' }), { _tag: 'Granted', fence: 2 })
-          assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cachyos', rows: [{ seq: 3, state: 'pushed', detail: 'late' }], fence: 1 }), {
+          assert.deepStrictEqual(yield* store.pushTurn({ lease: 'L2', host: 'cascade' }), { _tag: 'Granted', fence: 2 })
+          assert.deepStrictEqual(yield* store.settle({ lease: 'L2', host: 'cascade', rows: [{ seq: 3, state: 'pushed', detail: 'late' }], fence: 1 }), {
             _tag: 'Fenced',
             fence: 2,
           })

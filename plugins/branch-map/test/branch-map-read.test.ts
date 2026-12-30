@@ -126,7 +126,7 @@ const queued = (bookmark: string) => ({
   seq: null,
   detail: null,
   lane: 1,
-  lander: 'cachyos',
+  lander: 'cascade',
   gate: null,
   firstRed: null,
   sha: null,

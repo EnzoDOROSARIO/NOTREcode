@@ -118,14 +118,14 @@ describe('fleet guard', () => {
     run(
       Effect.gen(function* () {
         const { ledger, files, guard, past, last } = yield* fixture
-        const list = kitRefusal({ branch: 'l-b', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cachyos' })
+        const list = kitRefusal({ branch: 'l-b', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cascade' })
         yield* past(1200, 2, 'l-b', 'running', 'batch of 1 on host-a (lane 1)')
         yield* past(1100, 2, 'l-b', 'refused', list)
         files.set('l-b', ['plugins/x/a.ts'])
         files.set('l-c', ['apps/y/b.ts'])
         files.set('l-d', ['apps/y/c.ts'])
         yield* ledger.append(3, 'l-c', 'running', 'batch of 1 on host-a (lane 2)')
-        const own = kitRefusal({ branch: 'l-c', shown: 'Array(1)', component: '@notrecode/web-plugin/waiting-line', host: 'm1,cachyos' })
+        const own = kitRefusal({ branch: 'l-c', shown: 'Array(1)', component: '@notrecode/web-plugin/waiting-line', host: 'm1,cascade' })
         assert.isFalse(yield* guard.excuse(3, 'l-c', own, main1))
         assert.strictEqual((yield* last(2)).state, 'refused')
 
@@ -134,7 +134,7 @@ describe('fleet guard', () => {
         assert.isTrue(Option.isNone(GuardRules.fingerprint(unsaid)))
 
         yield* ledger.append(4, 'l-d', 'running', 'batch of 1 on host-a (lane 1)')
-        const same = kitRefusal({ branch: 'l-d', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cachyos' })
+        const same = kitRefusal({ branch: 'l-d', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cascade' })
         assert.isTrue(yield* guard.excuse(4, 'l-d', same, main1))
         assert.strictEqual((yield* last(2)).state, 'queued')
       }),

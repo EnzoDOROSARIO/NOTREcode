@@ -299,7 +299,7 @@ describe('the shell as docklayout areas', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process (≈20-60 s to READY on a loaded fleet host: 64 s on emi, 2026-12-13) and Chromium.
+      // Justified: one dev process (≈20-60 s to READY on a loaded fleet host: 64 s on eve, 2026-12-13) and Chromium.
       120_000,
     )
   })

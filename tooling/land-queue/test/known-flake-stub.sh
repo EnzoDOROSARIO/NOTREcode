@@ -35,8 +35,8 @@ red='⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  apps/flaky.test.ts > flakes unde
 green=' ✓ |unit| apps/flaky.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n'
 if [ "\${RR_PASS:-1}" = host ]; then  # red alone on m1, green on the next host
   printf "\$red" >"\$2.1-m1"
-  printf "\$green" | tee "\$2.2-cachyos" >"\$2"
-  printf 'RERAN m1,cachyos (skip emi unreachable)\n'
+  printf "\$green" | tee "\$2.2-cascade" >"\$2"
+  printf 'RERAN m1,cascade (skip eve unreachable)\n'
   exit 0
 fi
 if [ "\${RR_PASS:-1}" = same ]; then  # the second try ran on m1 again
@@ -45,12 +45,12 @@ if [ "\${RR_PASS:-1}" = same ]; then  # the second try ran on m1 again
   printf 'RERAN m1,m1\n'
   exit 0
 fi
-if [ "\${RR_PASS:-1}" = skip ]; then  # cachyos skips the red case, so m1 tries again; another file needed cachyos after it
+if [ "\${RR_PASS:-1}" = skip ]; then  # cascade skips the red case, so m1 tries again; another file needed cascade after it
   printf "\$red" >"\$2.1-m1"
-  printf "\$green" >"\$2.2-cachyos"
+  printf "\$green" >"\$2.2-cascade"
   printf "\$green" >"\$2.3-m1"
-  printf ' ✓ |unit| apps/other.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n' | tee "\$2.4-cachyos" >"\$2"
-  printf 'RERAN m1,cachyos,m1,cachyos\n'
+  printf ' ✓ |unit| apps/other.test.ts (1 test) 5ms\n Test Files  1 passed (1)\n' | tee "\$2.4-cascade" >"\$2"
+  printf 'RERAN m1,cascade,m1,cascade\n'
   exit 0
 fi
 if [ "\${RR_PASS:-1}" = 1 ]; then
@@ -148,9 +148,9 @@ case_8() {
 case_9() {
   : >"$FLAKES"; RR_PASS=host run_triage tests ""; RR_PASS=1
   check "a host's red passes a line that did not touch it" '[ "$TRIAGE_RC" = 0 ]'
-  check "it is named with both hosts" 'echo "$TRIAGE_NOTE" | grep -q "HOST RED 1 fails alone on m1, passes on cachyos ($ID)"'
+  check "it is named with both hosts" 'echo "$TRIAGE_NOTE" | grep -q "HOST RED 1 fails alone on m1, passes on cascade ($ID)"'
   check "it is no flake: nothing in flakes.txt" '[ ! -s "$FLAKES" ] && ! echo "$TRIAGE_NOTE" | grep -q "FLAKY"'
-  check "the queue gets the whole id on a line of its own" 'grep -qxF "HOST_RED m1 cachyos $ID" "$T/out"'
+  check "the queue gets the whole id on a line of its own" 'grep -qxF "HOST_RED m1 cascade $ID" "$T/out"'
   RR_PASS=host run_triage tests apps/flaky.test.ts; RR_PASS=1
   check "a red of the line's earlier refusal, in a file it did not change, is cleared too" '[ "$TRIAGE_RC" = 0 ]'
   RR_PASS=same run_triage tests ""; RR_PASS=1
@@ -172,7 +172,7 @@ case_10() {
   check "a host's red the floor named is not rerun" '[ ! -s "$T/rr.called" ] && [ "$TRIAGE_RC" = 0 ]'
 }
 
-# 11. Landing 3249 (2026-12-23): three tests hit their 10 s limit on the cachyos shard, were excused as known and got three
+# 11. Landing 3249 (2026-12-23): three tests hit their 10 s limit on the cascade shard, were excused as known and got three
 # new rows, so the next gate would have found the excuse renewed by itself. Six gates a day apart see the same timeouts:
 # the excuse ends LAND_FLAKE_DAYS after the last rerun that passed, however often it was used.
 case_11() {

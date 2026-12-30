@@ -37,7 +37,7 @@ const device = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
  */
 const seed = (connection: Connection) =>
   Effect.gen(function* () {
-    yield* connection.invokeEncoded('participants.set', { name: 'Alex' })
+    yield* connection.invokeEncoded('participants.set', { name: 'Alan' })
     yield* connection.invokeEncoded('participants.setFor', { participant: 'agent:scout', name: 'Scout' })
     yield* connection.invokeEncoded('participants.setFor', { participant: device, name: 'Phone' })
     // A stored row that only carries a color: nobody named it, so its name is the default, and Enter must say which.
@@ -102,7 +102,7 @@ describe('the people screen', () => {
         const opened = yield* frameMatching(frames, seen => inScreen(seen, 4), 'the people screen')
         assert.include(opened.text, 'People · 4', 'one row per identity with a stored profile')
         const rows = said(opened)
-        assert.include(rows, 'Alex', 'the local person, under the name it set')
+        assert.include(rows, 'Alan', 'the local person, under the name it set')
         assert.include(rows, 'Scout', 'the agent, under the name it was given')
         assert.include(rows, 'Phone', 'the paired device, under the name it was given')
         assert.include(rows, 'librarian', 'an identity nobody named is listed under its default name')
@@ -128,7 +128,7 @@ describe('the people screen', () => {
         yield* term.press('return')
         const read = yield* frameMatching(frames, seen => shows(seen, 'participants.get'), 'the picked profile')
         assert.isFalse(read.model.overlay._tag === 'OpResult' && read.model.overlay.isError, 'reading a profile cannot fail here')
-        assert.include(read.text, 'Alex', 'the profile Enter opened is the row under the cursor')
+        assert.include(read.text, 'Alan', 'the profile Enter opened is the row under the cursor')
         assert.include(read.text, 'human', 'the result says what the participant is')
         assert.include(read.text, 'no nickname', 'the result says the caller keeps no nickname for it')
         assert.include(read.text, 'its name is set here', 'the result words a name a call stored the way the list does')

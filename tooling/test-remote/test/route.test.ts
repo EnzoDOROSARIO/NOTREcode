@@ -110,14 +110,14 @@ describe('when no worker answers', () => {
   it('refuses a unit batch by default, naming the workers tried and how to retry', () => {
     const route = routeWithoutWorkers({
       request: { project: 'unit', typecheck: true, files: ['a.test.ts'] },
-      reason: 'emi: SSH ended (exit 255)',
-      workersTried: ['emi', 'm1'],
+      reason: 'eve: SSH ended (exit 255)',
+      workersTried: ['eve', 'm1'],
     })
     assert.equal(route._tag, 'Refuse')
     const message = route._tag === 'Refuse' ? route.message : ''
     const hint = route._tag === 'Refuse' ? route.hint : ''
-    assert.include(message, 'emi: SSH ended (exit 255)')
-    assert.include(message, '(workers tried: emi, m1)')
+    assert.include(message, 'eve: SSH ended (exit 255)')
+    assert.include(message, '(workers tried: eve, m1)')
     assert.include(message, 'local fallback is off')
     assert.include(hint, 'node --run test:remote')
     assert.include(hint, '--allow-local')
@@ -159,7 +159,7 @@ describe('when no worker answers', () => {
     // The refusal above is the default; an explicit opt-in is the person saying this machine may take it (2026-12-20).
     const system = routeWithoutWorkers({
       request: { project: 'system', typecheck: false, files: ['apps/web/test/offline-shell.system.test.ts'] },
-      reason: 'emi: busy (a landing gate runs on this host)',
+      reason: 'eve: busy (a landing gate runs on this host)',
       allowLocal: true,
     })
     assert.equal(system._tag, 'Local')

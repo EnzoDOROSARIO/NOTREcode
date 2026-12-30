@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # host-death-stub.sh [<land-git.sh>|-]: a gate asks once whether the host killed a red step, and asks again when the step
 # has run again. The wait beside the tests asked every pass: one gate started Node 114 times for the same lint log, 70 s
-# of run time beside its tests (cachyos, 2026-12-23). Runs land-git.sh's own functions on steps it runs here; the one
+# of run time beside its tests (cascade, 2026-12-23). Runs land-git.sh's own functions on steps it runs here; the one
 # replaced is `lander`, which notes its call and then answers as ever, or ends with $CRASH as a process that died does.
 set -u
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)

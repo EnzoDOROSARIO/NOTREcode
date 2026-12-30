@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended|handback]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
-# cachyos at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
+# cascade at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
 # steps while the static steps still ran, the batch was READY with zero tests, and main went red on
 # apps/cli/test/core-commands.test.ts. Now the tree guards and the line's own test files always run to completion, only the
 # rest of the selection is deadline-cut (`untested N`), the clock starts when the test step starts, and a gate whose test
@@ -45,7 +45,7 @@ case "\$1" in
   verification/src/scratch/main.ts) exit 0 ;;
   # A shard run whose only round is still running: its output is in <host>.log.batch, and <host>.log is still empty.
   */shard-unit.ts) mkdir -p "\$3"; cat "\$SHARD_LIKELY_RED" >"$T/shard-red" 2>/dev/null; cat "\$SHARD_FIRST" >"$T/shard-first" 2>/dev/null
-    if [ -f "$T/shard-share-lost" ]; then printf ' ✓ extra2.test.ts (1 test) 3ms\n' >"\$3/tests.log"; printf 'helper lost: emi after 0 files (Killed)\n' >"\$3/lost.note"; echo 0 >"\$3/rc"; exit 0; fi
+    if [ -f "$T/shard-share-lost" ]; then printf ' ✓ extra2.test.ts (1 test) 3ms\n' >"\$3/tests.log"; printf 'helper lost: eve after 0 files (Killed)\n' >"\$3/lost.note"; echo 0 >"\$3/rc"; exit 0; fi
     : >"\$3/one.log"; { echo ' ✓ extra2.test.ts (1 test) 3ms'
     [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'; } >"\$3/one.log.batch"
     sleep "\$(cat "$T/extra-sleep")"; exit 0 ;;
@@ -217,7 +217,7 @@ set_case 0 0 0 0; : >"$T/shard-share-lost"
 STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=60 run_gate
 rm -f "$T/shard-share-lost"
 check "the file a lost shard share left unrun is named as cut, not passed" '[ "$(cat "$G/cut.files")" = "$(printf "unit\textra1.test.ts")" ] && echo "$GATETIME" | grep -qF "cut 1 test file(s): extra1.test.ts; 0 queued to run after the push within a daily time limit, nobody runs the other 1" && ! grep -q "✓ extra1.test.ts" "$G/tests.log" && [ "$(tr -dc 0-9 <"$G/tests.ran")" = 3 ]'
-check "the verdict also names the lost helper" 'echo "$GATETIME" | grep -qF "helper lost: emi after 0 files (Killed)"'
+check "the verdict also names the lost helper" 'echo "$GATETIME" | grep -qF "helper lost: eve after 0 files (Killed)"'
 echo "$SEL" >"$T/selection"
 fi
 

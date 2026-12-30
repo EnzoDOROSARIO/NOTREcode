@@ -218,9 +218,9 @@ describe('SystemDeferred', () => {
   })
 
   it('names the setting that leaves a lander out of the after-push run by the same name rule, and none when none does', () => {
-    const exclusion = (name: string) => SystemDeferred.exclusion({ name, never: 'emi', mainCheckDeferredNever: 'box slow', spare: 'spare' })
+    const exclusion = (name: string) => SystemDeferred.exclusion({ name, never: 'eve', mainCheckDeferredNever: 'box slow', spare: 'spare' })
     assert.deepStrictEqual(
-      [exclusion('emi'), exclusion('emi-wsl'), exclusion('box'), exclusion('slow-1'), exclusion('spare'), exclusion('m1'), exclusion('emilia')],
+      [exclusion('eve'), exclusion('eve-wsl'), exclusion('box'), exclusion('slow-1'), exclusion('spare'), exclusion('m1'), exclusion('emilia')],
       ['never=', 'never=', 'main_check_deferred_never=', 'main_check_deferred_never=', 'spare=', undefined, undefined],
     )
   })
