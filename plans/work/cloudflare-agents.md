@@ -54,8 +54,12 @@ What each can do, costs and leaves out is in [the research page](../../research/
         Resume step 1 with the participant kind across the thread and transport contracts.
   - [ ] Put the store in the deployment's plugin set: its tables are migrated only in a fixture object today, so a deploy would not have them. The Worker profile then pairs single-use by default (`singleUse`), as the fixture does ^cfag0012
   - [ ] Give the store readers: an operation or page that lists devices, shows the hands waiting and revokes one ^cfagread
-  - [ ] Issue a credential in the store itself, shown once; `keep` today only records one a caller made ^cfagcred
-  - [ ] Open item before any deploy ^cfagrevk
+  - [x] Issue a credential in the store itself, shown once. The relay plugin's store mints it (32 random bytes, kept only as
+        its sha-256, a later hand-over replaces the hash); the `keep` that recorded a caller's credential belonged to the
+        copy under `deploy/src/` that was removed. The object pairs through that store (`deploy/src/pairing-host.ts`), and
+        `deploy/test/relay-host.system.test.ts` resolves the handed-over credential to the admitted device ^cfagcred
+  - [x] Revoking a paired device ends its open session at once and survives a restart: `deploy/src/pairing-host.ts`,
+        `deploy/test/relay-host.system.test.ts` (red before, fleet `a1bbb5d04944eb2c`; green after, `8fccaa119f6895bb`) ^cfagrevk
   - [ ] Open item before any deploy ^cfagaddr
   - [ ] Care for the seed: a backup, a way to rotate it, and a word about losing the rendezvous with the row ^cfagseed
 - [ ] The Cloudflare stack keeps its deploy records in NOTREcode's own state store (`notrecode-state`, already made for the task server), never in the account's default store, so its first deploy needs no bootstrap and touches no other project (ask ewctfffv) ^cfagstat
