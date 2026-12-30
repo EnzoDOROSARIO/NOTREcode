@@ -49,6 +49,7 @@ will want that too".
 - [ ] Two shapes that got the same place in the drawing order are given distinct places by one rule, on the canvas and in `export`, and a shape put between two such neighbours stores their distinct places in the same call (accepted with slice 2, "The canvas", point 5). Today they are drawn by place, then id, which is stable but does not repair the places. Starts when slice 2 is on main (from pagekeep) ^pgsame7x
 - [ ] `whiteboard.list` shows, for a board drawn together, the revision and the number of shapes of its panel: today it shows those of the row, from when the board was copied, while `read`, `draw` and `update` give the panel's. Starts when slice 2 is on main (from pagekeep) ^pgrvsn4b
 - [ ] Slice 3: NOTREui cards use it and their own state tables go; one value per person, so a page can say "your vote", which it must not promise before. The owner is then asked inside the write itself: today `check` runs just before it, which is harmless for a page and wrong for a lock. Starts when slice 2 is on main (ask n0evg2bb) ^pgcards2
+- [ ] A vote card whose personal values a guest who may only read does not see, as an option of the card's kind; until then the card says that everybody who can read the thread sees each vote. Raised by both seats of slice 3's council; starts with slice 3's guests test (from pgcards2) ^pgbaxt3k
 - [ ] Slice 4: who has a panel open, live cursors, and following somebody's view, for any shared panel; guests. Starts when slice 2 is on main and a council has read its design (ask gmcz6735) ^pgface4d
 - [ ] Slice 5: the agent hears about changes, can change values, and learns of a page's script errors; a page prepares a message that the person sends. Starts when slice 3 is on main and a council has read its design (ask gmcz6735) ^pghear3b
 - [ ] Slice 6: a plugin's sandboxed panel gets the same functions as a page. Starts when slice 4 is on main (ask n0evg2bb) ^pgmv8rst
@@ -518,13 +519,13 @@ On a scratch home, not kept as product code:
 | Owners other than a thread (a project, the installation), rights asked by `shared-panels` itself | Written, unit tests |
 | A plugin gives a panel its first values in one call (`sharedPanels.seed`) | Written, unit tests |
 | Old boards and pictures: `whiteboard.open` copies a board once, checks it, keeps the original beside it | Written, unit tests green on m1 (run ac30e2e2dce92c21 after two fixes) |
-| The canvas: stored values plus own unsent changes, sends a shape when it is let go, never replaces one in the hand | Written; its browser test (two pages, one board) not run yet |
+| The canvas: stored values plus own unsent changes, sends a shape when it is let go, never replaces one in the hand | Written; browser test with two pages on one board green on m1 |
 | `draw` and `update` through the panel; a board revision is its panel's, and may be 0 | Written, unit tests; `idempotencyKey` left out (`^pgdemp3k`) |
 | A board whose thread is deleted for good moves to the installation | Written, unit test; the preview naming it left (`^pgwbprg4`) |
+| The whole slice, `skskzotp` to `pvvulkzv` | Handed to the landing lead on 2026-12-30 with preflight `ded9bbbeb471c406` green on m1; lands after the owner's Good on its pictures |
 
-**Resume here:** the m1 unit run of the whiteboard, shared-panels and members files on the tip, then the browser
-test of the canvas and the trial on m1 (one at a time) and its numbers in "What the trial showed"; then pictures of
-the canvas, one preflight on the tip and the handover.
+**Resume here:** slice 2 waits for the owner's Good and then the landing queue; tick `^pgdraw5e` with its sha once it is on
+main. Slice 3 is built on top of it, from "Slice 3, as its council left it".
 
 ### What the trial showed
 
@@ -612,8 +613,34 @@ Each has a council before its code.
 
 **Slice 2** has its own section above, "Slice 2 in detail". Nothing is ported from Pi Roam: no code of theirs is used.
 
-**Slice 3.** A card's lock and its answer are checked on the server inside the write, or a second window could write past
-them; a small trial of that check comes before slice 2 fixes the store.
+**Slice 3, as its council left it (2026-12-30, one round: Opus 6.5, Gemini 7; DECIDED unless the owner vetoes).**
+A card's lock and its answer are checked on the server inside the write, or a second window could write past them.
+
+1. **One panel per card**, kind `notreui-card`, owner the thread, id the card key; one more panel per thread for the `@`
+   variables. One panel per thread would refuse every card of a long thread at about 80 cards (1,000 keys), and a closed
+   card is then the panel's own `closed` answer.
+2. **One key per variable** (`var/<name>`), plus `locked`, `answered` and `closed`. Initial values are never stored: the
+   server reads them from the program, so a client cannot fake what "changed but not sent" compares against.
+3. **Last write wins per key, with `held`.** Two people typing in the same field end on the later text; a focused
+   field keeps its own text until its write is answered (Linear and Figma property panels). Gemini preferred `from`
+   with a "keep yours" choice for text; not taken, because the second person then loses their whole text.
+4. **No plugin code inside the write.** The kind declares conditions and the store checks them inside its
+   transaction: a key equals a value (`locked` is false unless the same call sets it false, `closed` is absent), or a
+   key's revision is the one named (DynamoDB `ConditionExpression`, Firestore preconditions, etcd `Txn`). The kind
+   derives them from the keys a call changes, so a client cannot leave them out. SQLite has one write lock per file,
+   so a slow owner's check there would stall every writer.
+5. **The reply sets the lock on the server**, in the send of the reply message (the `notreui.reply` part names the card
+   and its labels), not by the client before it: no card locked without its reply.
+6. **"Closed" becomes a value**: a person's own message writes `closed` on the thread's open cards from the send path.
+7. **One value per person**: canonical keys `person/<id>/var/<name>`, `<id>` a short hash of the writer pair (person,
+   installation), so keys stay under 200 characters. `me/` is only a write alias the server rewrites from the call;
+   the feed is the same for every watcher, the client is told its own id, and names are added when read. An agent
+   cannot write `me/`.
+8. **Secrets** are refused by a check that reads the program, not by the value Schema, which sees only the key.
+9. **Open:** a guest who may read sees everybody's personal values, so a secret ballot is impossible; the card says so
+   until a kind option exists (`^pgbaxt3k`).
+
+The round is kept under `.tmp/shared-panels/2026-12-30/council-s3/` and in the council archive as `pages-slice3`.
 
 **Slice 4, what is settled before its council:**
 
