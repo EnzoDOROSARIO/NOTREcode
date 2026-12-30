@@ -30,6 +30,22 @@ export const recordingSwitchRefusal = (name: string, value: string): string | un
     ? `${name} holds a comma-separated list (${value}), and a recording run carries one value per switch, so the list cannot travel whole. Send one value, such as ${name}=1, or record the names one run at a time.`
     : undefined
 
+/** The recording switches a run carries to its host, in the order they travel; the scene plugins narrow a capture run to one plugin. */
+export const recordingSwitchNames = ['NOTRECODE_SCREENSHOTS', 'NOTRE_COMMAND_BUDGET', 'NOTRECODE_RENDER_BASELINE', 'NOTRECODE_SCENE_PLUGINS'] as const
+
+/** The switches this shell set, joined as they travel (`NAME=value,NAME=value`), or the sentence that refuses one that cannot travel whole. */
+export const recordingSwitches = (
+  set: ReadonlyArray<readonly [name: string, value: string]>,
+): { readonly _tag: 'Sent'; readonly recording: string } | { readonly _tag: 'Refused'; readonly message: string } => {
+  const refused = set.map(([name, value]) => recordingSwitchRefusal(name, value)).find(message => message !== undefined)
+  if (refused !== undefined) return { _tag: 'Refused', message: refused }
+  const recording = set
+    .filter(([, value]) => value !== '')
+    .map(([name, value]) => `${name}=${value}`)
+    .join(',')
+  return { _tag: 'Sent', recording }
+}
+
 /** What a submit says to someone about to check the whole tree before a handover, where the shorter check does. It refuses nothing. */
 export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined => {
   if (input.landing) return undefined

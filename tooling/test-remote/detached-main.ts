@@ -50,7 +50,8 @@ import {
   replacedBy,
   senderWordOf,
   verdictOf,
-  recordingSwitchRefusal,
+  recordingSwitchNames,
+  recordingSwitches,
   watchedFolders,
   wholeTreeNotice,
   withoutResult,
@@ -373,10 +374,6 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     root: Config.String('NOTRECODE_TEST_DETACHED_ROOT').pipe(Config.withDefault('')),
     launcher: Config.String('NOTRECODE_TEST_DETACHED_LAUNCHER').pipe(Config.withDefault('')),
     owner: Config.String('NOTRECODE_TEST_DETACHED_OWNER').pipe(Config.withDefault('')),
-    // The recording switches (golden rule 9): they travel with the run, and what it rewrites comes back as a patch.
-    screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
-    commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
-    renderBaseline: Config.String('NOTRECODE_RENDER_BASELINE').pipe(Config.withDefault('')),
     cache: Config.String('XDG_CACHE_HOME').pipe(Config.withDefault('')),
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
     // One look. A wait takes as many as the run needs: a connection that broke is made again, and a part that still waits can move.
@@ -384,18 +381,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     // Set by hold.pl for the wait it becomes again: the host it asked, how many lines it has shown, and whether that host answered.
     held: Config.String('NOTRECODE_TEST_REMOTE_HELD').pipe(Config.withDefault('')),
   })
-  const switches = [
-    ['NOTRECODE_SCREENSHOTS', env.screenshots],
-    ['NOTRE_COMMAND_BUDGET', env.commandBudget],
-    ['NOTRECODE_RENDER_BASELINE', env.renderBaseline],
-  ] as const
-  const refusedSwitch = switches.map(([name, value]) => recordingSwitchRefusal(name, value)).find(message => message !== undefined)
-  if (refusedSwitch !== undefined)
-    return yield* new DetachedFailure({ message: refusedSwitch, hint: 'Nothing was sent: run it again with one value per switch.' })
-  const recording = switches
-    .filter(([, value]) => value !== '')
-    .map(([name, value]) => `${name}=${value}`)
-    .join(',')
+  // The recording switches (golden rule 9): they travel with the run, and what it rewrites comes back as a patch.
+  const switchValues = yield* Config.all(recordingSwitchNames.map(name => Config.String(name).pipe(Config.withDefault(''))))
+  const switches = recordingSwitches(recordingSwitchNames.map((name, at) => [name, switchValues[at] ?? ''] as const))
+  if (switches._tag === 'Refused')
+    return yield* new DetachedFailure({ message: switches.message, hint: 'Nothing was sent: run it again with one value per switch.' })
+  const recording = switches.recording
   const readList = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => undefined))
   const { parsed, home, everyHost } = yield* configuredWorkers(path.resolve('.'))
   if (parsed._tag === 'Unconfigured') return yield* new NoHostTakesIt({ message: parsed.message, hint: parsed.hint, tried: [] })

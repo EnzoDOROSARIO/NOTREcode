@@ -12,7 +12,9 @@ import {
   parseReport,
   parseStatus,
   planParts,
+  recordingSwitchNames,
   recordingSwitchRefusal,
+  recordingSwitches,
   replacedBy,
   senderWordOf,
   slowedByGate,
@@ -46,6 +48,29 @@ describe('the recording switches a run carries to the worker', () => {
     const refused = recordingSwitchRefusal('NOTRECODE_RENDER_BASELINE', 'b8b-config-set,b8b-config-set-string')
     assert.include(refused ?? '', 'comma-separated list (b8b-config-set,b8b-config-set-string)')
     assert.include(refused ?? '', 'NOTRECODE_RENDER_BASELINE=1')
+  })
+})
+
+describe('the scene plugins a capture run retakes', () => {
+  it('travel with the screenshots switch, so a capture on the worker retakes only that plugin', () => {
+    assert.include(recordingSwitchNames, 'NOTRECODE_SCENE_PLUGINS')
+    assert.deepStrictEqual(
+      recordingSwitches([
+        ['NOTRECODE_SCREENSHOTS', '1'],
+        ['NOTRE_COMMAND_BUDGET', ''],
+        ['NOTRECODE_SCENE_PLUGINS', 'artifacts'],
+      ]),
+      { _tag: 'Sent', recording: 'NOTRECODE_SCREENSHOTS=1,NOTRECODE_SCENE_PLUGINS=artifacts' },
+    )
+  })
+
+  it('refuse two plugins in one run with the sentence that says to send one, and send nothing', () => {
+    const sent = recordingSwitches([
+      ['NOTRECODE_SCREENSHOTS', '1'],
+      ['NOTRECODE_SCENE_PLUGINS', 'health,budgets'],
+    ])
+    assert.strictEqual(sent._tag, 'Refused')
+    assert.include(sent._tag === 'Refused' ? sent.message : '', 'comma-separated list (health,budgets)')
   })
 })
 

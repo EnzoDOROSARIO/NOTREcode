@@ -246,7 +246,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
 - **`ls` lists your own runs** and whatever runs now, and counts the rest; `ls --all` names every run. The queue of all
   workspaces was 232 lines when this was measured (2026-12-24).
-- **Recordings come back as a patch.** `NOTRECODE_SCREENSHOTS`, `NOTRE_COMMAND_BUDGET` and `NOTRECODE_RENDER_BASELINE` travel with a run,
+- **Recordings come back as a patch.** `NOTRECODE_SCREENSHOTS`, `NOTRE_COMMAND_BUDGET`, `NOTRECODE_RENDER_BASELINE` and `NOTRECODE_SCENE_PLUGINS` (the one plugin whose scenes a capture retakes) travel with a run,
   which then stays on one host and is never joined by a run without them. A value holding a comma is refused by the runner (the list
   cannot travel whole); record one name per run. What it rewrote (ignored files aside) is applied to the workspace that
   waits, whether the tests were green or red. If a file changed there since, nothing is written: the patch is kept in

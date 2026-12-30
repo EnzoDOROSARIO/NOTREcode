@@ -25,6 +25,7 @@ export const usage = [
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a run rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows a run rewrites come back the same way',
   'NOTRECODE_RENDER_BASELINE=1  record on the worker: the render-parity baselines a run rewrites come back the same way (one value, no comma)',
+  "NOTRECODE_SCENE_PLUGINS=<plugin>  with NOTRECODE_SCREENSHOTS=1, retake only that plugin's scene pictures (one plugin per run, no comma)",
   'handover     once, on the final version of every line with code: the typecheck, oxlint on the changed files, the unused exports and',
   '             the tree rules, on the line merged onto main@origin. Only what the line itself turned red fails it; what is red on main',
   '             already is named. Give the run id in the handover mail',
