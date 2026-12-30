@@ -61,7 +61,7 @@ The same thread just opened, an answer streaming, costs 31 to 34 MB of heap and 
 - **Find and a text selection hold the window whole**, so a tab with Find open over this thread still costs what the
   first column says.
 
-## Repeated thread switches on emi, 2026-12-27 (ask00064)
+## Repeated thread switches on eve, 2026-12-27 (ask00064)
 
 Chromium visited 30 invented threads of 500 messages in order, then repeated the same order in one panel on a scratch server.
 Each answer contained about 830 characters. After the last answer appeared and two animation frames passed, CDP forced

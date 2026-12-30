@@ -50,8 +50,8 @@ The turn rail itself could not be reused: it lived in `apps/web` that day, which
 | Seat                     | Round 1 (changelog / card) | Round 2 (changelog / card) |
 | ------------------------ | -------------------------- | -------------------------- |
 | Claude Opus 5.5          | 7 / 7                      | 6 / 7                      |
-| DeepSeek Flash (mathias) | 8 / 8                      | 9 / 9                      |
-| DeepSeek Flash (alex)    | —                          | 8 / 8                      |
+| DeepSeek Flash (maxwell) | 8 / 8                      | 9 / 9                      |
+| DeepSeek Flash (alan)    | —                          | 8 / 8                      |
 | GPT Sol                  | usage limit                | usage limit                |
 
 Round 1 median 7.5 (two seats). Folded: the tooltip covering the sentence removed, days grouped in the person's zone (a

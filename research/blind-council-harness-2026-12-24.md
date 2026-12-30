@@ -50,7 +50,7 @@ The work items are in [runtime hardening](../plans/work/runtime-hardening.md) an
 
 ## 1. Tools through the running server
 
-Scratch installations on cachyos (12 cores, 15 GB, load 28-37 from other work), Claude Code 2.1.346, an offline stand-in
+Scratch installations on cascade (12 cores, 15 GB, load 28-37 from other work), Claude Code 2.1.346, an offline stand-in
 for the model, so no account was used. Seven warm sessions per mode. The table is run 1.
 
 |                                                                      | Helper per session (today)                          | Running server                                     |

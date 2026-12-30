@@ -98,7 +98,7 @@ m1 with its CPU busy (load 50-79), three rounds of the old code, then three of t
 | `paste-image` 3 MB | idle   | 77 (158) → 17 (17)   | 68 (166) → 18 (25)  | 77 (158) → 192 (444)  |
 | `paste-image` 3 MB | frozen | 167 (169) → 18 (22)  | 174 (175) → 17 (21) | 167 (169) → 171 (196) |
 
-emi (Linux, load 2-5), new, old, old, new, so neither code has the quieter half; three or four rounds each:
+eve (Linux, load 2-5), new, old, old, new, so neither code has the quieter half; three or four rounds each:
 
 | paste              | server | visible, first paste | ready, first paste    |
 | ------------------ | ------ | -------------------- | --------------------- |
@@ -114,7 +114,7 @@ emi (Linux, load 2-5), new, old, old, new, so neither code has the quieter half;
 
 ## Measured 2026-12-24: a paste while the server is busy
 
-emi (12 threads, Linux, load 14-16), headless Chromium, `--paste-only --messages 200 --rounds 5`, old and new code one
+eve (12 threads, Linux, load 14-16), headless Chromium, `--paste-only --messages 200 --rounds 5`, old and new code one
 after the other in one run; median of five, slowest in brackets. Before, a paste waited up to 3 s for the server's size
 limit; after, up to 100 ms for a file the default limit allows.
 
@@ -161,7 +161,7 @@ six, so the old code alone has the slowest minutes):
 ## Measured 2026-12-24: a picture that goes while the message is written
 
 The `--send-only` sends with a 600x600 picture of noise, `artifacts.uploadEarly` off and on in turn in one build on one
-machine (cachyos, load 11-20), a thread of 20,000 messages, six rounds; median (fastest-slowest) in ms from Enter until
+machine (cascade, load 11-20), a thread of 20,000 messages, six rounds; median (fastest-slowest) in ms from Enter until
 "Sending…" ends. The run reached its 600 s limit in its last round, so one case has five sends.
 
 | send                                               | server | with the message | while writing  | faster in |

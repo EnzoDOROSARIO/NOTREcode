@@ -91,7 +91,7 @@ process lifetime is not turn lifetime.
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,
    the least recently used idle process is reaped first. dshfiles' fixed 6 is rejected as too limiting.
-   Measured: a warm claude holds about 250 MB (245–270 MB RSS on cachyos), so the default is one per 2 GB of memory, at most 16 (12 on a 24 GB Mac, about 3 GB idle; 2026-12-11b).
+   Measured: a warm claude holds about 250 MB (245–270 MB RSS on cascade), so the default is one per 2 GB of memory, at most 16 (12 on a 24 GB Mac, about 3 GB idle; 2026-12-11b).
 7. Codex's app-server joins the same pool in a later plan (one `SessionPool` service, rule 15), not in these slices.
 
 ### D2 Durable inbound queue — nothing typed is ever lost (PREFERRED)
@@ -223,7 +223,7 @@ CLI prints in a turn of its own after that newer answer, for a task that ended b
 
 - [ ] "Send now" on a message whose turn another server drives (a terminal beside the live server) does nothing before the turn's end. Drop this item when the plan "terminal joins the live server" (`j4t7kx2m`) lands: no turn is then driven beside the live server. ^qm7wrsdn
 - [x] A remembered route's account binds a turn only when a person picked it: otherwise the next turn follows the pin, the warm cache, then the priorities; `accounts.useForThread` says when a remembered route overrules the pin (owner, 2026-12-24, on using Claude V and LM first; mail b96613e6, 94c84115) ^r4m8v2kx
-- [ ] Once `^r4m8v2kx` runs on :7340: measure one full hour of runs started per account, and split the starts on Claude Alex into warm cache, a person's pick, a pin, something else and unknown; mail the table to the lead (mail 886c57e8, for ask mail b96613e6) ^h5q8n3vd
+- [ ] Once `^r4m8v2kx` runs on :7340: measure one full hour of runs started per account, and split the starts on Claude Alan into warm cache, a person's pick, a pin, something else and unknown; mail the table to the lead (mail 886c57e8, for ask mail b96613e6) ^h5q8n3vd
 - [ ] A turn that waits for a usage reset goes on as soon as an account of its agent is signed in again, not only at the reset. Today only a turn parked on a sign-in is woken by one. Waits because the sign-in repair (37950d8a6647) had to be live first; start it once that is on main. From agent mail 9a68d050. ^r7w4n2sd
 ### The model allow-list: `ai-accounts.cli.<kind>.only`
 
@@ -334,7 +334,7 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
 2. **Durable-run model vs a process spanning runs.** Receipts are keyed by uuid sets, not seq ranges. A crash
    mid-turn leaves the run **uncertain** until re-attach settles it from the spool, or a reviewed fresh Retry
    replaces it. No second CLI (rule 14).
-3. **Memory and quota.** Measured on cachyos (2026-12-11, below): a warm `claude` 2.1.332 holds 245–270 MB RSS,
+3. **Memory and quota.** Measured on cascade (2026-12-11, below): a warm `claude` 2.1.332 holds 245–270 MB RSS,
    not dshfiles' ~150 MB. The host-derived warm-idle default divides a quarter of the memory by 250 MB (S8). dshfiles labels `CLAUDE_CODE_ENTRYPOINT` because the default `sdk-cli` label drains the 5-hour window faster
    (`claude-cli.ts:488`, ⚠ unverified claim); notrecode sets none today — measure, then decide (separate slice).
 4. **Session file races.** A person running `claude --resume <id>` in a terminal while the live process holds it
@@ -351,7 +351,7 @@ has no CLI to kill); `claudeStdin` as a per-spawn prompt (`protocols.ts:411-421`
 
 ## 5. Measured: warm session vs a CLI per turn (S8, 2026-12-11)
 
-One real run, cachyos-x8664-alex (12 threads, shared with lander shards; load not sampled), `claude` 2.1.332 on its default login,
+One real run, cascade-x8664-alan (12 threads, shared with lander shards; load not sampled), `claude` 2.1.332 on its default login,
 checked before the run to be Claude Work (org Najar, team plan); Claude A was not used. Bundled CLI, scratch
 `NOTRECODE_HOME`, a `notre serve` driven with `notre chat --remote`, one thread per mode, 5 turns of "Reply with exactly:
 ok N" (the default model). Script: `verification/results/d4/measure-real.sh` (gitignored; numbers copied here).
@@ -378,7 +378,7 @@ delta per turn: input (whole prompt) / cached / output / cost in µ$.
 
 ### Where the extra warm tokens come from (traced 2026-12-11)
 
-A second real run on cachyos with the same login (claude 2.1.332, Claude Work checked; 3 turns per mode). A `claude` shim
+A second real run on cascade with the same login (claude 2.1.332, Claude Work checked; 3 turns per mode). A `claude` shim
 logged each start's argv, stdin and stdout, and each mode's Claude session transcript was kept. Per-result `usage`:
 
 | turn | per-turn input / cache_read / cache_creation / output | warm input / cache_read / cache_creation / output |
@@ -422,7 +422,7 @@ ended session only, when no retry and no resend can read it. Before lines of an 
 ## Open items
 
 - [x] A warm session with an open permission request is not closed as idle or to make room, so its keeper no longer leaves while a request waits; done by `49f4494bb229` with its own tests (`plugins/agent-runtimes/test/keeper-closing.system.test.ts`) ^kp7asw3d #internal
-- [x] Close a Claude turn when its result names only the first 64 messages and the remaining commands completed. Live tracking, stop and replay without resending passed in session-tracker.test.ts on Emi (ea9c94213d4c07a9). ^rnstk27k #internal
+- [x] Close a Claude turn when its result names only the first 64 messages and the remaining commands completed. Live tracking, stop and replay without resending passed in session-tracker.test.ts on Eve (ea9c94213d4c07a9). ^rnstk27k #internal
 - [x] A coordinator that sends its finished subagent more work is told when that turn ends, as it was for the first brief (red 1080c82af4150149, green 5ae15062a50f031c) ^brfs2nd7 #internal
 - [x] A thread that takes over settings without an approval setting no longer keeps an empty one, which refused every later settings change there (red f60508e5bbcc11e8, green 5ae15062a50f031c) ^cpyset4k #internal
 - [x] A later brief from a coordinator that is a CLI agent (its calls come through the MCP server) reports too, and a finished child whose report trigger ended itself without firing (a batch mate's run record was gone) is reported within a minute, also while it is busy; both seen live on 2026-12-28: runs 8ed1bb1a and 66a3ab9c were each reported once, into one turn of their coordinator; dc605281 was picked up at the restart and reported at 01:09 ^brfs5mcp #internal
@@ -455,4 +455,4 @@ ended session only, when no retry and no resend can read it. Before lines of an 
 
 ## Open work from the December 7 list
 
-- [ ] **NOT STARTED** `claude-live.system.test.ts` leaves processes behind: a green run (84 of 84, emi, main 7bdb46c5f587, 2026-12-24) ended with two session keepers and two children still working, which the leak check stopped. Find the cases that start them and end them there (mail d44bbb2e) ^cv7kp3rn
+- [ ] **NOT STARTED** `claude-live.system.test.ts` leaves processes behind: a green run (84 of 84, eve, main 7bdb46c5f587, 2026-12-24) ended with two session keepers and two children still working, which the leak check stopped. Find the cases that start them and end them there (mail d44bbb2e) ^cv7kp3rn

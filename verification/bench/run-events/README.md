@@ -14,7 +14,7 @@ call, four events a call. To compare two versions, run it with each version of `
 
 ## Numbers
 
-2026-12-24, fleet worker `emi`, 1,000 calls (4,003 events), three rounds, run beside other unit tests, both versions on
+2026-12-24, fleet worker `eve`, 1,000 calls (4,003 events), three rounds, run beside other unit tests, both versions on
 the same base. Milliseconds of journal work per call, mean of each tenth of the turn, the range over the rounds:
 
 | part of the turn          | before       | after        |
@@ -39,7 +39,7 @@ Now the journal also remembers which calls are open, and a look at a run that mo
 node verification/bench/run-events/watchdog.ts 10 1000   # 10 runs of 1,000 calls
 ```
 
-2026-12-24, `emi`, median of five looks in milliseconds, both versions in one run:
+2026-12-24, `eve`, median of five looks in milliseconds, both versions in one run:
 
 | look                           | 10 runs × 1,000 calls | 1 run × 4,000 calls |
 | ------------------------------ | --------------------- | ------------------- |

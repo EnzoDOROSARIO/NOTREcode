@@ -51,7 +51,7 @@ its finalizer; a worker started by hand on another machine is the operator's to 
 
 ## Measured 2026-11-29
 
-**One machine only.** emi-fixe: AMD Ryzen 7 3800X, 8 cores / 16 threads, WSL2 (ext4 on a virtual disk), Node 24.22.3,
+**One machine only.** eve-fixe: AMD Ryzen 7 3800X, 8 cores / 16 threads, WSL2 (ext4 on a virtual disk), Node 24.22.3,
 commit `63c7b7f1d465`. The worker ran on this box over loopback, so the pair below is _local_ against _a worker on the
 same box_, not two machines. The box was shared with other agents, so this is three runs with the load each saw, not
 one number.
@@ -102,10 +102,10 @@ call; 2026-12-24, one call each, both hosts shared with other work):
 
 | Worker  | Whole call | Snapshot here | Sending the file list, a new copy there | Command frame | The program |
 | ------- | ---------- | ------------- | --------------------------------------- | ------------- | ----------- |
-| cachyos | 15.5 s     | 4.5 s         | 9.7 s                                   | 1.4 s         | 31 ms       |
+| cascade | 15.5 s     | 4.5 s         | 9.7 s                                   | 1.4 s         | 31 ms       |
 | m1      | 12.0 s     | 2.5 s         | 8.0 s                                   | 1.5 s         | 11 ms       |
 
-Kept folders alone, without a network: `warm.ts` on cachyos with its worker on the same host (2026-12-24, medians, both
+Kept folders alone, without a network: `warm.ts` on cascade with its worker on the same host (2026-12-24, medians, both
 runs on a shared host with a load of 13 to 41):
 
 | Commit                | The command here | Without a workspace | First call | Again                 | After one edit        |
@@ -115,7 +115,7 @@ runs on a shared host with a load of 13 to 41):
 
 Of the 0.90 s, 0.73 s is the listing of the workspace on the sending side and 0.26 s the worker's part.
 
-The first call of a workspace, alone: `warm.ts --tree <checkout> --cold` on emi with its worker on the same host and nothing
+The first call of a workspace, alone: `warm.ts --tree <checkout> --cold` on eve with its worker on the same host and nothing
 of the workspace on it (2026-12-24, 16,785 files, three alternating pairs, load 13 to 21; medians, all runs in brackets):
 
 | Commit                              | Whole call                | Listing here | The worker's part         |
@@ -126,9 +126,9 @@ of the workspace on it (2026-12-24, 16,785 files, three alternating pairs, load 
 The network is not in these numbers. A host that holds none of the files also has to receive them, about 380 MB for this
 repository.
 
-### First workspace command on emi, 2026-12-27
+### First workspace command on eve, 2026-12-27
 
-Two fresh worker homes per version, same scratch checkout on emi, 18,909 files each, loopback,
+Two fresh worker homes per version, same scratch checkout on eve, 18,909 files each, loopback,
 `warm.ts --tree . --cold --runs 1`. Baseline 62f2f51c32e9 already batches stamps during the first fill.
 Runs 0dd1ab286caf0461 and 5026f4d7eb1c6d7d. All times in milliseconds.
 

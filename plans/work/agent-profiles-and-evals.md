@@ -181,7 +181,7 @@ in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a
 | ---- | ------ | --- |
 | Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | Replaced 2026-12-23: no login is copied any more, a run on a listed account is an ordinary agent turn (§14, Accounts). First real eval below (§11). |
 | A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no notrecode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
-| DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alex` in each run by its `secret:` reference, resolved read-only at call time (§11). |
+| DeepSeek 4.1 Flash configurations in the real eval | DONE (2026-12-05) | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies the gateway refuses; DSH's working Go keys live in DSH's own account store. Run from the DSH accounts import (`accounts.importFrom { source: 'dsh' }`, not landed then): `evals.accounts` registers `opencode-go-alan` in each run by its `secret:` reference, resolved read-only at call time (§11). |
 | Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
 | Reasoning effort as a configuration axis | DEFERRED | `notre chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
 | Rubric scorer (a judge grades against a rubric), run-to-run comparison, web panel | DONE (2026-12-05) | §12: `judge` scorer on its own budget, `evals.history` by content hash, the Evals panel. |
@@ -212,7 +212,7 @@ Recorded, not built (`CANDIDATE`, the notrecode lead's guards, 2026-12-04):
 
 ## 11. First real eval (2026-12-05)
 
-### Codex CLI, account `codex-alex2` by copy
+### Codex CLI, account `codex-alan2` by copy
 
 The templates' own fallback routes, run first while Flash had no account (§8). Brief in the prompt, preset applied (native
 tools only), effort not passed. Hard budget shown first: estimate 72 050 µ$ + 48 000 µ$ API-equivalent, accepted
@@ -232,16 +232,16 @@ instruction or preset change was warranted, so nothing was rerun.
 
 **Corrected 2026-12-05:** the `gpt-6.2-sol` refusal (`model_not_in_accessible_catalog`) is the CLI's version, not the
 account. The Codex server filters each CLI's catalog by its client version; the eval spawned `codex` from `PATH`, the
-Nix profile's `codex-cli 0.159.2`. Proof, one `model/list` on `codex app-server` with only a copy of `codex-alex2`'s
+Nix profile's `codex-cli 0.159.2`. Proof, one `model/list` on `codex app-server` with only a copy of `codex-alan2`'s
 `auth.json` in a scratch `CODEX_HOME`: 0.159.2 lists `gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna,
 gpt-5.6-luna` (its `models_cache.json` records `client_version: 0.159.2`); 0.174.0 (npm latest) lists `gpt-6.2-sol` and
-`gpt-6.2-astra` first, same file. The live profile `~/.codex-dshx/codex-alex2` gives the same answer as the bare copy, so
-the per-run copy (no `config.toml`, no cache) is not the cause. DSH serves `gpt-6.2-sol` on `codex-emialex` and
-`codex-alex2` (77 and 74 successful records in its serving store). Fixes: update Codex in the Nix setup; a Codex
+`gpt-6.2-astra` first, same file. The live profile `~/.codex-dshx/codex-alan2` gives the same answer as the bare copy, so
+the per-run copy (no `config.toml`, no cache) is not the cause. DSH serves `gpt-6.2-sol` on `codex-evealan` and
+`codex-alan2` (77 and 74 successful records in its serving store). Fixes: update Codex in the Nix setup; a Codex
 refusal of this kind now names `codex --version` and the update as the next step; and the templates pick each
 account's Sol from what its CLI lists, so an old CLI falls to 6.1 Sol instead of losing the route.
 
-### DeepSeek 4.1 Flash, native agent loop, account `opencode-go-alex` by reference
+### DeepSeek 4.1 Flash, native agent loop, account `opencode-go-alan` by reference
 
 The templates' first route. Brief in the prompt, preset applied (the native loop honours it), effort not passed. Hard
 budget shown first: estimate 19 020 µ$, accepted exactly; 20 000 µ$ per run, held by the budgets plugin in each run's
@@ -385,7 +385,7 @@ first. On the bug task the planner still plans instead of fixing, as its role sa
 The owner asked whether code mode, and its pre-started sandbox, makes agents finish real tasks better. A configuration
 can now enable plugins and set settings in each run's home (`plugins`, `settings`), and each row counts the turn's tool
 calls. Five new tasks (four with many tool calls, one control), four configurations, two repeats, DeepSeek 4.1 Flash on
-`opencode-go-alex` by reference. Budget printed first: estimate 379 200 µ$, accepted exactly, 25 000 µ$ per run (1 $
+`opencode-go-alan` by reference. Budget printed first: estimate 379 200 µ$, accepted exactly, 25 000 µ$ per run (1 $
 ceiling for 40 runs). Spent 223 990 µ$. Eval `mxanpegj-iyzo`.
 
 | Config        | Pass  | Score | Cost (µ$) | Time (median per run) | Tool calls |
@@ -426,7 +426,7 @@ The warm sandbox changes nothing measurable. Decisions above stand; `codemode.ag
 
 `codemode.toolMode: hybrid` keeps the agent's tools and adds `code_run` with a one-paragraph note (more than 5
 independent reads or queries go in one program; no typed API). Six tasks, `shell.*` denied (`agent-presets.presets` +
-`agent-presets.preset` settings per run home), two repeats, Flash on `opencode-go-alex` (DSH key by `secret:`
+`agent-presets.preset` settings per run home), two repeats, Flash on `opencode-go-alan` (DSH key by `secret:`
 reference). Eval `mxas4cda-c0qa`; estimate 317 700 µ$ printed first and accepted, 11 000 µ$ cap per run (≤ 396 000 µ$);
 spent 134 403 µ$.
 
@@ -455,8 +455,8 @@ tokens than code mode (the declarations' share). It does not match the best of b
 
 The note and `code_run`'s description now say: only batch independent reads or queries in `code_run`, never edit files
 inside it. Same six tasks (hashes identical to `mxas4cda-c0qa`), shell denied, Flash, two repeats, `hybrid` only; the
-`tools` and `codemode` columns are reused from `mxas4cda-c0qa`. Account `opencode-go_mathias` by `secret:` reference
-(the third eval used `opencode-go-alex`). One `evals run` per task (`mxay7z01-p5d8`, `mxay9bqc-3m6b`,
+`tools` and `codemode` columns are reused from `mxas4cda-c0qa`. Account `opencode-go_maxwell` by `secret:` reference
+(the third eval used `opencode-go-alan`). One `evals run` per task (`mxay7z01-p5d8`, `mxay9bqc-3m6b`,
 `mxayak0d-89m7`, `mxaybxbz-9g5s`, `mxaye7j9-ss3t`, `mxayg8ka-tz2w`); estimates printed first (105 900 µ$ in all),
 11 000 µ$ cap per run, stopping before 80 000 µ$; spent 36 993 µ$.
 

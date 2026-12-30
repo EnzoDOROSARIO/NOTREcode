@@ -10,7 +10,7 @@ audience: internal
 
 27 December 2026 · 2sm4rc77 · disable slice · main at `1e0f62c51510`
 
-**All 147 single-switch and ten pair configurations booted on emi.** Status and plugin listing worked in every case. The three configurations with Threads off refused `threads list` and offered generic help. The probe found no other command failures. It does not establish that the web, TUI and MCP still work for every switch.
+**All 147 single-switch and ten pair configurations booted on eve.** Status and plugin listing worked in every case. The three configurations with Threads off refused `threads list` and offered generic help. The probe found no other command failures. It does not establish that the web, TUI and MCP still work for every switch.
 
 The largest measured single loss was Threads (435 of 1,085 registered operations), followed by Runs (272). Together they left 590. No pair lost an operation beyond the union of its two single losses. The most actionable smaller loss was Decide taking all 12 Plans operations with it, including list and get.
 
@@ -66,7 +66,7 @@ With Agent Loop or Models off, the registry lost `agent.run` but retained `workf
 
 ## How to read the measurements
 
-On emi, run `2f8ff1bbc3353a06` used one temporary unit driver in 16 sequential batches of up to ten cases, with a 12-second limit per case. Each case wrote only the named off switches in a new scoped home, booted the CLI server profile on loopback port 0 with a fresh owner token, enumerated `Kernel.operations`, closed that scope, then ran `status --json`, `threads list --json` and `plugins list --json` locally against that same home via `runCliIn`. Success means the runtime layer acquired and the registry answered. It does not show that each operation has an implementation or that a remote client connected. The probe records failures as data. The runner's exit code alone proves nothing about individual cases.
+On eve, run `2f8ff1bbc3353a06` used one temporary unit driver in 16 sequential batches of up to ten cases, with a 12-second limit per case. Each case wrote only the named off switches in a new scoped home, booted the CLI server profile on loopback port 0 with a fresh owner token, enumerated `Kernel.operations`, closed that scope, then ran `status --json`, `threads list --json` and `plugins list --json` locally against that same home via `runCliIn`. Success means the runtime layer acquired and the registry answered. It does not show that each operation has an implementation or that a remote client connected. The probe records failures as data. The runner's exit code alone proves nothing about individual cases.
 
 The baseline registered 1,085 operations. A prefix count measures IDs that disappeared relative to that baseline. A dash means no disappeared ID. Hooks, UI items and command-only functionality can still disappear. A passing CLI row means all three commands succeeded and the requested switches read disabled. A refusal with “help only” gives a command to inspect syntax but no command to restore the plugin. None of the success cases required a recovery message.
 
@@ -74,7 +74,7 @@ The two graph columns come from `enabledBuiltinIds` with `cliCatalog` and all CL
 
 The 150 directories in `plugins/` are not 150 runtime IDs. `tools-core` ships as `tools` and `web-preferences` as `web`. Processes and Secret Stores each supply two entries, and `ui-host` is in `packages/runtime-contracts/src/ui-host-builtin.ts`. The observability and tui directories only contain artifacts. The optional storage driver is selected separately (`plugins/storage-libsql/README.md:8`). The three command packages below are outside the runtime graph.
 
-### Additional cases on emi
+### Additional cases on eve
 
 Run `9e87039f1a695a5f` compared explicit opt-ins with the same configuration missing one provider. In each successful boot below, all three commands worked. The feature remained configured but read `settings-only`. The three invalid configurations identify a limitation of this switch path. They do not prove that no other distribution mechanism exists.
 
@@ -95,7 +95,7 @@ The scratch driver, raw measurements, and report generator are in `.tmp/disable/
 
 ## Surface checks after the repairs
 
-Measured on emi at `81e912af1ec5`. The first ten switches are the largest measured drops in registered operation IDs in the original singles table (435 through 52). The remaining six cover all three repairs. For Drafts and Artifacts the probe explicitly enabled Spaces. Every cold row used a fresh scratch home, one explicit off switch and the existing plugin-off probes. The baseline had no off switch.
+Measured on eve at `81e912af1ec5`. The first ten switches are the largest measured drops in registered operation IDs in the original singles table (435 through 52). The remaining six cover all three repairs. For Drafts and Artifacts the probe explicitly enabled Spaces. Every cold row used a fresh scratch home, one explicit off switch and the existing plugin-off probes. The baseline had no off switch.
 
 Chromium loaded the bundled server on a loopback ephemeral port. A pass required connection, no page exception and a visible palette after the keyboard shortcut. The terminal probe started the source TUI in a PTY and waited for `● idle`. MCP counts are from the bundled stdio server's `tools/list`. These checks do not exercise every command or invoke the listed tools.
 
@@ -135,15 +135,15 @@ The test boot index matched in `12db3617ce50173c` but the CLI placement snapshot
 
 The cold AI Accounts case in `ce7f7e418d56943a` showed the shell handling Ctrl+K and mounting the palette input before a new document replaced it. In `7c28af96d69ead3a` the probe waited for navigation to `?setup` and reproduced that sequence. A fresh owner session can connect before the first-visit check finishes (`plugins/plugin-manager/src/ui/setup-first-visit.ts`). The matrix now sets `web.setupOpens` to `never` in its scratch config while preserving explicit off switches. No product shortcut changed. The original measurements above remain for comparison.
 
-On emi, `7eb53862a53aeeaf` opened the palette without a setup navigation in all four cases (cold AI Accounts, live ACP, Chat and Artifacts). Plugin Manager explicitly said it could not disable itself. The matrix unit test went from red `b10095ceb76283a3` to green `b8ca85a8f2db11fb`. Traces and drivers are in `.tmp/surfaces/2026-12-27/`.
+On eve, `7eb53862a53aeeaf` opened the palette without a setup navigation in all four cases (cold AI Accounts, live ACP, Chat and Artifacts). Plugin Manager explicitly said it could not disable itself. The matrix unit test went from red `b10095ceb76283a3` to green `b8ca85a8f2db11fb`. Traces and drivers are in `.tmp/surfaces/2026-12-27/`.
 
 Spaces revision `2258fe8c` lets people remove empty spaces, move pages and rename pages with Drafts off. Removing a nonempty space still checks Drafts before releasing media. The dependency and media tests went from three failures in `c01b9a740c482df8` to seven passes in `0d067e994ca2787f`.
 
 ## Open verification
 
-- [x] 2sm4rc77 · Run the stack handover. Emi e40f7fcdb4218c6c on ef2309a5 found an extra export and three obsolete composition exceptions. Moved command lookup out of the thin guard and removed the exceptions. CLI command and import tests passed in 68002ec5123e593d after 98bc9b015c9372b5 caught the catalog import. ^dsa7hnd2
+- [x] 2sm4rc77 · Run the stack handover. Eve e40f7fcdb4218c6c on ef2309a5 found an extra export and three obsolete composition exceptions. Moved command lookup out of the thin guard and removed the exceptions. CLI command and import tests passed in 68002ec5123e593d after 98bc9b015c9372b5 caught the catalog import. ^dsa7hnd2
 - [x] 2sm4rc77 · Refresh the selected surface checks and recovery. Cold 417aa8f2d02b8063, repeat c3f46c1dc9cf476b and live cd8dc3e9a27b84bc above. ^dsa7srf2
-- [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Emi unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
+- [x] 2sm4rc77 · Exercise command switches, status with a typo, disabled Threads guidance, Plans without Decide and Spaces without Drafts or Artifacts. Eve unit runs 09406b65b6e792e3 → 6763d4d209136d22 (6830f04e), 42d38734e424fa3c → 7916221a667e73e4 (4493a4db), a9b4118725eea428 → f93dc76bd34cb638 (Spaces revision containing this record). ^dsa7next
 - [x] 2sm4rc77 · Verify bundle switches and generated tables. See bundle evidence above and 6ed50185, green de7732fde17b06ad. ^dsabnd77
 - [x] 2sm4rc77 · Trace and isolate first-visit navigation in the palette probe. Four cases passed in 7eb53862a53aeeaf. ^dsapkt77
 

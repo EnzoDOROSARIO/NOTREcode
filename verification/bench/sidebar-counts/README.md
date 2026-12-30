@@ -16,7 +16,7 @@ compare two versions, run it with each version of `plugins/runs/src/journal.ts`.
 
 ## Numbers
 
-2026-12-24, fleet worker `cachyos` (load 14–24), 535 threads, 14,700 runs, 25 asks, middle value (95th percentile):
+2026-12-24, fleet worker `cascade` (load 14–24), 535 threads, 14,700 runs, 25 asks, middle value (95th percentile):
 
 | per ask                           | before          | after         |
 | --------------------------------- | --------------- | ------------- |

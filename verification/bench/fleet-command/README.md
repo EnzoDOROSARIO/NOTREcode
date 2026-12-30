@@ -25,8 +25,8 @@ Median of 5 on 2026-12-24, from the M4 at load about 21:
 
 | host    | `connect-new` | `connect-kept` |
 | ------- | ------------- | -------------- |
-| cachyos | 348 ms        | 120 ms         |
-| emi     | 389 ms        | 120 ms         |
+| cascade | 348 ms        | 120 ms         |
+| eve     | 389 ms        | 120 ms         |
 | m1      | 470 ms        | 143 ms         |
 
 A short call while 12 others stay open to the same host, on their connection (before) or on one of its own (after): `behind-waits` and
@@ -34,13 +34,13 @@ A short call while 12 others stay open to the same host, on their connection (be
 
 | host    | before | after |
 | ------- | ------ | ----- |
-| cachyos | 231 ms | 29 ms |
-| emi     | 305 ms | 55 ms |
+| cascade | 231 ms | 29 ms |
+| eve     | 305 ms | 55 ms |
 | m1      | 283 ms | 60 ms |
 
-In real use the same day, 25 samples per host in about a minute: m1 refused 22, emi 17 and cachyos 4, with 11 to 21 of our calls open per host.
+In real use the same day, 25 samples per host in about a minute: m1 refused 22, eve 17 and cascade 4, with 11 to 21 of our calls open per host.
 
-`fleet`, one small unit file, 3 samples on main `9b290cf2da30`, 2026-12-24 about 10:52, the M4 at load 14 to 17, every sample on emi:
+`fleet`, one small unit file, 3 samples on main `9b290cf2da30`, 2026-12-24 about 10:52, the M4 at load 14 to 17, every sample on eve:
 
 | phase                       | sample 1 | sample 2 | sample 3 |
 | --------------------------- | -------- | -------- | -------- |
@@ -58,12 +58,12 @@ times; now it does so once. Median of 5, old and new in turn, 2026-12-24 about 1
 
 | host    | kept runs | before | after  |
 | ------- | --------- | ------ | ------ |
-| cachyos | 2,173     | 2.07 s | 0.72 s |
-| emi     | 2,717     | 1.58 s | 0.50 s |
+| cascade | 2,173     | 2.07 s | 0.72 s |
+| eve     | 2,717     | 1.58 s | 0.50 s |
 | m1      | 2,638     | 1.86 s | 0.48 s |
 
 `fleet` again with that change, same file, 3 samples on `4a4d3da652e6` plus the change, 2026-12-24 about 11:20, the M4 at load 13 to 14, every
-sample on emi:
+sample on eve:
 
 | phase                       | sample 1 | sample 2 | sample 3 |
 | --------------------------- | -------- | -------- | -------- |

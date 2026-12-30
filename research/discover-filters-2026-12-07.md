@@ -27,8 +27,8 @@ The catalog (`plugins.catalog`) carries the plugin's `version` already. It had n
 
 Pairs: our 1280 capture against the Steam crop from the owner's sheet, then our 390 sheet against the same reference; the sides were shuffled per seat (seat 1: ours first; seat 2: reference first), and the scores below are after unblinding.
 
-1. Round 1, DeepSeek 4.1 Flash on `opencode-go-mathias`: ours **8** and **8**, reference 5 and 3. Gaps it named for the reference: our reading order, legible card metadata, aligned counts, the mobile sheet with a close control and the sticky `Show 117 plugins`.
-2. Round 1, DeepSeek 4.1 Flash on `opencode-go-alex`: ours **8.5** and **8.5**, reference 5.5 and 3.5. It named the same gaps, and called our states (Enable/Disable, counts) clearer than the reference's.
+1. Round 1, DeepSeek 4.1 Flash on `opencode-go-maxwell`: ours **8** and **8**, reference 5 and 3. Gaps it named for the reference: our reading order, legible card metadata, aligned counts, the mobile sheet with a close control and the sticky `Show 117 plugins`.
+2. Round 1, DeepSeek 4.1 Flash on `opencode-go-alan`: ours **8.5** and **8.5**, reference 5.5 and 3.5. It named the same gaps, and called our states (Enable/Disable, counts) clearer than the reference's.
 
 Median of our side: **8.25** (8, 8, 8.5, 8.5) — above the bar. No round 2.
 

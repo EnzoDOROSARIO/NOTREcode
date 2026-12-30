@@ -178,7 +178,7 @@ The two settings work with no control at all: they are ordinary settings of the 
 
 The two `Effect.sleep('500 millis')` S4's early-stop cases used are gone, and so is a third: each waits on a read the test can see — a change published while the held pass runs wakes one pass that can only begin after that one ended, and its read of the queue is the signal (`plugins/delegation/test/pool-events.test.ts`).
 
-Checks on the engine line: the seven named files green on `emi` and `cachyos` (`b6a19fd87757b3a0`, 7 files, 75 tests, on `emi`, `cachyos` and `m1`), the same files red with three of the pool's old sentences put back (`b22c5800b8a7709e`, 4 red), and one preflight on the final version, whose id the handover mail carries.
+Checks on the engine line: the seven named files green on `eve` and `cascade` (`b6a19fd87757b3a0`, 7 files, 75 tests, on `eve`, `cascade` and `m1`), the same files red with three of the pool's old sentences put back (`b22c5800b8a7709e`, 4 red), and one preflight on the final version, whose id the handover mail carries.
 
 - [ ] Land this engine line for `yd8exx5m`: it waits on the owner reading these shas and on the landing lead's queue, and the six earlier commits of the feature are already on main, so nothing else blocks it. Then this plan moves to `docs`/the plugin READMEs and the file goes. ^end7x4qb
 

@@ -1,6 +1,6 @@
 # Fan-in investigation (2026-12-13, fanout-guard-c)
 
-Workspace `/Users/astahmer/dev/notrecode-threads/agent-web-ux-fanout`, line `l-fanout-guard`. Static graph = `tooling/fan-in/graph.ts` on the tree at main 4b2e8d74 + this line: unit test files 2313, modules 6594, mean closure 511.7 modules per unit file. Edits = revisions on `::main@origin` in the last 30 days that touched the file (`jj log`, 8,372 revisions).
+Workspace `/Users/aurelien/dev/notrecode-threads/agent-web-ux-fanout`, line `l-fanout-guard`. Static graph = `tooling/fan-in/graph.ts` on the tree at main 4b2e8d74 + this line: unit test files 2313, modules 6594, mean closure 511.7 modules per unit file. Edits = revisions on `::main@origin` in the last 30 days that touched the file (`jj log`, 8,372 revisions).
 
 ## What landed in this line
 
@@ -114,4 +114,4 @@ Reading: `packages/runtime-contracts/src/exposure-groups.ts` (207 edits) and plu
 
 ## Recorded map (advisory only)
 
-The m1-perso recorded map (2,281 files) gave 1,779–1,781 for the kernel block; the static graph gives 1,841–1,843: static is the conservative upper bound (counts never-run lazy imports and files the record missed). Per Opus/Astra, the record stays a selector and an advisory comparison; nothing gates on it. `.d.ts`-surface pruning not implemented (brief).
+The m1-prime recorded map (2,281 files) gave 1,779–1,781 for the kernel block; the static graph gives 1,841–1,843: static is the conservative upper bound (counts never-run lazy imports and files the record missed). Per Opus/Astra, the record stays a selector and an advisory comparison; nothing gates on it. `.d.ts`-surface pruning not implemented (brief).

@@ -81,7 +81,7 @@ reconnect path as a reader that lost an established connection. While the OS sti
 watcher keeps trying. Once the keeper is gone, the watcher checks the recorded CLI's start time before stopping it.
 A concurrent spool release keeps the record while either process still exists.
 
-On cachyos a scratch parent delayed reaping the killed keeper until the first probe. With each keeper the connection
+On cascade a scratch parent delayed reaping the killed keeper until the first probe. With each keeper the connection
 failed before `Welcome`, the first probe saw the pid and the next one did not. The CLI's start time was readable.
 Before the repair both keepers lost the record with the CLI still alive and failed the second wait in
 `claude-live.system.test.ts` (run `6023896677dc0135`). After the repair both passed the same case, including wake
@@ -123,7 +123,7 @@ below is about earlier versions.
 
 An earlier build ran on m1 on 2026-12-24, 10:53 to 10:57, before it was reviewed: two comparisons with the built-in keeper
 (19 of 19 scenarios the same) and two memory measurements. It was linked there with m1's own clang from object files
-compiled on cachyos; neither Blood's installer nor its compiler reached m1. macOS's sandbox let it write only in its
+compiled on cascade; neither Blood's installer nor its compiler reached m1. macOS's sandbox let it write only in its
 scratch folder and `/dev` and call out only to this machine, but it could read every file of the user, kept the login's
 environment, and in the last two runs `ps` ran outside that sandbox. Nobody tested the sandbox itself.
 
@@ -202,7 +202,7 @@ server, not in it.
 - [ ] The native keeper goes on right after somebody cut its log short; the built-in one writes the lost lines again from memory. It does not write the starts of its readers again either, which a cleanup needs. Nothing cuts a log today; start it before the native keeper becomes the default ^nkct8fsh
 - [ ] A keeper that cannot run `ps` at all says so in its log and in the error: today, when a CLI dies, it leaves that CLI's command running and says nothing. Seen with the native one in a sandbox that refuses `ps`; the built-in one does the same by its code. Waits because a normal machine has `ps`; start it before the native keeper becomes the default ^nkps8mte
 - [ ] The five keeper tests that need `ps` are proven on a Mac with the native keeper (the lead, 2026-12-28: list them "as 'not proven on m1', not as passed"). They are named above. Waits because the sandbox stays as it is and refuses `ps`; starts again when a Mac run without that limit is agreed. ^nkpsm1gp
-- [x] A background watcher stops the CLI when its keeper dies during the first connection (KLV1 in [plans/17](../17-verification-debt.md), second wait; on 2026-12-29 it also ran out on plain main with the default keeper, in 2 of 4 runs on m1). The gated case on cachyos failed with both keepers in `6023896677dc0135` and passed with both in `a5a5de694d642ab4`. ^nkrphnc7
-- [ ] Explain the KLV1 third wait on cachyos (lead, 2026-12-28, “the Linux red with the leftover wake file stays its own open point”). The CLI had ended and the wake file remained for 15 s. It failed once in a whole-file run. Resume with the job and wake diagnostics above when it recurs. ^nkwkf5r9
+- [x] A background watcher stops the CLI when its keeper dies during the first connection (KLV1 in [plans/17](../17-verification-debt.md), second wait; on 2026-12-29 it also ran out on plain main with the default keeper, in 2 of 4 runs on m1). The gated case on cascade failed with both keepers in `6023896677dc0135` and passed with both in `a5a5de694d642ab4`. ^nkrphnc7
+- [ ] Explain the KLV1 third wait on cascade (lead, 2026-12-28, “the Linux red with the leftover wake file stays its own open point”). The CLI had ended and the wake file remained for 15 s. It failed once in a whole-file run. Resume with the job and wake diagnostics above when it recurs. ^nkwkf5r9
 - [x] Check where Blood runs for ag8e7ebp. The session helper ships. YumCSS and JSON sizing have experiments in poc/native-cores. The secret CLI checkout uses Swift. The TypeScript import experiment matched 9,833 scripts in fleet run 14b1d324b6a3213c ^b6sc4n7a
-- [ ] Compare Blood with ModuleCut.outline for ag8e7ebp using poc/native-cores/outline.ts. Resume when test:remote can pin a networkless, homeless, secret-free sandbox on cachyos with one Blood job and a cutoff above 80 °C. Its unit runner chose m1 and the existing Blood gate measures CSS eligibility ^b6sc4n7b
+- [ ] Compare Blood with ModuleCut.outline for ag8e7ebp using poc/native-cores/outline.ts. Resume when test:remote can pin a networkless, homeless, secret-free sandbox on cascade with one Blood job and a cutoff above 80 °C. Its unit runner chose m1 and the existing Blood gate measures CSS eligibility ^b6sc4n7b

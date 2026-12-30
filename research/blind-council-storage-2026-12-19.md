@@ -8,7 +8,7 @@ write helper, because every store today opens its own transaction.** These findi
 [research/sqlite-storage-2026-12-19.md](sqlite-storage-2026-12-19.md).
 
 Snapshot: the repo, renamed "Harness X", minus plans, research, `.tmp`, agent files and SQLite files. The seats were GPT
-Astra (`codex exec -s read-only`, `CODEX_HOME` set to the codex-alex2 profile) and Opus (`claude -p`, Read/Grep/Glob
+Astra (`codex exec -s read-only`, `CODEX_HOME` set to the codex-alan2 profile) and Opus (`claude -p`, Read/Grep/Glob
 only). The answers are kept verbatim in `.tmp/megacook/2026-12-19/storage/blind/q{1,2}/`. Both rounds pass
 `node --run council:check`.
 

@@ -57,8 +57,8 @@ lander scripts, `~/.notrecode`, the landers.
 ## Done check
 
 1. `./node_modules/.bin/vitest run tooling/land-queue/test/static-diff.test.ts`.
-2. `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run tooling/land-queue`
-3. `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> node --run typecheck`
+2. `CI_HOST=cascade bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run tooling/land-queue`
+3. `CI_HOST=cascade bash lead-tools/briefs/remote-test.sh <ws> node --run typecheck`
 4. `node --run fmt:check -- tooling/land-queue` ; `node tooling/composition/guards.ts` → 0 grown, 0 stale.
 5. One end-to-end CLI use on a scratch home: a real `lint` output captured from this workspace, compared against the
    same output with one finding removed, prints `refuse` then `pass`. Never run it against the live queue state.

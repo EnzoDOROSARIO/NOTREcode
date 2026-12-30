@@ -7,7 +7,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Stdio } from 'effect'
 
-const SPEED = { m1: 4.8, emi: 1.2, cachyos: 1.0 }
+const SPEED = { m1: 4.8, eve: 1.2, cascade: 1.0 }
 
 const replay = (resultsText, gatesText, gatesPath, resultsPath) => {
   const r = JSON.parse(resultsText)

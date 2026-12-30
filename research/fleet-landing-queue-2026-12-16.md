@@ -99,7 +99,7 @@ Every round ran outside the repository (`/tmp/fleet-queue-ui/council/r1…r7`): 
 DeepSeek 4.1 Flash on two OpenCode Go accounts, each given the candidate captures at 320 and 1100 px plus the GitHub
 and Graphite reference pictures. `node --run council:check` counted the rounds whose manifests were recorded:
 
-| Round | Change judged                                       | Opus | Astra | Flash mathias | Flash alex  | Median |
+| Round | Change judged                                       | Opus | Astra | Flash maxwell | Flash alan  | Median |
 | ----- | --------------------------------------------------- | ---- | ----- | ------------- | ----------- | ------ |
 | 1     | first capture                                       | 4    | 6     | 6             | 6.5         | 6      |
 | 2     | tall captures with Recent/log visible               | 6    | 6     | 6             | failed seat | 6      |

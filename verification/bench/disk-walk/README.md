@@ -32,7 +32,7 @@ The 152 real thread workspaces of that day, one process, nothing else particular
 The same run with the default 2 000 000-file budget stopped at 2 M files and 39.7 GB in 50 s (39 927 files/s): the
 budget is honest about being a floor, which is why a truncated snapshot says so.
 
-## The scan in a child process, measured 2026-12-24 (cachyos, 12 cores, Linux, ext4)
+## The scan in a child process, measured 2026-12-24 (cascade, 12 cores, Linux, ext4)
 
 One checkout with its `node_modules`: 131,643 files, 12,415 folders, 2.39 GB. Median of three runs each, taking turns, on a
 machine that other work kept busy (load 23 to 34), so compare the rows, not the seconds. Both walks gave the same numbers.

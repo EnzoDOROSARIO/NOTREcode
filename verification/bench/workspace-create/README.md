@@ -63,7 +63,7 @@ a per-platform adapter, which is why row S2 stays `ADAPT` and unbuilt.
 ## Hardware and method
 
 Mac (vibe-mac, m1): Apple M1 Pro, 10 cores, 16 GiB, macOS 25.5.0 (Darwin arm64), APFS on the internal volume, Node
-v24.21.0, effect 4.1.5. This order was planned for the 16-core Linux box (vibe-linux/emi); the numbers above are this Mac's
+v24.21.0, effect 4.1.5. This order was planned for the 16-core Linux box (vibe-linux/eve); the numbers above are this Mac's
 and the filesystem is APFS, not ext4/btrfs.
 
 The box was shared with other agents through every pass — load average 42–72 on 10 cores, recorded per pass in the table

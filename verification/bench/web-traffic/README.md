@@ -49,7 +49,7 @@ server only.
 
 ### What it found, 26 December 2026
 
-A scratch server on m1-perso (M1, 10 cores) with 51 made-up threads, main at `2c947f2b40c`, one run each side, no
+A scratch server on m1-prime (M1, 10 cores) with 51 made-up threads, main at `2c947f2b40c`, one run each side, no
 compression (the browser runs on the server's own machine, where it is off on purpose; a page from elsewhere gets it).
 Measured, before and after the repairs below:
 
@@ -78,7 +78,7 @@ host: an upper bound of the server's time, not a measured saving.
 | `agents.list` asked again after a thread was marked as read                                   | 4 "not modified" answers per 5 switches        | 60 ms          | small: marking as read names what it changes                                   |
 | a turn's subagents read twice when a thread opens                                             | 132 B and 1 call per 5 switches                | about 10 ms    | small: the second read waits for the first word of the watch                   |
 
-Then the agent list and the side cards, measured the same day on cachyos (12 cores) with 6 made-up threads, one run each
+Then the agent list and the side cards, measured the same day on cascade (12 cores) with 6 made-up threads, one run each
 side, no compression. The recordings are of the repairs above without and with these two:
 
 | case                                  | what                                       | received (B)    | sent (B)      |
@@ -99,7 +99,7 @@ on one side and 53 on the other, from the group of reads named above.
 - The cards and bands keep their 30 seconds timer, because many of them announce no change. The page holds their last
   answer in memory, never on the device, and the server answers "not modified" when nothing changed. It still computes them.
 
-Then a page opened again, measured the same day on cachyos with 51 made-up threads, one run each side, no compression:
+Then a page opened again, measured the same day on cascade with 51 made-up threads, one run each side, no compression:
 
 | case                    | what                              | received (B)    | sent (B)      |
 | ----------------------- | --------------------------------- | --------------- | ------------- |

@@ -7,7 +7,7 @@ Resume here: nothing in progress. What was not measured is in [31-deferred](../3
 
 ## What was tried
 
-Measured on emi-wsl (12 threads, Node 24.22.3) on 2026-12-24, main and the change alternating. Other jobs ran on the host (load 8 to 15), so
+Measured on eve-wsl (12 threads, Node 24.22.3) on 2026-12-24, main and the change alternating. Other jobs ran on the host (load 8 to 15), so
 single builds vary by a third: read the pairs, not one number.
 
 | Change | Before | After | Verdict |

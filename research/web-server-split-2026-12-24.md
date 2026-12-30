@@ -29,7 +29,7 @@ access to the store, and nothing here measures it.
 
 ## What was measured
 
-Host `emi-wsl`: Linux under WSL2, 12 threads, 20 GB memory, Node 24.22.3. Bundle of main `b70bf5d57e8`, started with
+Host `eve-wsl`: Linux under WSL2, 12 threads, 20 GB memory, Node 24.22.3. Bundle of main `b70bf5d57e8`, started with
 `notre serve --port 0 --no-hot --json` on a scratch home holding one 2 000-message thread. The host was shared: load was
 10 to 25 during the runs, so read small time differences as noise. Memory is PSS. The front process is a 50-line
 throwaway that sends `/assets/*` from disk and pipes all other bytes, so it is a lower bound for a real one.

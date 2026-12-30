@@ -25,10 +25,10 @@ answers are kept verbatim below, before our verdicts, so a later critique cannot
 
 ## Seat answers (verbatim)
 
-Two seats, both DeepSeek 4.1 Flash through OpenCode Go: `opencode-go-mathias` and `opencode-go-alex` (brief 18), text
+Two seats, both DeepSeek 4.1 Flash through OpenCode Go: `opencode-go-maxwell` and `opencode-go-alan` (brief 18), text
 only (`flash-seat.sh <prompt> <out> <alias>`), saved as `.tmp/seats/seat-*.out` in the thread workspace.
 
-### mathias
+### maxwell
 
 **1. Best products to adapt**
 
@@ -87,7 +87,7 @@ paths, checks, and item id. The product then shows a proof ledger with missing, 
 not a status someone typed; it is the contract satisfied plus human closure. This also makes external sync reconcile by
 evidence rather than by copying status.
 
-### alex
+### alan
 
 **1) Best reference products**
 

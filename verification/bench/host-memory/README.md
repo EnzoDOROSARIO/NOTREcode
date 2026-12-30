@@ -18,4 +18,4 @@ swapped in and out, failed compactions, huge pages given or refused, microsecond
 
 ## Measured
 
-Nothing yet: the refusal on a busy host was checked (2026-12-24, cachyos), the timed rounds were not.
+Nothing yet: the refusal on a busy host was checked (2026-12-24, cascade), the timed rounds were not.

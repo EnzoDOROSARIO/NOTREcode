@@ -16,7 +16,7 @@ reopening takes zero (`ce7663c230ffb8e5`, `plugins/artifacts/test/media.test.ts`
 
 ## Previous reader
 
-A scratch database on emi (a shared fleet host with other work on it), one run, 2026-12-26. One message in fifty names a
+A scratch database on eve (a shared fleet host with other work on it), one run, 2026-12-26. One message in fifty names a
 picture, one in eight carries 2 KB. The panel asks again 250 ms after an answer that is not the whole thread yet; those
 waits are in the whole time. "Standstill" is the longest time in which nothing else in the process ran, seen by a timer
 of 1 ms: about 2 ms is the timer itself.

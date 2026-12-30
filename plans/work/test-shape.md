@@ -116,14 +116,14 @@ knowledge that the drawn page still composes after a plugin change. Those are th
 | S4  | One boot per file: every file with two or more `openSession`/`startServe` cases keeps one server and opens a fresh context per test. The cost plan's T6 named 13 such files                     | ~1,100 s                                            | a case that leaks state through the shared home; the fresh-context rule is what prevents it, so prove it with a polluted test   |
 | S5  | A ready-made seeded home copied instead of seeded: `fs.copyFile` of a template home takes 40 ms where a scripted turn costs 3–20 s                                                            | ~900 s                                              | a test whose seed is the scripted turn's *side effect* (a run id, a parked approval): those stay                                           |
 | S6  | Recorded provider replies instead of a scripted CLI process, for the process files that keep a fake CLI only to answer a model                                            | ~600 s                                              | a claim about the CLI's own behaviour (its argv, its exit) sneaking into a reply test                                          |
-| S7  | More file-slots: 4 workers per shard on cachyos and emi (12 cores), 2 slots on each. Wall 56 min → 28 min                                                                                    | 27 min of wall per full system run                   | a 4-worker shard that runs slower per file than the 2-worker one by more than 1.6×: measure both before switching                |
+| S7  | More file-slots: 4 workers per shard on cascade and eve (12 cores), 2 slots on each. Wall 56 min → 28 min                                                                                    | 27 min of wall per full system run                   | a 4-worker shard that runs slower per file than the 2-worker one by more than 1.6×: measure both before switching                |
 
 S1 and S2 are free of product risk. S3 to S5 are the "much quicker" answer and they overlap (they all attack the boot);
 do not add their savings up. S7 needs one measured full run at 4 workers on one host before it is switched.
 
 ## 5. Where one file's time goes, measured
 
-Measured on the fleet (emi, 12 cores, one shard, `--maxWorkers=2`), by three probes in this change:
+Measured on the fleet (eve, 12 cores, one shard, `--maxWorkers=2`), by three probes in this change:
 `verification/bench/web-session/phases.test.ts` (one dev boot, one page, one seeded turn, one claim, five runs),
 `verification/bench/web-session/sharing.test.ts` (one boot, three pages) and
 `apps/cli/test/cli-phases.test.ts` (five in-process CLI boots).
@@ -168,19 +168,19 @@ page is what makes it credible (4 s against 62 s does not need five samples), an
 
 ## 6. Parallelism
 
-27,009 recorded file-seconds over 757 files. The fleet is 5 worker slots (m1 1, cachyos 1, emi 3), and `worker.sh` runs
+27,009 recorded file-seconds over 757 files. The fleet is 5 worker slots (m1 1, cascade 1, eve 3), and `worker.sh` runs
 each shard at `--maxWorkers=2`, so 8 files at once, i.e. **~56 minutes of ideal wall**, plus the ~40 s each shard spends
 committing the snapshot.
 
 **How many shards until one file is the limit: about 38 file-slots** (27,009 s ÷ the slowest file's 711 s). That is 19
-shards at two workers. No host can supply it alone: cachyos and emi have 12 cores and a browser case holds a Chromium
+shards at two workers. No host can supply it alone: cascade and eve have 12 cores and a browser case holds a Chromium
 plus a dev server, so ~3 shards (6 workers) each is the practical ceiling; m1 has 10 cores, ~2–3 shards.
 
 | Host     | cores | slots | files at once | ideal wall | when a single file becomes the limit                     |
 | -------- | ----- | ----- | ------------- | ---------- | -------------------------------------------------------- |
 | m1       | 10    | 1     | 2 (6 if raised) | 225 min (75 at 6) | never: it would need 38 workers                        |
-| cachyos  | 12    | 1     | 2 (6 if raised) | 225 min (75 at 6) | never                                                  |
-| emi      | 12    | 3     | 6           | 75 min     | never                                                    |
+| cascade  | 12    | 1     | 2 (6 if raised) | 225 min (75 at 6) | never                                                  |
+| eve      | 12    | 3     | 6           | 75 min     | never                                                    |
 | the fleet| 34    | 5     | 8 (16 if 4/shard) | 56 min (28 at 16) | ~38 workers, i.e. about 4 more 12-core hosts       |
 
 **The files that block first**, once there are ~38 slots — all of them `apps/web` except the last:

@@ -70,7 +70,7 @@ installs only a release the NOTREcode key signed.
 
 ## Known failing tests at this commit
 
-A full unit run on the cachyos host passed 8710 tests and failed 16. None of the failures is on the install, upgrade or
+A full unit run on the cascade host passed 8710 tests and failed 16. None of the failures is on the install, upgrade or
 release path.
 
 Known baseline (environment or already tracked):

@@ -4,8 +4,8 @@
     "resultsPath": ".tmp/speed/results-m1.json",
     "speedConstants": {
       "m1": 4.8,
-      "emi": 1.2,
-      "cachyos": 1
+      "eve": 1.2,
+      "cascade": 1
     }
   },
   "runs": [
@@ -24,7 +24,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 235,
@@ -48,7 +48,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1979,
           "runSeconds": 383,
@@ -56,7 +56,7 @@
           "promisedReferencePerSecond": 7.2
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 550,
           "runSeconds": 129,
@@ -80,7 +80,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 204,
@@ -104,7 +104,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 185,
@@ -128,7 +128,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 198,
@@ -152,7 +152,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 194,
@@ -176,7 +176,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 196,
@@ -200,7 +200,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1560,
           "runSeconds": 159,
@@ -208,7 +208,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 3,
           "plannedReferenceSeconds": 488,
           "runSeconds": 94,
@@ -232,7 +232,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1513,
           "runSeconds": 197,
@@ -240,7 +240,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 4,
           "plannedReferenceSeconds": 630,
           "runSeconds": 119,
@@ -264,7 +264,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 211,
@@ -288,7 +288,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 192,
@@ -312,7 +312,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 183,
@@ -336,7 +336,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 312,
@@ -360,7 +360,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 3,
           "plannedReferenceSeconds": 750,
           "runSeconds": 177,
@@ -368,7 +368,7 @@
           "promisedReferencePerSecond": 3.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 417,
           "runSeconds": 180,
@@ -392,7 +392,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1513,
           "runSeconds": 143,
@@ -400,7 +400,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 4,
           "plannedReferenceSeconds": 630,
           "runSeconds": 82,
@@ -424,7 +424,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1426,
           "runSeconds": 151,
@@ -432,7 +432,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 891,
           "runSeconds": 96,
@@ -456,7 +456,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 163,
@@ -480,7 +480,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1426,
           "runSeconds": 163,
@@ -488,7 +488,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 891,
           "runSeconds": 104,
@@ -512,7 +512,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1410,
           "runSeconds": 202,
@@ -536,7 +536,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 4,
           "plannedReferenceSeconds": 919,
           "runSeconds": 129,
@@ -544,7 +544,7 @@
           "promisedReferencePerSecond": 4.8
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 3,
           "plannedReferenceSeconds": 574,
           "runSeconds": 108,
@@ -568,7 +568,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1513,
           "runSeconds": 136,
@@ -576,7 +576,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 4,
           "plannedReferenceSeconds": 630,
           "runSeconds": 160,
@@ -600,7 +600,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 199,
@@ -608,7 +608,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 141,
@@ -632,7 +632,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 5,
           "plannedReferenceSeconds": 1068,
           "runSeconds": 139,
@@ -656,7 +656,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1149,
           "runSeconds": 143,
@@ -664,7 +664,7 @@
           "promisedReferencePerSecond": 7.2
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 957,
           "runSeconds": 101,
@@ -688,7 +688,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 108,
@@ -696,7 +696,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 154,
@@ -720,7 +720,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 4,
           "plannedReferenceSeconds": 1034,
           "runSeconds": 148,
@@ -744,7 +744,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 174,
@@ -752,7 +752,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 199,
@@ -776,7 +776,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 214,
@@ -800,7 +800,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 155,
@@ -808,7 +808,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 179,
@@ -832,7 +832,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 7,
           "plannedReferenceSeconds": 1292,
           "runSeconds": 178,
@@ -840,7 +840,7 @@
           "promisedReferencePerSecond": 8.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 923,
           "runSeconds": 89,
@@ -864,7 +864,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1426,
           "runSeconds": 158,
@@ -872,7 +872,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 891,
           "runSeconds": 98,
@@ -896,7 +896,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1410,
           "runSeconds": 203,
@@ -920,7 +920,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1426,
           "runSeconds": 135,
@@ -928,7 +928,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 6,
           "plannedReferenceSeconds": 891,
           "runSeconds": 100,
@@ -952,7 +952,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 488,
           "runSeconds": 153,
@@ -976,7 +976,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 138,
@@ -1000,7 +1000,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1560,
           "runSeconds": 136,
@@ -1008,7 +1008,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 3,
           "plannedReferenceSeconds": 488,
           "runSeconds": 78,
@@ -1032,7 +1032,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 153,
@@ -1056,7 +1056,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1410,
           "runSeconds": 197,
@@ -1080,7 +1080,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 95,
@@ -1088,7 +1088,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 111,
@@ -1112,7 +1112,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 178,
@@ -1136,7 +1136,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 186,
@@ -1144,7 +1144,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 203,
@@ -1168,7 +1168,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 5,
           "plannedReferenceSeconds": 1231,
           "runSeconds": 260,
@@ -1192,7 +1192,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 7,
           "plannedReferenceSeconds": 1573,
           "runSeconds": 233,
@@ -1216,7 +1216,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1410,
           "runSeconds": 194,
@@ -1240,7 +1240,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 224,
@@ -1264,7 +1264,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1185,
           "runSeconds": 169,
@@ -1272,7 +1272,7 @@
           "promisedReferencePerSecond": 7.2
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 5,
           "plannedReferenceSeconds": 823,
           "runSeconds": 89,
@@ -1296,7 +1296,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 6,
           "plannedReferenceSeconds": 1410,
           "runSeconds": 198,
@@ -1320,7 +1320,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1611,
           "runSeconds": 210,
@@ -1328,7 +1328,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 336,
           "runSeconds": 114,
@@ -1352,7 +1352,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1723,
           "runSeconds": 240,
@@ -1376,7 +1376,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 3,
           "plannedReferenceSeconds": 669,
           "runSeconds": 112,
@@ -1384,7 +1384,7 @@
           "promisedReferencePerSecond": 3.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 5,
           "plannedReferenceSeconds": 930,
           "runSeconds": 114,
@@ -1408,7 +1408,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 178,
@@ -1416,7 +1416,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 223,
@@ -1440,7 +1440,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 485,
           "runSeconds": 166,
@@ -1448,7 +1448,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 4,
           "plannedReferenceSeconds": 808,
           "runSeconds": 99,
@@ -1472,7 +1472,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 8,
           "plannedReferenceSeconds": 1468,
           "runSeconds": 181,
@@ -1480,7 +1480,7 @@
           "promisedReferencePerSecond": 9.6
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 5,
           "plannedReferenceSeconds": 765,
           "runSeconds": 100,
@@ -1504,7 +1504,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 4,
           "plannedReferenceSeconds": 1034,
           "runSeconds": 161,
@@ -1528,7 +1528,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 209,
@@ -1536,7 +1536,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 290,
@@ -1560,7 +1560,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 2,
           "plannedReferenceSeconds": 526,
           "runSeconds": 158,
@@ -1568,7 +1568,7 @@
           "promisedReferencePerSecond": 2.4
         },
         {
-          "host": "cachyos",
+          "host": "cascade",
           "workers": 2,
           "plannedReferenceSeconds": 438,
           "runSeconds": 150,
@@ -1592,7 +1592,7 @@
           "promisedReferencePerSecond": 19.2
         },
         {
-          "host": "emi",
+          "host": "eve",
           "workers": 5,
           "plannedReferenceSeconds": 1231,
           "runSeconds": 163,

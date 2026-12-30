@@ -15,7 +15,7 @@ characters. One JSON line per case; no timing assertion.
 | `firstMs`       | the first letter, which reads the whole draft once              |
 | `medianMs`      | the middle letter; `p95Ms` and `maxMs` are the slow ones        |
 
-2026-12-27, Ryzen 5 2600 (cachyos), headless Chromium, one run, 200 parts and 20,000 files:
+2026-12-27, Ryzen 5 2600 (cascade), headless Chromium, one run, 200 parts and 20,000 files:
 
 | threads | draft                  | load | longest step | first letter | median | p95 |
 | ------- | ---------------------- | ---- | ------------ | ------------ | ------ | --- |

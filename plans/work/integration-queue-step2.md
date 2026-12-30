@@ -142,7 +142,7 @@ Ideas that shrink what a landing gate runs, beyond the recorded selection. Each 
 
 | Item | Status | What, and the proof it needs |
 | --- | --- | --- |
-| Kill map for listed hubs (`l-mutation-plan`) | `CANDIDATE` | A periodic fleet run of `@mizchi/mutator` (never per landing) writes `kill-map.json` beside `dependencies.json`: per hub function, the test files that kill its mutants and those that cover it. `checks.select` narrows a modified hub to `killers ∪ covering` of the edited functions only when every hunk is inside a mapped function with an unchanged scope hash and no surviving, uncovered or pending mutant; anything else falls back to every recorded loader, and the traces, unrecorded files, child-process tests and the static fan-in guard (`l-fanout-guard`) still add files. Off by default. Measured on `m1-perso` 2026-12-13 (six kernel modules, full unit suite): killing vs loading test files 43 vs 689, 15 vs 1 819, 31 vs 1 820; dry run 636 s, 107 mutants in about an hour, so the first map of a hub is sharded over the fleet and later nights re-run only edited functions. Gates only after `verification/bench/test-select`'s planted regressions show no false-safe with the map on ([15-inspiration](../15-inspiration.md#test-selection-2026-11-29) TS31). |
+| Kill map for listed hubs (`l-mutation-plan`) | `CANDIDATE` | A periodic fleet run of `@mizchi/mutator` (never per landing) writes `kill-map.json` beside `dependencies.json`: per hub function, the test files that kill its mutants and those that cover it. `checks.select` narrows a modified hub to `killers ∪ covering` of the edited functions only when every hunk is inside a mapped function with an unchanged scope hash and no surviving, uncovered or pending mutant; anything else falls back to every recorded loader, and the traces, unrecorded files, child-process tests and the static fan-in guard (`l-fanout-guard`) still add files. Off by default. Measured on `m1-prime` 2026-12-13 (six kernel modules, full unit suite): killing vs loading test files 43 vs 689, 15 vs 1 819, 31 vs 1 820; dry run 636 s, 107 mutants in about an hour, so the first map of a hub is sharded over the fleet and later nights re-run only edited functions. Gates only after `verification/bench/test-select`'s planted regressions show no false-safe with the map on ([15-inspiration](../15-inspiration.md#test-selection-2026-11-29) TS31). |
 
 ## Implementation steps
 
@@ -233,7 +233,7 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 
 1. Manual edits to the live intake file, deploying the consumer from a slice, or weakening `qadd`'s refusal rules (rules 27,
    30, 31 in `research/lead-tools/briefs/00-rules.md`).
-2. Nix, host setup, lander renames, `emi`'s role, `deploy-lander` runs (owned by `fleet-machine-change`).
+2. Nix, host setup, lander renames, `eve`'s role, `deploy-lander` runs (owned by `fleet-machine-change`).
 3. `plugins/fleet`'s worker model, microVMs, GitHub Actions or hosted CI parity.
 4. Signed per-landing attestations, an SDK, `land verify` (`tooling/land-queue/README.md:120-127`).
 5. The `test-select` budget algorithm, lint caps, bundle budgets, and the 3-min gate target itself (`plans/09:185`).

@@ -7,8 +7,8 @@ are checked at merge so two agents never land on one file; every child shares on
 proof that it saves wall time or tokens at a good success rate.
 
 Status: `CANDIDATE` (S1–S4 built and proven by real runs; **S5 measured the gate and it failed**, so the plugin stays
-off by default and S6 is not started; [§5.4](#54-s5s-measurement-2026-12-08-cachyos) has the numbers). Verified against
-main `190c0f28` on 2026-12-08, updated after S5 on cachyos. Related: [plans-as-steps](../32-plans-as-steps.md), [fleet order dispatch](../../docs/guide/fleet-order-dispatch.md),
+off by default and S6 is not started; [§5.4](#54-s5s-measurement-2026-12-08-cascade) has the numbers). Verified against
+main `190c0f28` on 2026-12-08, updated after S5 on cascade. Related: [plans-as-steps](../32-plans-as-steps.md), [fleet order dispatch](../../docs/guide/fleet-order-dispatch.md),
 [delegation](../../plugins/delegation/README.md), [workflows](../../plugins/workflows/README.md),
 [best-of](../../plugins/best-of/README.md), [agent-loop prompt cache](../../plugins/agent-loop/README.md#cache-and-the-frozen-prefix).
 
@@ -109,7 +109,7 @@ The `own` claim is a declaration checked after the fact (§6.1): it never preven
 Fixed: **DeepSeek 4.1 Flash only** (`deepseek-v4.1-flash` through the gateway route, `models.routes` pins it); **hard cap
 15**; one fixture whose steps are genuinely parallel and **at least 15 disjoint files** (the council's fix: eight files
 cannot support a valid 15-way arm under D4) plus one file only the join may touch; the same base commit, the same executor, tool list and acceptance checks for every arm, the N=1 arm also doing the join and the same retries; **the gate's arms are one-layer graphs** (N=5 is five independent tasks), because a layer barrier is not part of the measured speedup (§6.6); a scratch
-home and `--port 0`; one person-supplied budget; measured on cachyos, never the M4 (helper rule 28).
+home and `--port 0`; one person-supplied budget; measured on cascade, never the M4 (helper rule 28).
 
 | Arm | What                                                                                                                     |
 | --- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -148,7 +148,7 @@ deferred catalog is 449 tokens against 1 071 (S2's short tool list).
 ### 5.1 S2's real proof run (2026-12-08)
 
 One `swarm.start` and one spec-moved control on a scratch home and a scratch jj repository, DeepSeek 4.1 Flash only
-(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_mathias`), three tasks of one layer on three disjoint files, one
+(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_maxwell`), three tasks of one layer on three disjoint files, one
 installation budget of $0.50 (`budgets.set`, `onExceed: deny`), server on `--port 0`, nothing of it after the run. The
 spec was ~6.8 k estimated tokens, every task wrote one file through `fs.write`.
 
@@ -183,7 +183,7 @@ Not proven here: a dependent task (S3's stack), the landing, retries and the N=1
 ### 5.2 S3's real run (2026-12-08)
 
 One `swarm.start` and two `swarm.land` calls on a scratch home and a scratch jj repository, DeepSeek 4.1 Flash only
-(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_mathias`), three tasks in two layers (two independent, then one
+(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_maxwell`), three tasks in two layers (two independent, then one
 dependent), one installation budget of $0.50 (`budgets.set`, `onExceed: deny`), server on `--port 0`, nothing of it
 after the run.
 
@@ -215,7 +215,7 @@ Two things the run corrected in S3's code:
 ### 5.3 S4's real run (2026-12-08)
 
 One `swarm.start` and two `swarm.land` calls on a scratch home and a scratch jj repository, DeepSeek 4.1 Flash only
-(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_mathias`), three tasks of one layer on three disjoint files, one
+(`opencode-go/deepseek-v4.1-flash`, account `opencode-go_maxwell`), three tasks of one layer on three disjoint files, one
 person-written budget of **$0.30** (`metric costMicros`, `limit 300 000`, `onExceed: deny`, in the installation config),
 a one-line executor preset with three file tools (`fs.list`, `fs.read`, `fs.write`), retry policy `attempts: 2`. The
 forced failure: a local OpenAI-compatible proxy in front of the gateway answered **401** to the calls of the task whose
@@ -245,17 +245,17 @@ receipt records the commit `stackLand` reports rather than the pre-move candidat
 Not proven here: the N=1 / N=5 gate (§5's arms), a retry beyond one (the policy caps at two attempts), a budget
 refusal on a *later* layer (the check is one per layer and the scripted test pins layer 0), and the join under a retry.
 
-### 5.4 S5's measurement (2026-12-08, cachyos)
+### 5.4 S5's measurement (2026-12-08, cascade)
 
 `verification/bench/swarm` (new, S5) on a scratch home and a scratch jj repository: fifteen disjoint modules under `src/`, each with a
 **checked-in test**, a stub that throws and one writing join (`RESULT.md`). A run is a success only when the landed tree
 passes every checked-in test (`node --test --test-reporter=tap`), `RESULT.md` exists and no task escaped its claim.
-DeepSeek 4.1 Flash only (`opencode-go/deepseek-v4.1-flash`, account `opencode-go_alex`), the swarm's own `executor`
+DeepSeek 4.1 Flash only (`opencode-go/deepseek-v4.1-flash`, account `opencode-go_alan`), the swarm's own `executor`
 preset and tool list for every arm (so the measured N=1 control is the plan's `1b`; arm 1 with the coordinator's
 wide catalog is not part of the gate, O6), the same spec head and join, retry policy `attempts: 2`, one person-written budget of **$3.00** (`costMicros`, `window: total`, `onExceed: deny`), and the arms **interleaved** (`n1`, `n5`, `n15`, repeated).
 Wall time runs from `swarm.start` to the `landed` stage (every task turn, the layer stack, the join and the landing; the
 runtime boot is outside it); cost and tokens are `usage.thread` over every attempt's thread plus the join's, and the
-budget's own `spent` cross-checks them. Measured on cachyos (`Linux 6.18.65-1-cachyos-lts`, 12 cores) while the lander
+budget's own `spent` cross-checks them. Measured on cascade (`Linux 6.18.65-1-cachyos-lts`, 12 cores) while the lander
 shared it (load 18–36), so two runs landed 3–4× over their arm's median (236 s for `n1` #1, 176 s for the broken arm's
 last run): medians and IQRs, never a single sample. The three invocations spent **342 186 µ$** of the $3.00 cap.
 
@@ -389,7 +389,7 @@ status, and a person closes.
 | S2 fan-out + prefix        | ✓ built, real run proven | S3: claims at the merge (`escaped` is reported, refuse the landing), the stack per layer, the join. The prefix is proven: one hash on every child, the second child's first call 98 % cached against a spec-moved control's 38 % (§5.1). |
 | S3 claims + landing + join | ✓ built, real run proven | `swarm.land` (one step per call), `SwarmClaimEscaped`, the per-layer stack, the writing/read-only join, one landing and one review gate; S4 next. |
 | S4 retries + budget        | ✓ built, real run proven | `retry.attempts` (one policy, max 2) with a fresh attempt per failure, the packet's person-written `budget` checked per layer before it starts, `swarm.cancel`, the 15-agent cap, and G12 fixed in `runs.start`; §5.3 has the numbers, S5 next. |
-| S5 measurement             | ✓ measured; the gate fails | `verification/bench/swarm` ran on cachyos: N=1, 5 and 15 over 15 modules at two work scales, plus the prefix control at the winning swarm width, 3 and 5 interleaved repetitions, one $3.00 person budget (spent $0.342). §5.4 holds the table: 21 % faster and 28 % more expensive at N=5, so neither branch of the go rule is met; observed concurrency 5 of 5 and 6 of 15; the stagger does not buy the cache. |
+| S5 measurement             | ✓ measured; the gate fails | `verification/bench/swarm` ran on cascade: N=1, 5 and 15 over 15 modules at two work scales, plus the prefix control at the winning swarm width, 3 and 5 interleaved repetitions, one $3.00 person budget (spent $0.342). §5.4 holds the table: 21 % faster and 28 % more expensive at N=5, so neither branch of the go rule is met; observed concurrency 5 of 5 and 6 of 15; the stagger does not buy the cache. |
 | S6 UI                      | ○                        | Not started: §5's gate failed (§5.4). Reopen only with a measured change to the three candidates (spec head, stagger, per-task work floor). |
 | Item link (option A, §7)   | ◐ S1: the packet fields and the read-only refusal | With S2: the `attempt` + `workstream.link` wiring at `swarm.start`, once per swarm, never per task. |
 
@@ -419,7 +419,7 @@ refusing the landing after it; the `maxAgents` 15 refusal in `swarm.plan` and `s
 `runs.start` takes `deferDrive`, `agent.run` journals the row before it forks the drive, and `swarm.start` dropped its 2 s
 wait. The real run (§5.3) forced one task's first attempt to fail, retried it as `…/task:flaky/a2` on a fresh thread and
 workspace, landed once with one 3-file review for 251 µ$ under the $0.30 cap. S5 measured the gate and it fails: `verification/bench/swarm`
-(§5.4) ran the N=1, 5 and 15 arms on cachyos over fifteen modules at two work scales plus the prefix control at the
+(§5.4) ran the N=1, 5 and 15 arms on cascade over fifteen modules at two work scales plus the prefix control at the
 winning swarm width, 3 and 5 interleaved repetitions, one person-written $3.00 budget (spent $0.342), and checked the
 landed tree rather than a self-report: every arm succeeded (3/3, 5/5), zero retries and zero escapes. N=5 against N=1 is
 **21 % faster** (needs ≥ 30 %) and **27.6 % more expensive** per successful run, so neither branch of the go rule is met;
@@ -429,7 +429,7 @@ the second task's first call from cache). The feature therefore stays off by def
 the three candidates a second round would measure (a work floor per task, the stagger, a smaller spec head).
 
 The bench, its README and the three result files are the artifact: `node verification/bench/swarm/main.ts --fixture medium --reps 5`
-reproduces the gate's read, on cachyos only (the M4 never runs a fan-out).
+reproduces the gate's read, on cascade only (the M4 never runs a fan-out).
 
 ## 9. Council round 2: the Opus seat (2026-12-08)
 

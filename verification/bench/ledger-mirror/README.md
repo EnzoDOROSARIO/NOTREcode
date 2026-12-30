@@ -18,7 +18,7 @@ asserts nothing about time.
 
 ## Numbers
 
-2026-12-22, `cachyos-x8664-alex` (the fleet host), a copy of the real ledger in its current format: 13,582 lines.
+2026-12-22, `cascade-x8664-alan` (the fleet host), a copy of the real ledger in its current format: 13,582 lines.
 
 | pass                           | rows   | wall time      |
 | ------------------------------ | ------ | -------------- |

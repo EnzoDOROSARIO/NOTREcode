@@ -6,7 +6,7 @@ The ten largest descriptions by tokens changed. Names, order, input schemas
 and the shortest description stayed identical. Safety conditions still apply.
 
 The baseline was e4ba541b. Each capture used the MCP portion of
-apps/cli/test/tool-context.system.test.ts in isolation on emi, with a scratch
+apps/cli/test/tool-context.system.test.ts in isolation on eve, with a scratch
 home and project, the built CLI and client some-agent. Runs 7cd8e922aaa43d74
 and 25eacb6ee31372b7 printed the decoded tools/list array. The benchmark
 counts compact UTF-8 JSON with Unicode characters counted as code points.

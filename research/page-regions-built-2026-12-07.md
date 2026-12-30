@@ -45,7 +45,7 @@ draws.
 
 References: VS Code's Customize Layout docs (<https://code.visualstudio.com/docs/configure/custom-layout>, its
 drag-and-drop GIF's frame 120, saved in `.tmp/refs/`); macOS menu bar settings has no capturable public screenshot.
-Seats: Flash (mathias), Flash (alex), Sol, one scored pair a round (`a` ours, `b` VS Code).
+Seats: Flash (maxwell), Flash (alan), Sol, one scored pair a round (`a` ours, `b` VS Code).
 
 | Round | Seats | Our side, by seat | Median | Changes                                                           |
 | ----- | ----- | ----------------- | ------ | ----------------------------------------------------------------- |

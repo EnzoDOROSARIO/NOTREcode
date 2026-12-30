@@ -21,7 +21,7 @@ repeat those two measurements; ours are on our own UI.
 
 ## What was measured
 
-On cachyos, in a sandbox without home, secrets or outside network, two threads, one job at a time. **One run each**, so a
+On cascade, in a sandbox without home, secrets or outside network, two threads, one job at a time. **One run each**, so a
 small difference says nothing.
 
 ### Our browser tests

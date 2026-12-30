@@ -8,7 +8,7 @@ audience: internal
 
 # Opening a thread in a second tab
 
-The brief of 2026-12-24 asks where the seconds go. Measured on emi with the page served over a local proxy and a shared machine under load
+The brief of 2026-12-24 asks where the seconds go. Measured on eve with the page served over a local proxy and a shared machine under load
 9 to 15, on the disk stack's build; the disk fixes themselves change nothing here.
 
 - **The server is not the wait.** It answers most calls in under 50 ms. The page is connected after 0.7 to 1.6 s (2.3 s once), and its

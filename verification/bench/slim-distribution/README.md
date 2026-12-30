@@ -5,7 +5,7 @@ and each slim surface into a temporary folder, then starts `notre --version` and
 the wall time and the resident memory at exit, median and range. `tooling/composition/test/slim-distribution.system.test.ts`
 holds the claims a busy machine cannot move: which of its files a start loads, and their bytes.
 
-2026-12-23, cachyos (Linux, 12 threads, Node 24), 9 runs each, load 19 at the start and 17 at the end:
+2026-12-23, cascade (Linux, 12 threads, Node 24), 9 runs each, load 19 at the start and 17 at the end:
 
 | command     | build                | wall ms, median (range) | resident KiB at exit, median (range) |
 | ----------- | -------------------- | ----------------------- | ------------------------------------ |

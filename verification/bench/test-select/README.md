@@ -210,7 +210,7 @@ change is turned into a run three ways, and each one has to pick the same change
 A full-unit run on the same tree is the control: it says which files are red, so a gate that ran none of them is
 reported as false-safe instead of fast.
 
-Host: `emi-fixe`, WSL2 on x86_64, AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GiB, Node 24.22.3, Vitest 5.1.1
+Host: `eve-fixe`, WSL2 on x86_64, AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GiB, Node 24.22.3, Vitest 5.1.1
 (`--project unit`: `pool: 'threads'`, `isolate: false`, `maxWorkers: 6`), a disposable `git worktree` of `main` at
 `21130627f0f4a44b83ed17e221a665a85dc95c81` with `pnpm install --frozen-lockfile`. The host is shared with other fleet
 agents; the load average is recorded per sample in the results JSON and ran between 0.2 and 16 (23 during the cold
@@ -373,7 +373,7 @@ Gate time per line, modelled for the selected ones and measured for the whole pr
 1. A selection runs on the lander (M1 Pro, 4 workers), which the first sharded run measured 4.8 times as fast per worker
    as main-check's loaded builder-linux log the model reads; scaled by that, selected lines take p50 198 s, p90 258 s.
 2. The whole project now runs sharded across the fleet ([tooling/land-shard](../../../tooling/land-shard/README.md)):
-   l-r50-plan2 at 01:41, 1 994 files, **4 m 30 s** (m1 1 301 files in 4 m 05 s, emi 693 in 3 m 55 s plus 35 s install,
+   l-r50-plan2 at 01:41, 1 994 files, **4 m 30 s** (m1 1 301 files in 4 m 05 s, eve 693 in 3 m 55 s plus 35 s install,
    builder-linux skipped at load 12); its whole gate took 4 m 50 s. The landing before it, unsharded on builder-linux, took 11 m 02 s
    of tests and an 11 m 47 s gate.
 
@@ -385,7 +385,7 @@ The selector now answers an added, deleted or unrecorded path from the reads, li
 ([tooling/test-select](../../../tooling/test-select/README.md#read-traces-package-consumers-and-the-fallback)), a
 workspace manifest from its package's consumers, and a path no trace names from its owning package's files. Replayed
 over all 1 195 distinct commits `land-queue.log` names as PUSHED, against the lander's map of 9d5c2a99 and the traces of
-a full traced run on emi (1 796 files; the run predates the fix that also traces DOM-environment files, so its web
+a full traced run on eve (1 796 files; the run predates the fix that also traces DOM-environment files, so its web
 readers are fewer than main-check's):
 
 | Selector          | Whole project       | Refusals                                                   | Selected files p50 / p90 | Modelled tests p50 / p90 |
@@ -405,8 +405,8 @@ The measured baseline the change is judged against is the lander's own: 99 gates
 selection over 60 s of lander work runs sharded (`SHARD_FILES`, tooling/land-shard), as the lander now does; the static
 gates run beside them in 35-70 s.
 
-Tracing costs main-check about 1.5 % of CPU: on a 339-file subset on emi (6 workers) user + sys was 509 s and 565 s plain,
-487 s and 603 s traced; wall time moved with emi's load (10-20) more than with tracing.
+Tracing costs main-check about 1.5 % of CPU: on a 339-file subset on eve (6 workers) user + sys was 509 s and 565 s plain,
+487 s and 603 s traced; wall time moved with eve's load (10-20) more than with tracing.
 
 ## Exact selection (2026-12-13)
 
@@ -422,7 +422,7 @@ of its folder, never its package; with a trace an added module selects its own f
 on a quarantine edit only; the lander folds each gate's record rows into its map (`merge-record.ts`) and bounds the
 selection by wall time over its shard hosts (`--hosts --wall`), a refusal included.
 
-Replay, one map per column, modelled wall = LPT over the shard hosts (m1 4 × 4.8, emi 8 × 1.2, cachyos 10 × 1.0, 2/3
+Replay, one map per column, modelled wall = LPT over the shard hosts (m1 4 × 4.8, eve 8 × 1.2, cascade 10 × 1.0, 2/3
 efficiency, 40 s start) / the lander alone:
 
 | Case         | Dec 8 map, old rules | Fresh map, old rules | Exact              |

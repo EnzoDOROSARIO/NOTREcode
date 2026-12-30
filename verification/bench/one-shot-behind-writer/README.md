@@ -14,7 +14,7 @@ The proof that never times anything is `apps/cli/test/one-shot-behind-server.sys
 while the lock is still held, no `database is locked`, no connection) and `apps/cli/test/boot-behind-writer.test.ts`
 (a warm boot runs no write and opens no transaction).
 
-## 2026-12-07, emi (WSL, 12 cores), median of 3, ms (exit code)
+## 2026-12-07, eve (WSL, 12 cores), median of 3, ms (exit code)
 
 Before: main@origin e53b367aa265. After: this change on top of the one-shot write fixes (threads, thread-notify,
 artifacts, memory, sessions, events-bus, members).

@@ -98,7 +98,7 @@ Adapters:
 
 1. (`OPEN`, owner) The switch: deploy the Worker again (it dates from 2026-12-20, before `settle` took rows), then follow
    [the recipe](../../plugins/integration-queue/README.md#recipe-land-from-several-hosts). It costs Cloudflare requests
-   (about 17 000 a day per idle host) and changes how everyone's work lands. Never on emi-fixe.
+   (about 17 000 a day per idle host) and changes how everyone's work lands. Never on eve-fixe.
 2. (`DECIDED` 2026-12-23, orchestrator's thread; the owner may veto) Batch shape across hosts: each worker reads the
    store's lines and picks its batch with today's `LaneRules.batch`; a line that touches a file another host's running
    lines touch waits, the same rule lane 2 has on one host. The rule stays in the worker: the store knows no files.

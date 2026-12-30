@@ -2,9 +2,9 @@
 
 Owner question: *"are there other things that never landed & should?"* — sparked by `l-r75-sync` (built 12-08, refused, still not on main).
 
-- Read-only: no workspace edited, nothing queued, nothing deleted. All `jj` ran from `/Users/astahmer/dev/notrecode-threads/agent-web-ux-integ44` with `--ignore-working-copy`; git only read (`log/show/grep/diff`), no checkout.
+- Read-only: no workspace edited, nothing queued, nothing deleted. All `jj` ran from `/Users/aurelien/dev/notrecode-threads/agent-web-ux-integ44` with `--ignore-working-copy`; git only read (`log/show/grep/diff`), no checkout.
 - Base: `origin/main` = `c95d5e6b chore(repo): stop tracking a helper's scratch handoff under .tmp/` (2026-12-12 23:58). Now = 2026-12-13 00:30 (+01:00), ages below measured from new branches' tip dates.
-- Skipped as in flight (landq live batch of 7 on m1-perso + cachyos lane): `l-idle-wait-wake`, `l-guard-capture-hold`, `l-harness-jev`, `l-drop-notrecode-compat`, `l-dsh-cards2`, `l-burst-lint-a`, `l-qs-warm-restart`, `l-main-red-bash32`, `l-ghsync-b2b3` (queued 00:19), `l-ghsync-plan` (cancelled 00:03 by owner), plus the 4 heads in `land-queue.txt` (`l-drop-serve-stop`, `l-main-red-holds`, `l-burst-lint-b`).
+- Skipped as in flight (landq live batch of 7 on m1-prime + cascade lane): `l-idle-wait-wake`, `l-guard-capture-hold`, `l-harness-jev`, `l-drop-notrecode-compat`, `l-dsh-cards2`, `l-burst-lint-a`, `l-qs-warm-restart`, `l-main-red-bash32`, `l-ghsync-b2b3` (queued 00:19), `l-ghsync-plan` (cancelled 00:03 by owner), plus the 4 heads in `land-queue.txt` (`l-drop-serve-stop`, `l-main-red-holds`, `l-burst-lint-b`).
 
 ## Method
 

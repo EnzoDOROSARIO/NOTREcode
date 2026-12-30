@@ -8,8 +8,8 @@ audience: internal
 
 # Web page: load only what is needed, fetch less
 
-- [ ] Reduce full-history reads for the native context meter (5d1322f4). One cold summary of 127,000 invented messages in emi run 82f9b5ef1d26792a checked 20 recent rows and then read 254 pages of 500 through agent.context. Deferred during freeze diagnosis. Resume with a native summary test that counts pages and checks exact token and compaction figures. ^ctx7p4na
-- [ ] Revisit covered transcripts (b5817561, revision db73bd591ecc). In paired emi runs 82f9b5ef1d26792a and 9a9f5a424d6a0b26 watches fell from 8 to 3, turn reads from 28 to 7 and seen writes from 6 to 1. No faster page or freeze fix was demonstrated. Seen writes still follow document visibility. Resume when the panel can gate them. Test immediate cached content, arrivals while covered, and no seen writes until visible. ^cv7tab3s
+- [ ] Reduce full-history reads for the native context meter (5d1322f4). One cold summary of 127,000 invented messages in eve run 82f9b5ef1d26792a checked 20 recent rows and then read 254 pages of 500 through agent.context. Deferred during freeze diagnosis. Resume with a native summary test that counts pages and checks exact token and compaction figures. ^ctx7p4na
+- [ ] Revisit covered transcripts (b5817561, revision db73bd591ecc). In paired eve runs 82f9b5ef1d26792a and 9a9f5a424d6a0b26 watches fell from 8 to 3, turn reads from 28 to 7 and seen writes from 6 to 1. No faster page or freeze fix was demonstrated. Seen writes still follow document visibility. Resume when the panel can gate them. Test immediate cached content, arrivals while covered, and no seen writes until visible. ^cv7tab3s
 - [ ] Keep the text of a terminal line that never ended (ask wmh6n2hr). When a log is longer than its 256 KB window, `readLogTail` in `plugins/processes/src/log.ts` drops everything before the first line break in the window, so a progress line redrawn without one can lose most or all of its saved text. Read in the source, not tested; it waited for the freeze repair. Start with a failing test of such a log. ^f7pr4tkz
 - [ ] Let the page recorder name the cause of a long frame (ask wmh6n2hr). It saves an empty function name for an unnamed callback. The frame's `invoker` and `forcedStyleAndLayoutDuration` would have shown at once that a terminal's freeze was restyling. It waited for the freeze repair; start in `apps/web/src/web/page-recorder.ts`. ^r3c8dzwm
 
@@ -236,8 +236,8 @@ Files: the region that remounts (find first: `shell/regions.ts` / `shell/chrome-
      between its own buttons from a move out) until the focus leaves it, so the next Tab is the composer's, while a
      press's focus still lets the button go at once. `plugins/threads/test/thread-edge.effect.test.ts` holds it (red
      `6540b6d22bdc9122` with the draw's old condition, green `eeeb8c20fb4c1038`). `keyboard-walk.system` green 5 of 5
-     alone on cachyos and 5 of 5 on emi (`40b16e4f50ba3db0`, ten runs; before the fix 1 red in 10, and 2 red in 5 on
-     cachyos with the earlier `65272adbfb1f8ace`), `card-boxes.system` green 5 of 5 on cachyos (`8e4d266ca49237f2`).
+     alone on cascade and 5 of 5 on eve (`40b16e4f50ba3db0`, ten runs; before the fix 1 red in 10, and 2 red in 5 on
+     cascade with the earlier `65272adbfb1f8ace`), `card-boxes.system` green 5 of 5 on cascade (`8e4d266ca49237f2`).
      Both left `tooling/quarantine/quarantine.json`, so they run in the gate again; before and after pictures in
      `.tmp/keyboard-walk/2026-12-27/`
 2. `installation.updates` and `processes.count` start after the first frame and the first `threads.list` answer

@@ -557,10 +557,10 @@ A capture is evidence, so two runs a minute apart must leave the checkout clean.
    file, which absorbs antialiasing.
 
 Measured 2026-12-06, two `NOTRECODE_SCREENSHOTS=1 node --run proofs:generate -- --only web` runs back to back: on
-cachyos the second run rewrote 8 of 88 generated PNGs before (up to 26 % of their pixels: a section photographed
+cascade the second run rewrote 8 of 88 generated PNGs before (up to 26 % of their pixels: a section photographed
 mid-read, run ids, durations) and 1 after (a hover tooltip, hidden since); on this Mac 0 or 1 of 88 (the Clients
 panel's live session counters, 0.15 % of its pixels), and a run
-takes about 4.5 minutes (6 on cachyos, down from 17 while a closed drawer's list held every page busy). Scene captures
+takes about 4.5 minutes (6 on cascade, down from 17 while a closed drawer's list held every page busy). Scene captures
 run on Playwright's fixed clock at the fixtures' newest anchor (`sceneClock` in `apps/web/test/scene-captures.ts`): two
 runs rewrote 0 of their PNGs, and a retake hours later no longer moves an age.
 

@@ -54,7 +54,7 @@ a clean second round (one A throughout, with the fixes below) is the next step, 
 
 `splitbar-today-*`, `splitbar-run-leads-*`, `splitbar-copy-leads-*`, `splitbar-three-buttons-*` in the round folder, at
 1280 and 390: mockups drawn to the preset's values (`bg-code`, `border`, 4 px radius, 11 px label, 24 px control) on the
-fleet host `emi` — **not** screenshots of the app: no scene or capture of a code block's bar exists, and this study may
+fleet host `eve` — **not** screenshots of the app: no scene or capture of a code block's bar exists, and this study may
 add no product or sandbox code.
 
 ## Verdict

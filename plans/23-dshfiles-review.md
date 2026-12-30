@@ -73,7 +73,7 @@ and the browser e2e journeys.
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Discover plugins and features from outside the product                   | partial: docs site has a plugin catalog and a profile builder in progress (`docs/src/catalog.ts`) | ADAPT   | Fold it into the docs site (static, deployable, no server). A third UI next to the web app and the docs would be a frankenstein. |
 | Feature catalog per plugin (title, benefit, where it lives, screenshot)  | missing: the catalog lists plugins and settings, not features                                     | ADOPT   | Users choose features, not packages. One declaration per plugin feeds docs, onboarding, "try it" and e2e reach checks.           |
-| Presets over packs (essentials / daily / team / everything)              | partial: packs exist; named profiles in progress                                                  | ADOPT   | The "minimal by default → main / alex" path the user asked for is a preset plus overrides.                                       |
+| Presets over packs (essentials / daily / team / everything)              | partial: packs exist; named profiles in progress                                                  | ADOPT   | The "minimal by default → main / alan" path the user asked for is a preset plus overrides.                                       |
 | Review screen: one sentence, packs, quiet dependency row, details folded | partial: `packs.preview` returns the exact plan; no calm summary                                  | ADOPT   | Same copy rules in docs, web and `notre setup`.                                                                                  |
 | Apply re-plans and refuses on drift since review (plan hash)             | partial: pack apply previews; no plan hash                                                        | ADOPT   | A cheap guard that makes the preview honest.                                                                                     |
 | Machine checks (Node, binary version, VCS, CLI logins by presence)       | covered: `notre setup` detects CLI logins; a doctor command is missing (VISION 10.5)              | ADAPT   | One `doctor` query on every channel, used by setup, docs and web. Not a setup-only check list.                                   |
@@ -299,7 +299,7 @@ reload replace. `pulls-review`, `send-after-upload`: empty directories.
 3. A setup marker recording the chosen packs.
 4. A seed carries plugins and generic behavior, never a person's accounts, models, aliases or paths
    (`dshfiles docs/personal-configuration.md`).
-5. The "alex" profile basis: `profiles/web/{package.json,cordis.patch.yml}` and `~/.dsh/profiles/web` (104 of 121
+5. The "alan" profile basis: `profiles/web/{package.json,cordis.patch.yml}` and `~/.dsh/profiles/web` (104 of 121
    packages, 18 disabled rows), mapped through [22-dsh-ports.md](22-dsh-ports.md). Names only.
 6. Seed sync and a contract check (`scripts/profile-sync.ts`, `scripts/verify-web-profile-contract.mjs`).
 7. Safe mode (`scripts/safe-mode.mjs`, `dshfiles docs/recovery.md`).

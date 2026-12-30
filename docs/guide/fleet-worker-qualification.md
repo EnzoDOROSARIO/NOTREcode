@@ -59,7 +59,7 @@ A worker holds a profile and a read-only credential for the origin. It never pub
 edits over the worker link, and the queue's `workspaces.stackLand` is the step that pushes, in the lander's identity. The
 journey models that boundary with the origin's own role policy — a `pre-receive` hook that refuses any push whose
 commits are authored by the worker's identity — so an attempt made on the worker fails at the origin, and the origin
-stays empty until the separate lander pushes. Keep the cachyos worker's deploy key read-only for the same reason.
+stays empty until the separate lander pushes. Keep the cascade worker's deploy key read-only for the same reason.
 
 ## Live canaries, and the owner's consent
 

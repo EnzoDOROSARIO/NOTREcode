@@ -5,7 +5,7 @@ import { Commands } from '../command.ts'
 /**
  * Golden rule 13 ("nothing outlives its owner") for the landing gates: a step ended by fail_fast or a kill runs no
  * finalizer, so the servers its tests started are reparented to init and stay. Seven `apps/web/src/dev.ts --port 0`
- * processes under m1-perso's lander clone did that for days (2026-12-12). The gate ends its own leftovers at its verdict
+ * processes under m1-prime's lander clone did that for days (2026-12-12). The gate ends its own leftovers at its verdict
  * (`land-git.sh` sweep_gate_children); this check reports what is left over anyway, and signals nothing.
  *
  * One rule, one implementation (rule 15): the selection is `tooling/land-queue/orphan-sweep.ts`, the same file the gate

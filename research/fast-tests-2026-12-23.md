@@ -6,11 +6,11 @@ files that boot a handful of plugins: the boot is not where their time goes. The
 [verification/README.md](../verification/README.md#writing-a-fast-test).
 
 Proving ground: `plugins/integration-queue`, 84 unit test files. Its files took 153 s of file time before and 92 s after
-the first fourteen changes (measured in separate runs, the second on cachyos with four workers at load 17 to 19); three more changes are timed below.
+the first fourteen changes (measured in separate runs, the second on cascade with four workers at load 17 to 19); three more changes are timed below.
 
 ## The three designs
 
-| Design                                                 | What it can save per case (measured, emi-wsl, load 5 to 10)       | Verdict here                                                             |
+| Design                                                 | What it can save per case (measured, eve-wsl, load 5 to 10)       | Verdict here                                                             |
 | ------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | The operation's own layers, in-memory database         | 10 to 12 ms: a store alone 7 to 9 ms, a three-plugin kernel 19 ms | Use it when a case needs only the store                                  |
 | One runtime per file, a savepoint rolled back per case | at most 19 ms in memory, 38 ms on a file; the rollback is 0.1 ms  | No: state outside the database and background fibers are not rolled back |
@@ -22,7 +22,7 @@ runtime can still be worth it.
 
 What a case really pays for: one of our Node commands 435 ms (it imports `effect`; a bare Node start is 27 ms), git 4 ms.
 
-| File, whole run on emi-wsl, one worker | Before, s        | After, s      | Planted faults caught, before / after |
+| File, whole run on eve-wsl, one worker | Before, s        | After, s      | Planted faults caught, before / after |
 | -------------------------------------- | ---------------- | ------------- | ------------------------------------- |
 | `fleet-thread`                         | 14.5, 13.4, 17.4 | 8.7, 8.2, 9.7 | 19 / 19 of 19                         |
 | `fleet-lane-decisions`                 | 8.3, 8.4, 9.6    | 5.0, 5.0, 6.6 | 13 / 13 of 13                         |

@@ -52,7 +52,7 @@ GitHub and Linear). None of them link a landed revision to an item or compute a 
 
 Seats run through the official CLIs from a folder outside the repository (ask-rephrased round 1 neutral, never our
 version): GPT 6.2 Sol (`codex exec -s read-only`), Claude Opus 5.5 (`claude -p`), DeepSeek V4.1 Flash on OpenCode Go
-(`opencode run --standalone`, the Mathias account key in the environment, never printed).
+(`opencode run --standalone`, the Maxwell account key in the environment, never printed).
 
 | Seat           | Round 1 (neutral) | Round 2 (our default) | Round 3 (folded) |
 | -------------- | ----------------- | --------------------- | ---------------- |

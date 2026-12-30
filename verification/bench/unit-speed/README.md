@@ -3,7 +3,7 @@
 Owner-approved program (2026-12-07), four fixes in this order, each one measured before and after on the same revision
 and host, with a shadow run (old and new on the same tree, no failure the old one caught may be missed) and numbers in
 its commit body and here. A fix under 5 % wall time is reported and skipped. The fleet scripts live on the lander
-(`m1-perso:~/fleet/bin`); `tooling/land-shard/shard-unit.ts` here is their source.
+(`m1-prime:~/fleet/bin`); `tooling/land-shard/shard-unit.ts` here is their source.
 
 The measured runs use one checkout (`TREE`), one durations file (`$SHARD_DURATIONS`, Vitest's `results.json` of the last
 full run), and a hosts file. Nothing here runs on the owner's Mac: the tree ships by `rsync` and the tests run on the
@@ -20,14 +20,14 @@ and compares, per host, the work it was given with the work it delivered. `queue
 | full unit run, wall               |     4m21s |     5m17s |     6m23s |
 | **end spread between the shards** | **1m47s** | **2m59s** | **4m28s** |
 
-The plan weights a host by `workers × speed`, with `speed` fixed at 4.8 (lander) / 1.2 (emi) / 1.0 (cachyos). The
+The plan weights a host by `workers × speed`, with `speed` fixed at 4.8 (lander) / 1.2 (eve) / 1.0 (cascade). The
 lander's 4 workers really delivered 7.5 to 17.8 reference seconds per wall second against the 19.2 the plan promised, yet
 the plan kept sending it about 80 % of the work. The shard ends, not the total work, set the wall time: half of all
 file-seconds sat in files the static split had put on one host.
 
 ### Replayed on 2026-12-13 (the lander's own records)
 
-Same replay against everything the lander has recorded since, `m1-perso:~/fleet/gates.jsonl` (591 records) and
+Same replay against everything the lander has recorded since, `m1-prime:~/fleet/gates.jsonl` (591 records) and
 `~/fleet/test-map/results.json`:
 
 | Runs replayed (mode `full`, two hosts or more)                       |           p50 |           p90 |          worst |
@@ -57,7 +57,7 @@ This is the queue as measured on 2026-12-07; since 2026-12-23 it hands out files
    end on a host that finished its own. An empty file list never reaches `vitest run` (a missing list would run the
    whole project), and `rc` stays 0 green / 1 red / 75 a chunk that never completed.
 
-The first design ran one Vitest per chunk. It measured **11m19s against 9m06s** for the static split on emi + cachyos:
+The first design ran one Vitest per chunk. It measured **11m19s against 9m06s** for the static split on eve + cascade:
 Vitest's startup was paid per chunk and every chunk ended waiting for its longest file. That is why the unit of work is
 a batch, not a chunk.
 
@@ -67,19 +67,19 @@ Run: [`queue/run-ab.sh`](queue/run-ab.sh), old `shard-unit.sh` from `main@origin
 same tree, same hosts file, same durations, then the failing-file sets of both runs compared (the shadow). The pair runs
 only while `landq.sh status` has no landing running; a pair a landing overlapped is discarded.
 
-Real runs on the two hosts that were up (m1's 4 workers, cachyos; the lander's own shard is part of every production run):
+Real runs on the two hosts that were up (m1's 4 workers, cascade; the lander's own shard is part of every production run):
 
 | Runs                        | Hosts at the time  |       Wall | Ends            | Spread |
 | --------------------------- | ------------------ | ---------: | --------------- | -----: |
-| static, 13:41               | emi 8w, cachyos 3w |      9m06s | 9m06s / 7m40s   |  1m26s |
-| ten-emis-cachyos, 13:58     | emi 8w, cachyos 6w |      4m44s | 4m42s / 3m42s   |  1m00s |
-| chunk-per-invocation, 13:41 | emi 8w, cachyos 3w | **11m19s** | 11m19s / 10m42s |  0m37s |
+| static, 13:41               | eve 8w, cascade 3w |      9m06s | 9m06s / 7m40s   |  1m26s |
+| ten-emis-cascade, 13:58     | eve 8w, cascade 6w |      4m44s | 4m42s / 3m42s   |  1m00s |
+| chunk-per-invocation, 13:41 | eve 8w, cascade 3w | **11m19s** | 11m19s / 10m42s |  0m37s |
 
 The last row is the regression that made the design one batch per round: the ends were level, but paying Vitest's startup per
 chunk and idling at every chunk's longest file cost 2m13s.
 
-The full pair for the batch design was blocked on 2026-12-07 afternoon: emi dropped at 14:30, m1-perso flapped in and out
-of Tailscale, cachyos sat at load 20-30, and the land runner started lines while the pair ran (110, 111), so those pairs
+The full pair for the batch design was blocked on 2026-12-07 afternoon: eve dropped at 14:30, m1-prime flapped in and out
+of Tailscale, cascade sat at load 20-30, and the land runner started lines while the pair ran (110, 111), so those pairs
 were discarded per the rule above. The 2026-12-13 replay below is the record the landing carries; `queue/run-ab.sh` is
 the pair to re-run on the first idle window.
 
@@ -98,10 +98,10 @@ measurement, and the two costs no cache removes, are in the boot bench beside th
 
 ## What one in-process CLI call pays (2026-12-07)
 
-`boot/measure.test.ts` (own config, one worker, never part of a gate) times one `runCliIn` per phase on cachyos and on
+`boot/measure.test.ts` (own config, one worker, never part of a gate) times one `runCliIn` per phase on cascade and on
 this Mac, medians of 7. `pnpm exec vitest run --config verification/bench/unit-speed/boot/vitest.config.ts`:
 
-| Phase (cachyos / this Mac)                                         | cachyos | this Mac |
+| Phase (cascade / this Mac)                                         | cascade | this Mac |
 | ------------------------------------------------------------------ | ------: | -------: |
 | `--version`, no runtime boot                                       |   11 ms |     6 ms |
 | one call on a fresh scratch home (boot, migrations, seed, command) |  383 ms |   203 ms |
@@ -110,11 +110,11 @@ this Mac, medians of 7. `pnpm exec vitest run --config verification/bench/unit-s
 | the binary's own entry (`runMain`)                                 |  309 ms |   172 ms |
 | copy of a migrated home (fix 4's per-test cost)                    |    3 ms |    10 ms |
 
-Read as: plugin load is 173 ms on cachyos (231 - 58), migrations plus seed 152 ms (383 - 231), and the boot itself
+Read as: plugin load is 173 ms on cascade (231 - 58), migrations plus seed 152 ms (383 - 231), and the boot itself
 0.33-0.37 s - below the 0.4 s line the owner set, so fixes 3 and 4 stop and the owner decides. The saving each would buy:
 the template home removes the 152 ms a call (224 reference seconds over 1474 calls, 4.7% of the 4745, under the owner's
 5% rule on its own); a per-file boot removes 0.33 s a call (409 reference seconds, 8.6%) but needs the per-file reset
-and leak guard. The first call in a fresh worker pays 8.1 s of module-graph transform on cachyos (2.4 s here) whatever
+and leak guard. The first call in a fresh worker pays 8.1 s of module-graph transform on cascade (2.4 s here) whatever
 the boot does; `isolate: false` already shares it across a worker's files.
 
 Fixes 3 and 4 (one runtime boot per file with fresh state per test; a template scratch home copied per test) were designed
@@ -122,7 +122,7 @@ in the same session and stop at the 0.4 s gate: the numbers above are the whole 
 
 ## The two costs left after the gate (2026-12-07)
 
-**The first call in a fresh worker** pays Vitest's transform of the plugin module graph. Measured on cachyos (load 10),
+**The first call in a fresh worker** pays Vitest's transform of the plugin module graph. Measured on cascade (load 10),
 same tree, cold then warm in one session:
 
 | Measure                                                         | cold (`node_modules/.vitest-cache` absent) |     warm |    saved |
@@ -135,7 +135,7 @@ per host looks like the cache that survives a fresh `node_modules`, but it only 
 and rejected below. The 4-9 s it promised off a 150-300 s gate is therefore not available, and the remaining 2.5 s is
 module evaluation, which no cache removes.
 
-**A persistent transform-cache dir does not warm a fresh checkout (measured, rejected)**: on cachyos at load 13-17, six
+**A persistent transform-cache dir does not warm a fresh checkout (measured, rejected)**: on cascade at load 13-17, six
 unit files, a fresh copy of this tree plus `pnpm install` per run, first invocation was 16 214 ms with an empty dir,
 9 612 ms on the same path with the warm dir, 30 376 ms on a second checkout path with that same warm dir (a test failed
 on that run at load, and it wrote a second copy of the cache, 29 -> 58 MB, for no warm start), and 24 666 ms with an empty
@@ -146,7 +146,7 @@ absolute path and the config root, so a new path can never hit. No current flow 
 1500 s shard timeout at load ~20, so it had nothing to add. Do not retry it unless a flow starts deleting `node_modules`
 at a path that stays fixed.
 
-**A narrower boot set per test file**: on a migrated home on cachyos, `status --json` costs 151 ms with every built-in,
+**A narrower boot set per test file**: on a migrated home on cascade, `status --json` costs 151 ms with every built-in,
 80 ms with the five-entry set `apps/cli/test/remote-plugins.test.ts` already pins, and 25 ms with none. A realistic
 per-file set therefore saves about 71 ms a call (89 reference seconds over the 1 257 convertible calls, 1.9% of the
 4 745); the empty-set ceiling is 126 ms a call (3.4%). Under the 5% rule either way: reported, not built.

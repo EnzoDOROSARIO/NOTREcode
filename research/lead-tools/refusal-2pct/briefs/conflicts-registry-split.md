@@ -48,10 +48,10 @@ Do not touch: other plugins, `VISION.md`/`vision/**`, `plans/**`, `tooling/land-
 1. The "same registration" snapshot test passes on the split tree and its expected value was captured on `main@origin`
    **before** the split (failing-first: the test must fail if the split drops one contribution — prove it by deleting
    one line locally and seeing it fail, then restore).
-2. `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run plugins/agent-runtimes plugins/agent-loop`
-3. `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run plugins/integration-queue apps/cli/test/core-commands.test.ts`
+2. `CI_HOST=cascade bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run plugins/agent-runtimes plugins/agent-loop`
+3. `CI_HOST=cascade bash lead-tools/briefs/remote-test.sh <ws> pnpm exec vitest run plugins/integration-queue apps/cli/test/core-commands.test.ts`
    (the consumers of the registered operations).
-4. `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> node --run typecheck`
+4. `CI_HOST=cascade bash lead-tools/briefs/remote-test.sh <ws> node --run typecheck`
 5. `node --run lint:unused` and `node --run lint` (the unused-code gate and duplicate-name guards are the validators
    here), `node --run fmt:check -- plugins/agent-runtimes plugins/agent-loop`.
 6. `node tooling/composition/guards.ts` → 0 grown, 0 stale.

@@ -56,8 +56,8 @@ Constraints:
 
 ## 3. What the two seats said
 
-Both ran blind on that description through `flash-seat.sh` (DeepSeek 4.1 Flash, `opencode-go-mathias` and
-`opencode-go-alex`), answers verbatim in §9.
+Both ran blind on that description through `flash-seat.sh` (DeepSeek 4.1 Flash, `opencode-go-maxwell` and
+`opencode-go-alan`), answers verbatim in §9.
 
 They agreed on the shape without coordinating, and it is not one of the three options in §5 as written — it is a
 four-layer split:
@@ -67,9 +67,9 @@ four-layer split:
 3. **Scoped lessons** — project/personal/task-family entries with a trigger, scoped ranking and supersession.
 4. **Mechanical checks** — once enforceable, the prose is deleted and a check runs instead.
 
-Both also invented the same guard, unprompted: a lesson must prove itself. Mathias: "a lesson compiler with
+Both also invented the same guard, unprompted: a lesson must prove itself. Maxwell: "a lesson compiler with
 counterfactual replay — candidate rules must replay against past transcripts/friction and prove they would have
-blocked the error". Alex: "**lesson-as-replay-test** — every durable lesson keeps the transcript slice that taught it
+blocked the error". Alan: "**lesson-as-replay-test** — every durable lesson keeps the transcript slice that taught it
 and a tiny replay eval that fails without it. If it cannot yield a failing replay or a mechanical check, do not store
 it."
 
@@ -241,7 +241,7 @@ that cannot move its metric by its sunset date is removed even if it is otherwis
 
 ## 9. Seat answers, verbatim
 
-### Seat 1 — `opencode-go-mathias` (2026-12-08, 4 320 tokens, `.tmp/seat-mathias2.md`)
+### Seat 1 — `opencode-go-maxwell` (2026-12-08, 4 320 tokens, `.tmp/seat-maxwell2.md`)
 
 ```text
 1. **Pick 4**
@@ -265,7 +265,7 @@ Why: separates always-on rules, task playbooks, cross-session recall, and enforc
 - **Lesson compiler with counterfactual replay**: candidate rules must replay against past transcripts/friction and prove they would have blocked the error; auto-generate a check when possible; promote only proven, enforced rules.
 ```
 
-### Seat 2 — `opencode-go-alex` (2026-12-08, 4 089 tokens, `.tmp/seat-alex2.md`)
+### Seat 2 — `opencode-go-alan` (2026-12-08, 4 089 tokens, `.tmp/seat-alan2.md`)
 
 ```text
 1. **Best systems**
@@ -353,4 +353,4 @@ deleted with its entries, and the deletion lands as the change.
 4. Cursor rules (search snippet only — the page redirected; ⚠): <https://cursor.com/docs/context/rules>
 5. Codex `AGENTS.md` (search snippet only; ⚠): <https://developers.openai.com/codex/guides/agents-md>
 6. Windsurf Cascade memories (search snippet; its docs now redirect to `docs.devin.ai`, ⚠): <https://docs.windsurf.com/plugins/cascade/memories>
-7. Seats: `lead-tools/briefs/flash-seat.sh`, outputs in `.tmp/seat-{mathias,alex}2.md` of this workspace.
+7. Seats: `lead-tools/briefs/flash-seat.sh`, outputs in `.tmp/seat-{maxwell,alan}2.md` of this workspace.

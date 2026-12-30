@@ -47,10 +47,10 @@ Two facts follow, and they bound the whole question:
 ## 1. Outside read, rephrased (round 1)
 
 Neutral description sent (no repo names, no notrecode words; reproduced verbatim in Appendix A), two fresh DeepSeek 4.1
-Flash seats on different accounts (`lead-tools/briefs/flash-seat.sh`): mathias and alex. Both answer "no" to full
+Flash seats on different accounts (`lead-tools/briefs/flash-seat.sh`): maxwell and alan. Both answer "no" to full
 players, and both land on a scoped middle. Answers recorded verbatim, including the truncation:
 
-### Seat 1 — opencode-go-mathias (verbatim, 1 449 chars, output cut mid-answer at the token cap)
+### Seat 1 — opencode-go-maxwell (verbatim, 1 449 chars, output cut mid-answer at the token cap)
 
 ```text
 **Recommendation:** do **not** make helpers full participants. Use a **nested-by-default, participant-lite** model: helpers are scoped sub-runs of the lead, with aggregated status and an inspectable run log, but they do **not** get top-level chat messages, independent unread state, ambient presence, or unrestricted @mentions. The lead remains the only conversational voice. Helpers can be @mentioned only as a scoped, budgeted, one-shot command, and their output is folded into the lead’s report unless the user explicitly expands it.
@@ -65,7 +65,7 @@ players, and both land on a scoped middle. Answers recorded verbatim, including 
 | **Claude Code subagents** | Lead delegates to short-lived, narrow helpers; helpers do not pollute the main transcript,
 ```
 
-### Seat 2 — opencode-go-alex (verbatim, 7 319 chars)
+### Seat 2 — opencode-go-alan (verbatim, 7 319 chars)
 
 ```text
 **Short answer:** don’t make helpers equal participants in the main conversation. Make them **first-class but scoped workers**: named, status-bearing, expandable into nested subthreads, with @mentions allowed as explicit “wake” actions. The lead agent remains the only default voice in the main thread; helpers post only in their own scope or as structured escalation/approval cards, and their output rolls up through the lead.
@@ -190,8 +190,8 @@ This directly solves the three hard constraints: helpers are numerous and short-
 | `@mention` = explicit, priced wake                                         | Yes ("one-shot command" / "paid page")                                                                                                     | Not built: C2, deferred with its two conditions (§7)                                                        |
 | Comments attached to artifacts (diff, command, test) rather than free chat | Yes                                                                                                                                        | Not built: C3, deferred; the anchor rule stays if it ever is (§7)                                           |
 | Approvals human-only                                                       | Yes, both, strongly                                                                                                                        | Yes: unchanged, and no agent inbox sender                                                                   |
-| Separate cheap display events from expensive wakes                         | Alex explicit, Mathias implied by "budgeted"                                                                                               | Yes: posting is free, waking is the priced action                                                           |
-| Divergence                                                                 | Mathias: an @mention is a one-shot command, output folded into the lead's report. Alex: artifact blackboard, paid pokes, helper subthreads | I take Alex's anchors and Mathias's fold: a child's speech stays one line in the parent, never a transcript |
+| Separate cheap display events from expensive wakes                         | Alan explicit, Maxwell implied by "budgeted"                                                                                               | Yes: posting is free, waking is the priced action                                                           |
+| Divergence                                                                 | Maxwell: an @mention is a one-shot command, output folded into the lead's report. Alan: artifact blackboard, paid pokes, helper subthreads | I take Alan's anchors and Maxwell's fold: a child's speech stays one line in the parent, never a transcript |
 
 Neither seat was shown notrecode, so the fact that both independently said "nested runs + mentions as explicit wakes"
 is the strongest evidence in this doc for option C.

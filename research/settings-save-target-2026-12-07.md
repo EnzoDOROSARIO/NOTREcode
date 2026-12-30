@@ -21,8 +21,8 @@ and say which layer each value comes from. Captures: `apps/web/artifacts/r61-por
 
 ## Built
 
-`Saving to  [ alex profile | This machine ]`, the page's segmented control under the search, first on General (About
-moved to the end): `alex profile` (the active own profile; machine settings such as the theme still stay on this machine,
+`Saving to  [ alan profile | This machine ]`, the page's segmented control under the search, first on General (About
+moved to the end): `alan profile` (the active own profile; machine settings such as the theme still stay on this machine,
 and the layer that already sets a key keeps it) or `This machine`. A built-in profile is never a target: the row then
 offers `This machine` only. Skipped: VS Code's tabs (two of our four layers are not page-wide choices), the profile
 badge on the gear (the Profiles section already names it).
@@ -33,8 +33,8 @@ Our side (b), Sol / Opus:
 
 | Round | Change                                           | Sol | Opus | Median |
 | ----- | ------------------------------------------------ | --- | ---- | ------ |
-| 1     | select `alex ▾` under the search, About below it | 8   | 6    | 7      |
-| 2     | `alex profile`, the select moved under About     | 8   | 7    | 7.5    |
+| 1     | select `alan ▾` under the search, About below it | 8   | 6    | 7      |
+| 2     | `alan profile`, the select moved under About     | 8   | 7    | 7.5    |
 | 3     | the select first, About at the end of General    | 8   | 7.5  | 7.75   |
 | 4     | a segmented row instead of the select            | 8   | 7    | 7.5    |
 

@@ -8,7 +8,7 @@ audience: internal
 
 # Secret sharing across the owner's machines
 
-Owner-approved design (agreed with the notrecode lead, 2026-12-05). A run on one of the owner's machines (cachyos, a fleet
+Owner-approved design (agreed with the notrecode lead, 2026-12-05). A run on one of the owner's machines (cascade, a fleet
 worker, the Discord bridge) needs a key that lives in the owner's secret store on another machine. Today the only paths
 are copying the key by hand, `notre drop` (one-time, a person opens it) or `accounts.provision` (a whole account, moved
 for good). None of them answers "this run, on that machine, may read this key, and I can see and stop it".
@@ -107,5 +107,5 @@ After a restart nobody does anything. D21 (approval in person) comes before K2.
 - [ ] **NOT STARTED** The `secret` command gets a time limit after which it locks itself. Which default the owner wants is a question to the owner ^secmac7t
 - [ ] **NOT STARTED** The approval of a shared secret is built as D21 of the [secret sharing plan](secret-sharing-plan.md) says, before `secret-sharing` holds a real key (orchestrator, 2026-12-24) ^apprv7hm
 - [ ] **PARTIAL** The key holder runs under an OS user of its own and agents of another user can ask it. Built: `serve --shared`, and a refusal to start on a folder somebody else owns. Missing: a machine that runs it so. It passes when an agent's user gets an answer through it and can open neither its folder nor its process's environment. The owner starts that trial, with an invented key, before step K2 of the [secret sharing plan](secret-sharing-plan.md) ^kh2wnsck
-- [ ] **NOT STARTED** Before the first real key: one real run between the owner's Mac and cachyos with a made-up key, through `fleet.exec { secrets }`. The trial of 2026-12-24 used two scratch homes on one Mac. Needs the owner's yes to switch the plugin on for it. It passes when the job reads the key, its output shows only the masked name, no file on either machine holds the value, the audit names the run, and a revoked grant ends the job and refuses the next one ^secrn2m4
+- [ ] **NOT STARTED** Before the first real key: one real run between the owner's Mac and cascade with a made-up key, through `fleet.exec { secrets }`. The trial of 2026-12-24 used two scratch homes on one Mac. Needs the owner's yes to switch the plugin on for it. It passes when the job reads the key, its output shows only the masked name, no file on either machine holds the value, the audit names the run, and a revoked grant ends the job and refuses the next one ^secrn2m4
 - [ ] **NOT STARTED** Prove with a second OS user on one machine that they can neither read a session's password nor use its tool address: the file modes are tested, a second account is not (2026-12-24) ^mcp2ndac

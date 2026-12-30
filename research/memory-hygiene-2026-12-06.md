@@ -22,7 +22,7 @@ From the seats' knowledge (_recall_, not fetched; golden rule 19), what the plan
 ## Council
 
 Seats through the official CLIs from a folder outside the repository: GPT 6.2 Sol (`codex exec -s read-only`), Claude
-Opus 5.5 (`claude -p`), DeepSeek V4.1 Flash on OpenCode Go (`opencode run --standalone`, Mathias's key in the
+Opus 5.5 (`claude -p`), DeepSeek V4.1 Flash on OpenCode Go (`opencode run --standalone`, Maxwell's key in the
 environment, never printed). Round 1 carried only the neutral description.
 
 | Seat           | Round 1 (neutral) | Round 2 (our default) | Round 3 (folded) |

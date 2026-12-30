@@ -4,8 +4,8 @@ A fleet is two kinds of machine, and each runs one long-lived process:
 
 | Host                             | Process                                | Keeps                                                         |
 | -------------------------------- | -------------------------------------- | ------------------------------------------------------------- |
-| the coordinator (cachyos)        | `notre serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
-| every worker (cachyos, m1-perso) | `notre worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
+| the coordinator (cascade)        | `notre serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
+| every worker (cascade, m1-prime) | `notre worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
 
 Both outlive the terminal that started them, so both belong to the service manager, as **two separate units with two
 separate homes** — never one unit that starts both, and never one home shared by two units.
@@ -47,8 +47,8 @@ fight over one name and a worker is never confused with a coordinator:
 
 | Role        | Unit                               | launchd label                    |
 | ----------- | ---------------------------------- | -------------------------------- |
-| coordinator | `notrecode-serve-cachyos.service`  | `com.notrecode.serve.m1persona`  |
-| worker      | `notrecode-worker-cachyos.service` | `com.notrecode.worker.m1persona` |
+| coordinator | `notrecode-serve-cascade.service`  | `com.notrecode.serve.m1persona`  |
+| worker      | `notrecode-worker-cascade.service` | `com.notrecode.worker.m1persona` |
 
 On Linux, get the content from the generator rather than by hand, then keep the name you chose. On a Mac the command
 installs a guard, not a service, so write the agent below yourself:
@@ -56,18 +56,18 @@ installs a guard, not a service, so write the agent below yourself:
 ```bash
 notre serve install --dir ~/fleet/units --project /srv/notrecode/project
 # writes ~/fleet/units/notrecode-serve.service; rename and edit it into place
-mv ~/fleet/units/notrecode-serve.service ~/.config/systemd/user/notrecode-serve-cachyos.service
+mv ~/fleet/units/notrecode-serve.service ~/.config/systemd/user/notrecode-serve-cascade.service
 ```
 
 `--dir` writes the file and never touches `systemctl`; `--now` is what enables and starts it. Never install a
 second default `notrecode-serve` unit: the first one wins the name, and the second home's unit is silently not what runs.
 
-## cachyos: Nix-managed user units
+## cascade: Nix-managed user units
 
 On an Arch-derived host whose user services come from Nix (home-manager's `systemd.user.services`), declare one unit per
 role with the settings `notre serve install` would write, and keep the generated file as the reference for their values.
 
-Coordinator, `notrecode-serve-cachyos`:
+Coordinator, `notrecode-serve-cascade`:
 
 ```ini
 [Unit]
@@ -93,14 +93,14 @@ KillMode=process
 WantedBy=default.target
 ```
 
-Worker, `notrecode-worker-cachyos`:
+Worker, `notrecode-worker-cascade`:
 
 ```ini
 [Unit]
-Description=notrecode worker (cachyos)
+Description=notrecode worker (cascade)
 After=network-online.target
 # The coordinator restarts more often than the worker; do not race it on boot.
-After=notrecode-serve-cachyos.service
+After=notrecode-serve-cascade.service
 
 [Service]
 Type=simple
@@ -108,7 +108,7 @@ WorkingDirectory=/srv/notrecode/project
 Environment=NO_COLOR=1
 Environment=NOTRECODE_HOME=/srv/notrecode-worker/home
 Environment=NOTRECODE_PROJECT=/srv/notrecode/project
-ExecStart=/opt/notrecode/1.4.0/bin/notre worker join ws://100.64.0.2:7341 --id cachyos --slots 1
+ExecStart=/opt/notrecode/1.4.0/bin/notre worker join ws://100.64.0.2:7341 --id cascade --slots 1
 Restart=on-failure
 RestartSec=10
 StartLimitIntervalSec=600
@@ -128,15 +128,15 @@ WantedBy=default.target
   worker listener, not just the one in `ExecStart`. On Linux: `ss -ltn`. If either pair is already in use, stop the setup
   there and leave the running service alone: the second home would collide on the socket, not start a second fleet.
 - **The worker's first join needs an enrollment token** a person mints on the coordinator: `notre fleet enroll
-  --worker-id cachyos` prints the url and a token valid for ten minutes (`fleet.enroll`'s `ttlMs` changes it). Put it in
+  --worker-id cascade` prints the url and a token valid for ten minutes (`fleet.enroll`'s `ttlMs` changes it). Put it in
   an environment file the unit reads (`EnvironmentFile=%h/.config/notrecode/worker.env`, mode 0600,
   `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the command line (`ps` shows it) and never by copying a CLI token file
   around. After the first join the credential in the worker home is the only thing it needs, so the enrollment token can
   be removed from the file — a persisted join is the point of the persistent home.
-- **Output** goes to the journal: `journalctl --user -u notrecode-serve-cachyos.service -n 50 --no-pager`. The coordinator
+- **Output** goes to the journal: `journalctl --user -u notrecode-serve-cascade.service -n 50 --no-pager`. The coordinator
   prints the address it bound as its second line; that line is what the enrollment URL must match.
 
-## m1-perso: a launchd user agent at login
+## m1-prime: a launchd user agent at login
 
 macOS has no linger. A user agent starts when the user logs in and stops when they log out, so the account that owns the
 fleet has to stay logged in (a session kept by a graphical or SSH login), and the agent is bootstrapped once:

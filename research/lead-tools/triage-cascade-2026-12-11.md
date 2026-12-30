@@ -1,4 +1,4 @@
-# Triage — cachyos/l-* leftovers, 2026-12-11 (d1-lander-2)
+# Triage — cascade/l-* leftovers, 2026-12-11 (d1-lander-2)
 
 Every line below was decided by content, not by title: for each commit the line adds over its merge base with
 `main@origin`, every changed file was probed against a clean checkout of main (forward apply = the change is missing,
@@ -17,20 +17,20 @@ reverse apply = main already has it, neither = main moved those lines). One line
 
 ## Superseded or obsolete — do not land
 
-### cachyos/old/* (10 of 13; 3 already on main by title: token-edit-reload, r93-hmr-9, landq-lockowner)
+### cascade/old/* (10 of 13; 3 already on main by title: token-edit-reload, r93-hmr-9, landq-lockowner)
 
 | bookmark | tip | evidence |
 | --- | --- | --- |
-| `cachyos/old/autofix-r93-hmr-5` | `09399583` | autofix budget commit for a line that landed later; its caps are obsolete against today's measurements (a gate autofixes budgets itself, see `l-md-list-enter` → `314787fa` "build: size budgets …") |
-| `cachyos/old/autofix-r87-width` | `214eedd` | same: obsolete budget caps |
-| `cachyos/old/autofix-r74-bench` | `320826e8` | same: obsolete budget caps |
-| `cachyos/old/autofix-r83-serve` | `7255c63a` | same (a "chore(regen): marketplace" autofix) |
-| `cachyos/old/autofix-r78-paths` | `a561e389` | same: obsolete budget caps |
-| `cachyos/old/autofix-r93-registry-1` | `df45c74e` | same: obsolete budget caps |
-| `cachyos/old/autofix-r70-ui` | `fb4643cb` | same: obsolete budget caps |
-| `cachyos/old/questions-park-signal` | `2281c978` | an earlier copy of the codex chain's commit 10 (`refactor(agent-runtimes): park a CLI question on a stored signal…`), superseded by `l-codex-ask22` |
-| `cachyos/old/question-answer-skip` | `37b1d78e` | earlier copy of the codex chain's first commit (`feat(runs): a question wait offers Answer and Skip…`), superseded by `l-codex-ask22` |
-| `cachyos/old/r84-ui-r2` | `8878c43d` | same stack as `l-r84-ui-r2` (which is rebuilt and queued on today's main) |
+| `cascade/old/autofix-r93-hmr-5` | `09399583` | autofix budget commit for a line that landed later; its caps are obsolete against today's measurements (a gate autofixes budgets itself, see `l-md-list-enter` → `314787fa` "build: size budgets …") |
+| `cascade/old/autofix-r87-width` | `214eedd` | same: obsolete budget caps |
+| `cascade/old/autofix-r74-bench` | `320826e8` | same: obsolete budget caps |
+| `cascade/old/autofix-r83-serve` | `7255c63a` | same (a "chore(regen): marketplace" autofix) |
+| `cascade/old/autofix-r78-paths` | `a561e389` | same: obsolete budget caps |
+| `cascade/old/autofix-r93-registry-1` | `df45c74e` | same: obsolete budget caps |
+| `cascade/old/autofix-r70-ui` | `fb4643cb` | same: obsolete budget caps |
+| `cascade/old/questions-park-signal` | `2281c978` | an earlier copy of the codex chain's commit 10 (`refactor(agent-runtimes): park a CLI question on a stored signal…`), superseded by `l-codex-ask22` |
+| `cascade/old/question-answer-skip` | `37b1d78e` | earlier copy of the codex chain's first commit (`feat(runs): a question wait offers Answer and Skip…`), superseded by `l-codex-ask22` |
+| `cascade/old/r84-ui-r2` | `8878c43d` | same stack as `l-r84-ui-r2` (which is rebuilt and queued on today's main) |
 
 ### Group (b) — the "build: size budgets for X" autofix tips (list only, never land)
 
@@ -110,7 +110,7 @@ resolved by keeping both, the TUI flow-plugins screens retaken; qadd precheck gr
 ## Remaining
 
 Nothing left in group (d): every named line is queued, already on main, or triaged above. Group (b) and (c)
-are listed above as decided (list only), and `cachyos/old/*` is in its own section.
+are listed above as decided (list only), and `cascade/old/*` is in its own section.
 
 ## Outcome — w4-triage, 2026-12-11 12:20
 
@@ -138,31 +138,31 @@ running turn's subagents. Restored through `threadRegionExtra` in
 `apps/web/src/web/shell/thread/thread-regions.ts` (one owner for both extra params), with a regression test in
 `apps/web/test/thread-regions.effect.test.ts`: red before (`TypeError: threadRegionExtra is not a function`), green
 after (5/5). Queued as `l-w4-working-runid` (`45536eeb0c95`): 3 files, 0 deletions, lint ratchet within caps, the
-focused test green on cachyos.
+focused test green on cascade.
 
 ### Outcome per row
 
 | row | outcome |
 | --- | --- |
-| `l-md-list-enter` | landed `314787faa7`; `cachyos/md-list-enter` deleted |
-| `l-subagents-r4` | landed `49e5c1c46a`; `cachyos/subagents-r4` deleted — its Working-line `runId` was lost by a later landing (see above) |
+| `l-md-list-enter` | landed `314787faa7`; `cascade/md-list-enter` deleted |
+| `l-subagents-r4` | landed `49e5c1c46a`; `cascade/subagents-r4` deleted — its Working-line `runId` was lost by a later landing (see above) |
 | `l-codex-ask22` | landed `465b892d91` (question-card chain) |
 | `l-styles-gate` | landed `0fa18054d4` |
 | `l-r104-ccache` | landed `188da9a0b3` |
 | `l-shot-steps` | landed `059072a9f7` |
-| `cachyos/old/autofix-r93-hmr-5` | deleted `093995830329` — 16/28 files reverse-apply, 1 missing |
-| `cachyos/old/autofix-r87-width` | deleted `214eeddd9cde` — 12/22 files reverse-apply, 0 missing |
-| `cachyos/old/autofix-r74-bench` | deleted `320826e8210a` — 0/19 files reverse-apply, 17 missing |
-| `cachyos/old/autofix-r83-serve` | deleted `7255c63ad3dd` — 27/42 files reverse-apply, 4 missing |
-| `cachyos/old/autofix-r78-paths` | deleted `a561e389d1e8` — 1/76 files reverse-apply, 69 missing |
-| `cachyos/old/autofix-r93-registry-1` | deleted `df45c74ea8a0` — 0/98 files reverse-apply, 88 missing |
-| `cachyos/old/autofix-r70-ui` | deleted `fb4643cb8433` — 2/39 files reverse-apply, 32 missing |
-| `cachyos/old/questions-park-signal` | deleted `2281c9783bb4` — 32/72 files reverse-apply, 0 missing |
-| `cachyos/old/question-answer-skip` | deleted `37b1d78e1810` — 23/52 files reverse-apply, 0 missing |
-| `cachyos/old/r84-ui-r2` | deleted `8878c43d3985` — 33/42 files reverse-apply, 0 missing |
-| `cachyos/old/token-edit-reload` | deleted `014967e6fabd` — 234/265 files reverse-apply, 0 missing |
-| `cachyos/old/r93-hmr-9` | deleted `0d51bdd966bd` — 68/85 files reverse-apply, 0 missing |
-| `cachyos/old/landq-lockowner` | deleted `3ff72fed64a2` — 43/52 files reverse-apply, 0 missing |
+| `cascade/old/autofix-r93-hmr-5` | deleted `093995830329` — 16/28 files reverse-apply, 1 missing |
+| `cascade/old/autofix-r87-width` | deleted `214eeddd9cde` — 12/22 files reverse-apply, 0 missing |
+| `cascade/old/autofix-r74-bench` | deleted `320826e8210a` — 0/19 files reverse-apply, 17 missing |
+| `cascade/old/autofix-r83-serve` | deleted `7255c63ad3dd` — 27/42 files reverse-apply, 4 missing |
+| `cascade/old/autofix-r78-paths` | deleted `a561e389d1e8` — 1/76 files reverse-apply, 69 missing |
+| `cascade/old/autofix-r93-registry-1` | deleted `df45c74ea8a0` — 0/98 files reverse-apply, 88 missing |
+| `cascade/old/autofix-r70-ui` | deleted `fb4643cb8433` — 2/39 files reverse-apply, 32 missing |
+| `cascade/old/questions-park-signal` | deleted `2281c9783bb4` — 32/72 files reverse-apply, 0 missing |
+| `cascade/old/question-answer-skip` | deleted `37b1d78e1810` — 23/52 files reverse-apply, 0 missing |
+| `cascade/old/r84-ui-r2` | deleted `8878c43d3985` — 33/42 files reverse-apply, 0 missing |
+| `cascade/old/token-edit-reload` | deleted `014967e6fabd` — 234/265 files reverse-apply, 0 missing |
+| `cascade/old/r93-hmr-9` | deleted `0d51bdd966bd` — 68/85 files reverse-apply, 0 missing |
+| `cascade/old/landq-lockowner` | deleted `3ff72fed64a2` — 43/52 files reverse-apply, 0 missing |
 | `l-r127-status` | deleted `b291352d7120` — 15/21 files reverse-apply, 0 missing |
 | `l-swarm` | deleted `0dcf81258a70` — 51/64 files reverse-apply, 0 missing |
 | `l-r116-swarm5` | deleted `45e7f5fdf373` — 35/73 files reverse-apply, 9 missing |
@@ -230,12 +230,12 @@ focused test green on cachyos.
 | `l-r113-workux` | deleted `2885f0ffab93` — 81/111 files reverse-apply, 0 missing |
 | `l-r78-paths` | deleted `fb61b5336b34` — 1/76 files reverse-apply, 66 missing |
 | `l-r65-learn` | deleted `91969cc65dc4` — 0/34 files reverse-apply, 27 missing |
-| `cachyos/md-list-enter` | deleted `ebfc47e8e018` — landed `314787faa7` |
-| `cachyos/subagents-r4` | deleted `d56665a241c2` — landed `49e5c1c46a` |
+| `cascade/md-list-enter` | deleted `ebfc47e8e018` — landed `314787faa7` |
+| `cascade/subagents-r4` | deleted `d56665a241c2` — landed `49e5c1c46a` |
 
 ### Also removed after lead approval (2026-12-11 12:4x)
 
-These are siblings this triage does not name (23 stale `autofix-l-*` tips and the three `cachyos/pr*` PR branches). The
+These are siblings this triage does not name (23 stale `autofix-l-*` tips and the three `cascade/pr*` PR branches). The
 lead confirmed the owner's "remove everything else" covers them (the `autofix-l-*` tips belong to lines that landed or
 were dropped, and the PRs are on main: landing batches `e1c8c28234` l-pr6, `9170ffa867` l-pr9), so each tip was logged
 in `lead-tools/deleted-branches-2026-12-11.tsv` and all 26 were deleted on origin. Caveat recorded in the log: two files
@@ -247,4 +247,4 @@ are not on main in the branches' form — `plugins/relay/src/plugin.ts` (`views`
 `autofix-l-r74-split` `autofix-l-r75-asks` `autofix-l-r75-cache` `autofix-l-r75-sync` `autofix-l-r78-paths`
 `autofix-l-r83-serve` `autofix-l-r84-update` `autofix-l-r85-models` `autofix-l-r86-fix` `autofix-l-r93-dupes`
 `autofix-l-r95-doctor-budget` `autofix-l-r99-swarm-s1` `autofix-l-r99-tools`,
-`cachyos/pr6-pr9-plugins`, `cachyos/pr7-models-clean`, `cachyos/pr10-misc`.
+`cascade/pr6-pr9-plugins`, `cascade/pr7-models-clean`, `cascade/pr10-misc`.

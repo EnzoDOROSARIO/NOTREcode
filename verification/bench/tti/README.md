@@ -99,7 +99,7 @@ return with the real snapshot when the kernel lists them. Seeding the loop from 
 
 Every CLI and TUI row, five fresh homes each, from sources and from the bundle (`node apps/cli/build.ts --no-binaries`),
 then CPU and heap profiles of the slow rows (`--cpu-prof --cpu-prof-interval 100`, `--heap-prof`, `NODE_V8_COVERAGE`,
-`NOTRECODE_BOOT_TRACE=1`). Host: emi, AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3, load 7–23. Medians, ms:
+`NOTRECODE_BOOT_TRACE=1`). Host: eve, AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3, load 7–23. Medians, ms:
 
 | Row                             | Sources | Bundle |
 | ------------------------------- | ------: | -----: |
@@ -151,7 +151,7 @@ key and the REPL prompt are held to it. Before is `main@origin` `599f19c6b`, aft
    booted the project and attached the terminal. The loop now draws first and attaches, or falls back to the in-process
    runtime, behind it (`runThinRepl`); what the attach prints lands above the line being edited.
 
-Interleaved A/B on emi (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3), built bundles (`node apps/cli/build.ts
+Interleaved A/B on eve (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3), built bundles (`node apps/cli/build.ts
 --no-binaries`), fresh home per sample, `NOTRECODE_SHARED_SERVER=off`, PTY for the prompt and the TUI (the key counts only
 inside a synchronized paint, since before raw mode the pty echoes it itself). Medians, ms:
 

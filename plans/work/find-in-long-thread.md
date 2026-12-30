@@ -80,7 +80,7 @@ going to read & load the whole thread -> not ok … we need to improve that with
 
 - [x] Find in thread asks the server; the page loads only what stands around the chosen match (ask kk1a4s0z). In a real browser, desktop and phone: first match after 0.4 s, the scrollbar the same height while typing and counting, one page read for the jump (run `6b35dc35b44e4a04`). ^fndsrv28
 
-Measured on emi (12 cores, shared with other runs) on a scratch thread of 100,000 messages, 40,000 with text (21 MB), run `a790cd78750156e5`:
+Measured on eve (12 cores, shared with other runs) on a scratch thread of 100,000 messages, 40,000 with text (21 MB), run `a790cd78750156e5`:
 
 | Way to find any part of a word | Time to the whole answer | Longest hold |
 |---|---|---|

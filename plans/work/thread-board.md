@@ -50,7 +50,7 @@ board view: one lane of columns, a card per thread, a drag between columns, `Dis
   columns' words are read mid-drag, a card's top does not move while one is carried, a board just opened stands at Needs
   you, a narrow pane keeps one column at a time at 86 % of the lane, and a panel whose Group is Project still draws its
   columns from Display's Board (runs `2b74bb60f8fe6f82`, `f755547d438c0b2e`).
-- First load, one host (emi): entry 1 677 → 1 680 B gz, initial 415 599 → 415 691 B gz, budgets 92 400 / 421 900
+- First load, one host (eve): entry 1 677 → 1 680 B gz, initial 415 599 → 415 691 B gz, budgets 92 400 / 421 900
   (measured on main and on this line before the review rounds; the board's own drawing is in the thread list's island
   chunk, which loads when the panel draws).
 
@@ -127,4 +127,4 @@ replaced by the island's first draw or the handler is bound later than the butto
 - [x] Populated list before and after the icon, then board by the real button at 1440 and 390 px. Fleet 4e70589109e371ba and 76eca8fc88b85da0, .tmp/thread-board/2026-12-27/r6/. Before omits the switch on this line. ^tbhdsht2
 - [x] Reserve Select's width so the first row cannot move Display under a press on Layout. thread-layout-toggle.system.test.ts red 3d1f89d33f160041 and 35729a5943fc7e5c, green 59aec01fd7621dde. ^tbpress2
 
-- [x] ask00060 · Rebased onto batch 4 a2f0abe5ac5c. Keep archive folding and title status on both layouts and native card dragging on the board. Emi unit run 21704e5501325960 passed 28 tests. Browser run 3457a47839aef98a covers the toolbar, board and drag selection. ^tbb4rbs2
+- [x] ask00060 · Rebased onto batch 4 a2f0abe5ac5c. Keep archive folding and title status on both layouts and native card dragging on the board. Eve unit run 21704e5501325960 passed 28 tests. Browser run 3457a47839aef98a covers the toolbar, board and drag selection. ^tbb4rbs2

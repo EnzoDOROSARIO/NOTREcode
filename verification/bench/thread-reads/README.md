@@ -11,7 +11,7 @@ node verification/bench/thread-reads/purge.ts
 
 ## Numbers
 
-60,000 messages, the same script on both revisions, 2026-12-24. The first four rows ran once per revision on emi (a shared
+60,000 messages, the same script on both revisions, 2026-12-24. The first four rows ran once per revision on eve (a shared
 fleet host, 5 repeats); the last two ran three times per revision, alternating, on an Apple M4.
 
 | read                                        | before, median ms  | after, median ms   | messages answered |

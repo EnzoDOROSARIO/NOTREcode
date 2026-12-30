@@ -19,7 +19,7 @@ the system for; that number does not depend on the disk's speed or the load.
 
 67,000 messages, about the owner's size, with the index:
 
-| query                   | held on m1, ms | held on cachyos, ms | answer on cachyos, ms | reads on cachyos |
+| query                   | held on m1, ms | held on cascade, ms | answer on cascade, ms | reads on cascade |
 | ----------------------- | -------------- | ------------------- | --------------------- | ---------------- |
 | `you`                   | 61 → 15        | 98 → 23             | 88 → 54               | 8,938 → 1,082    |
 | `the`                   | 57 → 13        | 85 → 20             | 86 → 59               | 8,949 → 1,089    |
@@ -32,22 +32,22 @@ the system for; that number does not depend on the disk's speed or the load.
 | `the house`, one thread | 26 → 12        | 51 → 20             | 48 → 85               | 401 → 888        |
 | `s`, one thread         | 189 → 12       | 248 → 9             | 245 → 50              | 1,190 → 645      |
 
-The table's runs had a load of 27 on m1 (10 cores) and 3 on cachyos (12 cores). A second run of the new code on m1 at a load
-of 55 held 54 ms once, for `you`; everything else stayed at 28 ms or less. cachyos again held 23 ms at most.
+The table's runs had a load of 27 on m1 (10 cores) and 3 on cascade (12 cores). A second run of the new code on m1 at a load
+of 55 held 54 ms once, for `you`; everything else stayed at 28 ms or less. cascade again held 23 ms at most.
 
-300,000 messages, 4.5 times the owner's: the worst was 1,639 ms on m1 and 1,028 ms on cachyos. Two runs of the new code: at most
-56 ms on m1 (`the`) and 67 ms on cachyos, where `the`, `you, are-you`, the sentence and `the house` in one thread are over
+300,000 messages, 4.5 times the owner's: the worst was 1,639 ms on m1 and 1,028 ms on cascade. Two runs of the new code: at most
+56 ms on m1 (`the`) and 67 ms on cascade, where `the`, `you, are-you`, the sentence and `the house` in one thread are over
 50 ms. The first statement for `the` alone takes about 37 ms there, because each page collects every word that begins with
 `the` again. So the 50 ms hold at the owner's size, and stop holding for the commonest words on a slower processor somewhere
 between the two sizes.
 
 What got slower: the answer to a word of middling frequency (`house`), which now looks at each thread in a statement of its
-own, and, while the index is still being built, a rare word (`xylophone` at 67,000 messages: 116 → 783 ms on cachyos).
+own, and, while the index is still being built, a rare word (`xylophone` at 67,000 messages: 116 → 783 ms on cascade).
 
 ## Several words, all threads ranked
 
 Since 2026-12-25 a search for several words ranks every thread that holds one of them, instead of those of the newest 1,000
-messages, and puts the threads that hold them together first. Before → after on cachyos, 67,000 messages, three runs per query:
+messages, and puts the threads that hold them together first. Before → after on cascade, 67,000 messages, three runs per query:
 
 | query                    | held, ms | answer, ms | reads       | answer while the index is built, ms |
 | ------------------------ | -------- | ---------- | ----------- | ----------------------------------- |
@@ -57,7 +57,7 @@ messages, and puts the threads that hold them together first. Before → after o
 | `you, are-you`           | 16 → 15  | 54 → 116   | 1,105 → 674 | 28 → 814                            |
 | a sentence of 11 words   | 21 → 18  | 102 → 181  | 1,368 → 783 | 32 → 1,236                          |
 
-Holds while the index is still being built: 15 ms at most on cachyos, 47 ms on m1. m1 was busier during the old run than during the new one, so its
+Holds while the index is still being built: 15 ms at most on cascade, 47 ms on m1. m1 was busier during the old run than during the new one, so its
 pairs do not compare; its new run held 48 ms at most, for `house`, a search this change does not touch, and 15 ms at most for
 several words with the index. The size of 300,000 was not run again.
 
@@ -80,8 +80,8 @@ node verification/bench/thread-search/outputs.ts --file <scratch.db> [--messages
 ```
 
 2026-12-25, one made-up thread as large as the longest real one (70,000 messages, 108 MB, all of it tool calls and results), on
-both hosts in use by others (m1 at a load of 35, cachyos at 3). The reader beside it asks for 50 messages of another thread,
-one page after the other. m1 / cachyos:
+both hosts in use by others (m1 at a load of 35, cascade at 3). The reader beside it asks for 50 messages of another thread,
+one page after the other. m1 / cascade:
 
 | query                            | answer, ms    | held at most, ms | page alone, ms | page beside it, ms | slowest page, ms |
 | -------------------------------- | ------------- | ---------------- | -------------- | ------------------ | ---------------- |
@@ -103,7 +103,7 @@ The find bar asks `messages.find` where the matches are. Before, the page read t
 node verification/bench/thread-search/find.ts
 ```
 
-2026-12-28, one made-up thread of 100,000 messages in memory, 40,000 of them with text (21 MB), on emi (12 cores, in use by others), three runs per
+2026-12-28, one made-up thread of 100,000 messages in memory, 40,000 of them with text (21 MB), on eve (12 cores, in use by others), three runs per
 question. Before: 1,250 calls, 75.5 MB and 2.8 s in the server alone, whatever the word. After:
 
 | query, in messages                   | first answer, ms | bytes  | whole thread, ms | calls | held at most, ms |
@@ -125,4 +125,4 @@ The bytes are what the page receives. In messages the bar goes on by itself to t
 slice. A second run the same day held the server 34 ms at most; a run on m1, at a load of 14 to 20, had one question that held it 61, 83 and 112 ms while
 the old way held it 104 ms there too, and that did not come back. Not shown here: a cold disk.
 
-2026-12-28, the same thread with 40 messages carrying a `redacted` text and `asRedacted: true` for messages only, on cachyos (load 4): first answer 4 to 106 ms, whole thread 4 to 482 ms, held at most 19 ms.
+2026-12-28, the same thread with 40 messages carrying a `redacted` text and `asRedacted: true` for messages only, on cascade (load 4): first answer 4 to 106 ms, whole thread 4 to 482 ms, held at most 19 ms.

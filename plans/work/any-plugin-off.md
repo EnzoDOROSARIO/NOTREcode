@@ -20,7 +20,7 @@ Rows (96 with today's 65 enabled built-ins): the defaults; each enabled built-in
 
 Run it: `node verification/src/plugin-off/main.ts [--rows baseline,off:threads] [--concurrency 4] [--json out.json]`.
 
-## Results (cachyos, Linux x86-64, 12 cores, `main@origin` + the S1 fix, 2026-12-04 19:14)
+## Results (cascade, Linux x86-64, 12 cores, `main@origin` + the S1 fix, 2026-12-04 19:14)
 
 `96 configurations, 4 with a broken surface`; 71 rows answer `✓` on all seven surfaces. Per surface (ok / guided / broken): help 96/0/0, doctor 92/4/0, serve 94/2/0, web 74/20/2, mcp 92/4/0, tui 94/2/0, recover 92/0/4.
 
@@ -59,7 +59,7 @@ What the guided answers say (all name a command that runs):
 
 `baseline` and `off:threads` unchanged. What remains broken is one cause, S3: the three rows that turn `plugin-manager` off (`off:plugin-manager`, `optional-off`, `all-off`) have no command that turns anything back on.
 
-### After S3–S6 (cachyos, 2026-12-05, `--rows` fast subset + sample)
+### After S3–S6 (cascade, 2026-12-05, `--rows` fast subset + sample)
 
 `12 configurations, 0 with a broken surface`: `baseline`, `off:activity`, `off:web-auth`, `off:docklayout`, `off:plugin-manager`, `raw:threads`, `optional-off`, `all-off`, `live:threads`, `live:processes`, `live:docklayout`, `live:web-app`. `recover` is `✓` on every row, `all-off` included. `off:docklayout` and `live:docklayout` now read `The web UI needs the docklayout plugin, which is turned off. Turn it back on: notre plugins enable docklayout`. The full matrix with every `live:` row is not rerun yet.
 

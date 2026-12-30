@@ -15,7 +15,7 @@ each version of `plugins/runs/src/run-archive.ts` and `packages/storage/src/cold
 
 ## Numbers
 
-2026-12-24, fleet worker `emi` (load 12–15), 50 runs of 400 events of about 800 bytes, three rounds, beside other unit
+2026-12-24, fleet worker `eve` (load 12–15), 50 runs of 400 events of about 800 bytes, three rounds, beside other unit
 tests:
 
 | per archive                   | before         | after     |
