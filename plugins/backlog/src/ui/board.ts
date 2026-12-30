@@ -25,6 +25,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
@@ -206,7 +207,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   StartPickedProject: { project: Schema.String },
   StartPickedChose: { route: ThreadModelRoute },
   /** What the picks started: the items started, the ones that did not stay picked, and the line that says so. */
-  PickedStarted: { started: Schema.Array(Schema.String), failed: Schema.Array(Schema.String), report: Schema.String },
+  PickedStarted: { started: Schema.Array(Schema.String), failed: Schema.Array(Schema.String) },
   Reconciled: {},
   /** The display options or a filter changed: the whole next view, written to the URL. */
   Viewed: { view: BoardView },
@@ -531,7 +532,8 @@ export class StartItem extends Command.Service<StartItem>()('backlog-island/Star
 }
 
 /**
- * What the picks started, in one line: how many threads, then each item that did not start and what to do about it.
+ * What the picks started, in one line: how many threads, then each item that did not start and what to do about it. It
+ * shows as the page's notice, never as a line in the board, so starting moves nothing in the panel (owner, #180).
  */
 const startedLine = (started: StartSelection) => {
   const count = started.started.length
@@ -574,9 +576,8 @@ export class StartPicked extends Command.Service<StartPicked>()('backlog-island/
           // Nothing picked starts nothing: the bar keeps Start off, and this is the guard behind it.
           if (first === undefined) return BacklogMessage.Failed({ message: 'pick the items to start' })
           return yield* client.invoke(backlogStartSelection, { ids: [first, ...rest], mode, route, ...(project === '' ? {} : { project }) }).pipe(
-            Effect.map(started =>
-              BacklogMessage.PickedStarted({ started: started.started, failed: started.failed.map(entry => entry.id), report: startedLine(started) }),
-            ),
+            Effect.tap(started => Effect.sync(() => toasts.show({ message: startedLine(started) }))),
+            Effect.map(started => BacklogMessage.PickedStarted({ started: started.started, failed: started.failed.map(entry => entry.id) })),
             Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))),
           )
         })
@@ -4144,10 +4145,9 @@ export const BacklogNoDeps = BacklogDef.make({
             StartPicked.make({ ids: sheet.picked, mode: sheet.mode, project: sheet.namesProject ? sheet.project : '', route }),
           )
     },
-    PickedStarted: ($, { failed, report }) =>
+    PickedStarted: ($, { failed }) =>
       $.evolve({
         busy: false,
-        report,
         picked: failed,
         startPicked: false,
       }),

@@ -1231,9 +1231,10 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         // While the first start is on its way, the bar's Start is off: a second press starts nothing twice.
         .expect(Locator.attr('id', 'backlog-start-picked'))
         .toBeDisabled()
-        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 2 threads, one for each item.' }))
-        .expect(Locator.text('Started 2 threads, one for each item.'))
-        .toExist()
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [] }))
+        // What started is the page's notice (`StartPicked`): the board's status line stays empty, so nothing moves.
+        .expect(Locator.attr('id', 'backlog-report'))
+        .toHaveText('')
         .expect(Locator.attr('id', 'backlog-picks'))
         .toBeAbsent()
     })
@@ -1271,7 +1272,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .fire(cardAt('a1'), 'contextmenu', { x: 40, y: 60 })
         .expect(Locator.attr('data-menu-item', 'start-each'))
         .toHaveAttribute('aria-disabled', 'true')
-        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: [], failed: ['a1', 'b2'], report: 'Started nothing.' }))
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: [], failed: ['a1', 'b2'] }))
     })
   })
 
@@ -1377,7 +1378,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .keydown(cardAt('b2'), 'x')
         .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
         .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '', route }))
-        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 1 thread for 2 items.' }))
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [] }))
     })
   })
 
@@ -1400,7 +1401,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .click(Locator.attr('id', 'backlog-start-picked-one'))
         .childEmit(StartRoute, 'start-route-picked', StartRouteEvents.Chose({ route }))
         .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '', route }))
-        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [], report: 'Started 1 thread for 2 items.' }))
+        .resolve(StartPicked, BacklogMessage.PickedStarted({ started: ['a1', 'b2'], failed: [] }))
     })
   })
 
@@ -1436,10 +1437,10 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .expectExact(StartPicked.make({ ids: ['a1', 'b2'], mode: 'one', project: '/work/app', route }))
         .resolve(
           StartPicked,
-          BacklogMessage.PickedStarted({ started: ['a1'], failed: ['b2'], report: 'Started 1 thread. b:2 did not start: not ready — finish b:9 first' }),
+          BacklogMessage.PickedStarted({ started: ['a1'], failed: ['b2'] }),
         )
-        .expect(Locator.text('Started 1 thread. b:2 did not start: not ready — finish b:9 first'))
-        .toExist()
+        .expect(Locator.attr('id', 'backlog-report'))
+        .toHaveText('')
         // The item that did not start stays picked, so it can start on its own.
         .expect(Locator.attr('id', 'backlog-picks'))
         .toHaveAttribute('aria-label', '1 picked')
