@@ -673,10 +673,11 @@ describe('an apply adds only the servers its guard judged (review point 4)', () 
   it.live('replacing a selection of the same size requires a fresh answer', () =>
     withKernel({ mcp: true }, ({ kernel, project, issuer }) =>
       Effect.gen(function* () {
-        const set = (tool: string) => kernel.invokeEncoded('mcp.servers.add', {
-          server: { name: 'local', transport: { _tag: 'Http', url: 'http://127.0.0.1:9/mcp' }, tools: [tool], subscribe: ['private/' + tool] },
-          replace: true,
-        })
+        const set = (tool: string) =>
+          kernel.invokeEncoded('mcp.servers.add', {
+            server: { name: 'local', transport: { _tag: 'Http', url: 'http://127.0.0.1:9/mcp' }, tools: [tool], subscribe: ['private/' + tool] },
+            replace: true,
+          })
         yield* set('read')
         const plan = yield* preview(kernel, { source: 'claude', project })
         const replacement = plan.items.find(item => item.id === 'mcp-server:local')

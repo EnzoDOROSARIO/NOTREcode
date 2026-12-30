@@ -38,9 +38,7 @@ const McpAddInput = Schema.Struct({ server: McpServerLike })
 const addsFingerprint = (items: ReadonlyArray<ImportItem>) => JSON.stringify(items.map(item => item.input))
 
 const decodeServers = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({ server: McpServerLike, revision: Schema.NonEmptyString, redacted: Schema.Array(Schema.String) }),
-  ),
+  Schema.Array(Schema.Struct({ server: McpServerLike, revision: Schema.NonEmptyString, redacted: Schema.Array(Schema.String) })),
 )
 
 /** A stored server whose key the store redacted (`secret:<KEY>` in its config) shows that key as not shown: it reads as changed. */

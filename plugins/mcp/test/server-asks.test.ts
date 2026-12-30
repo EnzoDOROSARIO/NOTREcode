@@ -148,7 +148,10 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         yield* sql`INSERT INTO mcp_servers (rowid, name, config, updated_at) VALUES (1, 'docs', ${first}, 1), (501, 'guide', ${second}, 2)`
         yield* kernelIn('ask')
         const rows = yield* sql<{ config: string; revision: string }>`SELECT config, revision FROM mcp_servers ORDER BY rowid`
-        assert.deepStrictEqual(rows.map(row => row.config), [first, second])
+        assert.deepStrictEqual(
+          rows.map(row => row.config),
+          [first, second],
+        )
         for (const row of rows) assert.isNotEmpty(row.revision)
         assert.notStrictEqual(rows[0]?.revision, rows[1]?.revision)
       }),
@@ -166,7 +169,10 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const kernel = yield* kernelIn('ask')
         const server = { ...docs, subscribe: ['private/resource'], tools: ['private/tool', 'other'] }
         const rows = asked(yield* refusalOf(kernel, agentOf(local), { server })).change?.rows
-        assert.deepStrictEqual(rows?.map(row => row.label), ['Server docs', 'Selected tools', 'Resource subscriptions', 'Secrets it receives'])
+        assert.deepStrictEqual(
+          rows?.map(row => row.label),
+          ['Server docs', 'Selected tools', 'Resource subscriptions', 'Secrets it receives'],
+        )
         assert.strictEqual(rows?.[0]?.after, JSON.stringify(docsUrl))
         assert.strictEqual(rows?.[1]?.after, '2, names not shown here')
         assert.strictEqual(rows?.[2]?.after, '1, names not shown here')
@@ -423,7 +429,12 @@ describe('an MCP server added or enabled by an agent asks first', () => {
         const kernel = yield* kernelIn('ask')
         const value = 'abcdefghijklmnopqrstuvwxyz0123456789'
         // A person saved the key in the stored server; the person's own add is not asked.
-        const stored = { name: 'docs', subscribe: ['private/resource'], tools: [], transport: { _tag: 'Http' as const, url: docsUrl, headers: { 'x-api-key': value } } }
+        const stored = {
+          name: 'docs',
+          subscribe: ['private/resource'],
+          tools: [],
+          transport: { _tag: 'Http' as const, url: docsUrl, headers: { 'x-api-key': value } },
+        }
         yield* seed(kernel, stored)
         yield* withInvocation({ participant: local, scope: {}, correlationId: 'off' })(kernel.invoke(mcpServersDisable, { name: 'docs' }))
         const refusal = yield* withInvocation({ participant: agentOf(local), scope: {}, correlationId: 'enable' })(

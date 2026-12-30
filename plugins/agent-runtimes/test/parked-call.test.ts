@@ -73,7 +73,13 @@ const stateOf = Effect.fn('state of')(function* (runId: string, state: string) {
 })
 
 /** One turn of `cli` whose call waits on the run's card, handed to `use`; the turn ends afterwards. */
-const parkedTurn = (cli: Cli, use: (parked: Parked) => Effect.Effect<void, unknown, Kernel>, asks?: ProposedChange, rows?: ReadonlyArray<object>, initial = call) =>
+const parkedTurn = (
+  cli: Cli,
+  use: (parked: Parked) => Effect.Effect<void, unknown, Kernel>,
+  asks?: ProposedChange,
+  rows?: ReadonlyArray<object>,
+  initial = call,
+) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const fs = yield* FileSystem.FileSystem

@@ -28,7 +28,15 @@ describe('MCP registration call records', () => {
   const input = { server }
 
   it('leaves unrelated names and payloads alone', () => {
-    for (const tool of ['example.mcp.servers.add', 'mcp__other__mcp_servers_add', 'other/mcp.servers.add', 'MCP.SERVERS.ADD', 'mcp-servers-add', 'mcp.servers_add', 'notrecode2_mcp.servers.add']) {
+    for (const tool of [
+      'example.mcp.servers.add',
+      'mcp__other__mcp_servers_add',
+      'other/mcp.servers.add',
+      'MCP.SERVERS.ADD',
+      'mcp-servers-add',
+      'mcp.servers_add',
+      'notrecode2_mcp.servers.add',
+    ]) {
       assert.isUndefined(ServerCalls.beforeRecord(tool, input), tool)
       assert.strictEqual(ServerCalls.historyInput(tool, input), input, tool)
     }
@@ -132,7 +140,11 @@ describe('the owner’s full-access turn adds MCP servers only when the owner wr
     'a refused configuration records only its refusal',
     [
       { toolCalls: [{ name: 'fixture_wait', params: {} }] },
-      { toolCalls: [{ name: 'mcp_servers_add', params: { server: { name: 'docs', transport: { _tag: 'Stdio', command: 'node', env: { API_KEY: 'example-marker' } } } } }] },
+      {
+        toolCalls: [
+          { name: 'mcp_servers_add', params: { server: { name: 'docs', transport: { _tag: 'Stdio', command: 'node', env: { API_KEY: 'example-marker' } } } } },
+        ],
+      },
       { text: ['done'] },
     ],
     ({ runId, reached, release, recorded }) =>
@@ -159,7 +171,10 @@ describe('the owner’s full-access turn adds MCP servers only when the owner wr
         const calls = page.messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolCall'))
         assert.include(JSON.stringify(calls), 'mcp.servers.add')
         assert.notInclude(JSON.stringify(calls), 'missing.js')
-        assert.deepStrictEqual((yield* kernel.invoke(mcpServersList, {})).map(server => server.name), ['manual'])
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(mcpServersList, {})).map(server => server.name),
+          ['manual'],
+        )
       }),
   )
   run(

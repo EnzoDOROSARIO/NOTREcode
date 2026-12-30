@@ -250,7 +250,10 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
               WHERE ${replace ? 1 : 0} = 1 RETURNING name`
         : sql`UPDATE mcp_servers SET config = ${text}, updated_at = ${WallClock.currentTimeMillis()}, revision = hex(randomblob(16))
               WHERE name = ${config.name} AND revision = ${expected} AND ${replace ? 1 : 0} = 1 RETURNING name`
-      ).pipe(Effect.map(rows => rows.length > 0), Effect.mapError(SqlFailure.of)),
+      ).pipe(
+        Effect.map(rows => rows.length > 0),
+        Effect.mapError(SqlFailure.of),
+      ),
     ),
   /** The saved tool list of each server, kept only where it was saved under the server's current config. */
   savedTools: (configs: ReadonlyArray<ServerConfig>) =>
@@ -460,7 +463,10 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
           selections.delete(input)
           if (!(yield* store.setDisabled(name, disabled, selected))) {
             if (!(yield* store.has(name)))
-              return yield* new McpServerNotFound({ name: McpServerAsks.displayName(name), message: `no MCP server named ${McpServerAsks.displayName(name)}; mcp.servers.list shows the configured ones` })
+              return yield* new McpServerNotFound({
+                name: McpServerAsks.displayName(name),
+                message: `no MCP server named ${McpServerAsks.displayName(name)}; mcp.servers.list shows the configured ones`,
+              })
             return yield* new McpServerConflict({ name, message: `${name} changed. Review it in MCP servers and switch it on again.` })
           }
           yield* refreshKernel
@@ -515,9 +521,10 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               if (!(yield* store.put(input.server, input.expectedRevision, input.replace === true)))
                 return yield* new McpServerConflict({
                   name: input.server.name,
-                  message: input.expectedRevision === undefined
-                    ? `an MCP server named ${input.server.name} exists; pass replace: true to change it, or pick another name`
-                    : 'The stored server changed. Preview the import and review the selection again.',
+                  message:
+                    input.expectedRevision === undefined
+                      ? `an MCP server named ${input.server.name} exists; pass replace: true to change it, or pick another name`
+                      : 'The stored server changed. Preview the import and review the selection again.',
                 })
               yield* refreshKernel
               const status = statusOf(input.server.name)
@@ -558,8 +565,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
               const selected = row.value
               selections.delete(input)
               if (selected !== undefined) selections.set(input, selected)
-              const read: ReadStored = () =>
-                selected === undefined ? Effect.succeed(Option.none()) : Effect.map(decodeConfig(selected), Option.some)
+              const read: ReadStored = () => (selected === undefined ? Effect.succeed(Option.none()) : Effect.map(decodeConfig(selected), Option.some))
               return yield* McpServerAsks.judgeServerEnable(read, mcpServersEnable.id, turnOperations)(input.name)
             }),
         }),

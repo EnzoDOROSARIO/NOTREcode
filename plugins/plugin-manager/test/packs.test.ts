@@ -516,7 +516,10 @@ describe('packs schema 2', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const pack: PackDocument = {
-            format: 'notrecode.pack', schema: 2, name: 'targets', description: 'Servers',
+            format: 'notrecode.pack',
+            schema: 2,
+            name: 'targets',
+            description: 'Servers',
             mcpServers: [
               { name: 'local', transport: { _tag: 'Stdio', command: 'lint-server', args: ['--stdio'] } },
               { name: 'remote', transport: { _tag: 'Http', url: 'https://reader:sample-password@example.test/mcp?key=sample-key' } },
@@ -547,7 +550,10 @@ describe('packs schema 2', () => {
           const kernel = yield* Kernel
           const server = (path: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/' + path } })
           const pack: PackDocument = {
-            format: 'notrecode.pack', schema: 2, name: 'restore', description: 'Docs',
+            format: 'notrecode.pack',
+            schema: 2,
+            name: 'restore',
+            description: 'Docs',
             mcpServers: [server('mcp')],
           }
           yield* kernel.invoke(mcpServersAdd, { server: server('private-route') })
@@ -575,7 +581,10 @@ describe('packs schema 2', () => {
           const fs = yield* FileSystem.FileSystem
           const server = (path: string) => ({ name: 'docs', transport: { _tag: 'Http' as const, url: 'http://127.0.0.1:9/' + path } })
           const pack: PackDocument = {
-            format: 'notrecode.pack', schema: 2, name: 'restore', description: 'Docs',
+            format: 'notrecode.pack',
+            schema: 2,
+            name: 'restore',
+            description: 'Docs',
             mcpServers: [server('mcp')],
           }
           yield* kernel.invoke(mcpServersAdd, { server: server('sse') })

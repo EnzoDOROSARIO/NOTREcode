@@ -129,9 +129,7 @@ describe('finder A: a key an agent may not write is refused, and a stored one is
         assert.include(JSON.stringify(report), '"subscribe":["(hidden)"]')
         assert.include(JSON.stringify(report), '"tools":["(hidden)"]')
         const extra = stdio([], { CUSTOM: 'opaque-value' })
-        yield* withInvocation({ participant: local, scope: {}, correlationId: 'update' })(
-          kernel.invoke(mcpServersAdd, { server: extra, replace: true }),
-        )
+        yield* withInvocation({ participant: local, scope: {}, correlationId: 'update' })(kernel.invoke(mcpServersAdd, { server: extra, replace: true }))
         const current = yield* kernel.invoke(mcpServersConfig, { name: extra.name })
         assert.notInclude(JSON.stringify(current), 'opaque-value')
       }),

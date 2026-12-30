@@ -480,7 +480,7 @@ const pairsOf = (values: Record.ReadonlyRecord<string, string> | undefined) =>
     .map(([key, value]) => `${q(key)}=${q(shownPair(key, value))}`)
     .join(', ')
 
-const headersOf = (server: McpServerLike) => server.transport._tag === 'Http' ? pairsOf(server.transport.headers) : ''
+const headersOf = (server: McpServerLike) => (server.transport._tag === 'Http' ? pairsOf(server.transport.headers) : '')
 
 const targetText = (server: McpServerLike) => {
   const transport = displayTransport(server.transport)
@@ -489,7 +489,9 @@ const targetText = (server: McpServerLike) => {
     visible(JSON.stringify([transport.command, ...(transport.args ?? [])])),
     transport.cwd === undefined ? '' : `folder ${q(transport.cwd)}`,
     pairsOf(transport.env),
-  ].filter(Boolean).join(' · ')
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const selections = [
@@ -584,8 +586,7 @@ const askedChange = (options: {
     rows,
     notes: [
       'Only the servers and settings shown are approved.',
-      ...(options.servers.some(({ stored }) => Option.isSome(stored) &&
-        (stored.value.subscribe?.includes(HIDDEN) || stored.value.tools?.includes(HIDDEN)))
+      ...(options.servers.some(({ stored }) => Option.isSome(stored) && (stored.value.subscribe?.includes(HIDDEN) || stored.value.tools?.includes(HIDDEN)))
         ? ['We cannot compare hidden names, even at equal counts.']
         : []),
     ],
@@ -668,7 +669,9 @@ const judgeServerEnable = (readStored: ReadStored, operation: string, turn: Turn
   Effect.gen(function* () {
     const invocation = yield* CurrentInvocation
     if (!serverNameShape.test(name))
-      return Verdict.deny(`The server name must start with a lowercase letter or digit and use at most 32 lowercase letters, digits, hyphens or underscores. Next: pick the server by its name as listed by \`notre mcp servers list\`.`)
+      return Verdict.deny(
+        `The server name must start with a lowercase letter or digit and use at most 32 lowercase letters, digits, hyphens or underscores. Next: pick the server by its name as listed by \`notre mcp servers list\`.`,
+      )
     if (Participants.actsAsPerson(invocation.participant)) return Verdict.allow
     const stored = yield* readStored(name).pipe(Effect.catch(() => Effect.succeed(undefined)))
     if (stored === undefined) return Verdict.deny(storedFailure(name))
@@ -715,7 +718,7 @@ export class McpServerAsks {
     return refusalFor(findingsOf(args.server), args.server.name)
   }
 
-  static readonly displayName = (name: string) => serverNameShape.test(name) ? name : HIDDEN
+  static readonly displayName = (name: string) => (serverNameShape.test(name) ? name : HIDDEN)
   static readonly shownPair = shownPair
   static readonly displayTransport = displayTransport
   static readonly displayTarget = displayTarget

@@ -1109,7 +1109,9 @@ export const RunControl = RunControlDef.make({
     const count = changedRows.length === 1 ? '1 thing changes' : `${changedRows.length} things change`
     const summary = change?.preserveRowOrder
       ? count
-      : `${count}: ${shortFirst({ rows: changedRows, max: 72 }).map(row => row.label.toLowerCase()).join(', ')}`
+      : `${count}: ${shortFirst({ rows: changedRows, max: 72 })
+          .map(row => row.label.toLowerCase())
+          .join(', ')}`
     const things = change === undefined ? null : changedRows.length === 0 ? 'No visible differences' : summary
     const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])
     const saysAsker = agent !== null && (change !== undefined || alike.length > 0)

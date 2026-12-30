@@ -418,8 +418,12 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
   const existingView = existing === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(TransportView)(existing.transport))
   const plannedView = Option.getOrUndefined(Schema.decodeUnknownOption(TransportView)(planned.input))
   // The source supplies no selection. Even an empty tool list differs from all tools.
-  const unchanged = existing?.tools === undefined && !existing?.subscribe?.length &&
-    existingView !== undefined && plannedView !== undefined && transportFingerprint(existingView) === transportFingerprint(plannedView)
+  const unchanged =
+    existing?.tools === undefined &&
+    !existing?.subscribe?.length &&
+    existingView !== undefined &&
+    plannedView !== undefined &&
+    transportFingerprint(existingView) === transportFingerprint(plannedView)
   const status = statusOfServer(input.current, existing, unchanged)
   const counts =
     server.transport.kind === 'stdio' ? `${server.transport.args.length} args, ${planned.secrets.length} env var(s)` : `${planned.secrets.length} header(s)`
@@ -434,9 +438,12 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
     status,
     summary: server.transport.kind === 'stdio' ? `stdio: ${server.transport.command} (${counts})` : `http: ${server.transport.url} (${counts})`,
     operation: status === 'unavailable' ? null : 'mcp.servers.add',
-    input: status === 'unavailable' ? null : status === 'differs' && existing !== undefined
-      ? { ...addInput, replace: true, expectedRevision: existing.revision }
-      : addInput,
+    input:
+      status === 'unavailable'
+        ? null
+        : status === 'differs' && existing !== undefined
+          ? { ...addInput, replace: true, expectedRevision: existing.revision }
+          : addInput,
     secrets: status === 'unavailable' ? [] : planned.secrets,
     reason,
   }

@@ -200,7 +200,8 @@ export const mcpServersAdd = defineOperation({
     server: ServerConfig,
     replace: Schema.optionalKey(Schema.Boolean),
     expectedRevision: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'With `replace`: the revision of the stored server this change was reviewed against, as `mcp.servers.config` with `includeRevision` shows it; refused when the server changed since.',
+      description:
+        'With `replace`: the revision of the stored server this change was reviewed against, as `mcp.servers.config` with `includeRevision` shows it; refused when the server changed since.',
     }),
   }),
   output: ServerStatus,

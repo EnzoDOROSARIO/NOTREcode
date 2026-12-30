@@ -133,8 +133,7 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
     output: ToolOutput,
     error: McpToolFailed,
   })
-  const failed = (message: string, content: ReadonlyArray<Schema.Json> = []) =>
-    new McpToolFailed({ server: options.server, tool: tool.name, message, content })
+  const failed = (message: string, content: ReadonlyArray<Schema.Json> = []) => new McpToolFailed({ server: options.server, tool: tool.name, message, content })
   const unreachable = (message: string) => failed(`${message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)
   /** Sends one call on the generation it borrowed: the descriptor comes from that generation, not from a stale snapshot. */
   const send = (live: Live, target: McpSchema.Tool, input: Record.ReadonlyRecord<string, Schema.Json>) =>
@@ -157,10 +156,10 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
   }
   const succeeded = (result: McpSchema.CallToolResult) =>
     Effect.succeed({
-          text: textOf(result.content),
-          content: contentJson(result.content),
-          structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
-        })
+      text: textOf(result.content),
+      content: contentJson(result.content),
+      structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
+    })
   const call = (input: Record.ReadonlyRecord<string, Schema.Json>) =>
     Effect.gen(function* () {
       const before = options.entry.live
@@ -229,7 +228,9 @@ const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry;
 const resolveValues = Effect.fn('values resolve')(function* (values: Record.ReadonlyRecord<string, string> | undefined) {
   const secrets = yield* Secrets
   const entries = yield* Effect.forEach(Object.entries(values ?? {}), ([key, value]) =>
-    SecretBlanking.isSecretRef(value) ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const) : Effect.succeed([key, Redacted.make(value)] as const),
+    SecretBlanking.isSecretRef(value)
+      ? Effect.map(secrets.resolve(value), resolved => [key, resolved] as const)
+      : Effect.succeed([key, Redacted.make(value)] as const),
   )
 
   return Object.fromEntries(entries)
