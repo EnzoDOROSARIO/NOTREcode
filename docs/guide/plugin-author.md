@@ -300,6 +300,34 @@ button {
 }
 ```
 
+**A frame that keeps values for everyone in the thread** declares the shared panel it keeps them in:
+`{ _tag: 'Frame', path: 'ui/board.html', shared: { kind: 'board', id: 'board' } }`. The kind is one your own plugin
+declared with `sharePanel`; `id` names the panel param whose value is the panel's id (without it the thread has one
+panel of the kind). The page opens that panel of the thread the panel is open for (`threadId`), so a frame never
+names a thread or a panel itself, and it never calls `sharedPanels.*`: such a call is refused. Load the helper the
+host serves and use the same `notre.state` an agent's page does:
+
+```html
+<script src="/ui/frame/notre/state.js"></script>
+<script src="board.js"></script>
+```
+
+```js
+// ui/board.js: the frame runs only scripts the host serves, none written inline.
+let count = 0
+notre.state.on(values => {
+  count = values.count ?? 0
+  draw(count)
+})
+button.onclick = () => notre.state.set('count', count + 1)
+```
+
+Under the frame the page draws one line when what changes there is not saved (opened from no thread, a kind your
+plugin did not declare, a page that failed to load its part) and says what to do. A frame that writes its own
+messages posts `{ type: 'notre.state-on' }`, gets `notre.state-values { post, seen, values }` and sets a key with
+`notre.state-set { n, key, value, pressed, at }`. A frame opens panels of its own thread only: `notre.open` naming
+another `threadId` is dropped, one naming none gets the frame's own.
+
 6. **A full Effect UI view outside the page's bundle** ships as a prebuilt island:
    `{ _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }`. Write the view as a
    bundled plugin does (`src/ui/panel.ts`, default-exporting its `IslandModule`, importing `@effect/ui`,

@@ -46,6 +46,7 @@
     "./http-streams": "./src/http-streams.ts",
     "./page-frame": "./src/page-frame.ts",
     "./page-frame-document": "./src/page-frame-document.ts",
+    "./page-state-script": "./src/page-state-script.ts",
     "./person-only": "./src/person-only.ts",
     "./personal-fields": "./src/personal-fields.ts",
     "./installation-directories": "./src/installation-directories.ts",
