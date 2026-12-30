@@ -6,11 +6,18 @@ import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
 import { Host } from '@notrecode/host'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { builtin, local, type Runtime, distributionBuiltins } from '@notrecode/runtime'
+import { builtin, local, type Runtime } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
-/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
-const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+/** What the evals plugin calls, and what a turn on a listed account runs through. */
+const booted = onlyBuiltins(['agent-loop', 'runs', 'threads', 'tools', 'usage'])
+
+/**
+ * Booted as shipped: `agents` is on and requires `config`, which only `withConfigBuiltin` adds; the other two are off
+ * until a case enables them, as a person does.
+ */
+const asShipped: ReadonlyArray<string> = ['agent-runtimes', 'agents', 'ai-accounts']
 
 /** A home for the installation that runs the eval, and the directory its runs make their scratch homes in. */
 export const scratch = Effect.gen(function* () {
@@ -44,15 +51,21 @@ export const session = <A, E>(
         scriptedModels({ turns: options.judgeTurns ?? [], repeat: true, price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } }),
       ],
     })
-    const entries = [
-      ...builtinPlugins.filter(entry => entry.id !== 'evals' && entry.id !== 'models'),
-      models,
-      builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
-    ]
-    const runtime = local({ project: null, pluginLoad: 'off', builtins: () => withConfigBuiltin(entries), plugins: [] })
+    const runtime = local({
+      project: null,
+      pluginLoad: 'off',
+      builtins: distribution =>
+        withConfigBuiltin([
+          ...booted.entries(distribution).filter(entry => entry.id !== 'models'),
+          ...distribution.filter(entry => asShipped.includes(entry.id)),
+          models,
+          builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
+        ]),
+      plugins: [],
+    })
     const environment = Layer.mergeAll(
       NodeServices.layer,
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home, HOME: options.home, PATH: process.env.PATH ?? '' } })),
     )
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+    return yield* booted.named(use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment)))))
   })

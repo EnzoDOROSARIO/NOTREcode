@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { swarmPlugin } from '@notrecode/swarm'
 import type { SwarmOptions } from '@notrecode/swarm/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
@@ -13,6 +14,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 
 const NoConfig = Schema.Struct({})
+
+/** The built-ins a swarm's start, status and landing call; `session` mounts its own models, tools, workspace and agent loop. */
+const booted = onlyBuiltins(['reviews', 'runs', 'threads', 'usage'])
 
 /** A plugin whose setup needs services the local runtime does not provide itself. */
 const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A>): Plugin<Exclude<Rest, A>> =>
@@ -55,7 +59,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     project: null,
     pluginLoad: 'off',
     builtins: distribution => [
-      ...distribution.filter(each => each.id !== 'swarm' && each.id !== 'project-checks' && each.id !== 'workspace'),
+      ...booted.entries(distribution),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('tools', () => [tools]),
       entry('workspace', () => [workspaces]),
@@ -69,7 +73,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     plugins: [swarmPlugin(options.swarm ?? {})],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return booted.named(use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment)))))
 }
 
 /** Runs `jj` for test setup only: workspace has its own adapter, this one prepares a repository. */

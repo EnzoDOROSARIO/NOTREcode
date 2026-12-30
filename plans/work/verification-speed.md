@@ -562,6 +562,8 @@ stale; a lockfile change. Each must turn red or force a run.
   - Case 9e in `tooling/land-queue/test/system-plan-cut.test.ts` compared every queued and skipped name after a repeat reused the system step. Passed in fleet run 276902c1989fb86f.
 - [x] Run plugins/plugin-manager/test/checkout-update.system.test.ts for bda0c95fa8f2. All 19 passed on cascade in 3ba57438a5e519fd (orchestrator d58a953d) ^ck27jjem
 - [ ] Remove the test loops left on G18's list (35 on 2026-12-30: some of the first 29, some that relative imports used to hide, and 7 main added since) by moving the test to the plugin that already depends on the other, or by sharing a fixture; a loop in a `test/harness.ts` or a recorded boot is agreed with the owner of the test boots first ^p4rtw7k2
-- [ ] The tests of `evals`, `inspect` and `swarm` still start from the whole set of built-ins: start only what each uses, or write down why it needs the set ^s3tb8m5q
+- [x] The tests of `evals`, `inspect` and `swarm` start only the built-ins each uses: `plugins/evals/test/evals-session.ts` and `plugins/swarm/test/harness.ts` name theirs, `plugins/inspect/test/provenance.test.ts` already did ^s3tb8m5q
+  - The whole app on purpose: `evals-panel.system.test.ts` and `inspect.system.test.ts` open the served web app, `swarm-channels.system.test.ts` the real command line.
+  - Passed on m1: the two swarm files in 5b88ebbce60e969d, the two evals files in 0bbf582c0e9f41ec. With usage recording broken on purpose, the swarm status case fails (3faab8a973cc36e3).
 - [ ] Shrink G20's list: plugin files that still reach outside their plugin by path ^g2zr6x9d
 - [ ] Pack `goals` and `activity` and run their tests outside the repository again once the recorded boots of the test-boot line are on main, and drop the hand-written plugin lists a record then covers ^w8pc5n3h
