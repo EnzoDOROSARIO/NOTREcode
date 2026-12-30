@@ -476,7 +476,7 @@ const decodeQueueList = Schema.decodeUnknownOption(QueueList)
 const decodeFleetQueue = Schema.decodeUnknownOption(FleetQueue)
 const decodeWorkspaceBranch = Schema.decodeUnknownOption(WorkspaceBranch)
 const decodeWorkspaceNames = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ thread: Schema.String, name: Schema.String })))
-const decodeOpenQuestions = Schema.decodeUnknownOption(Schema.Array(Question))
+const decodeQuestions = Schema.decodeUnknownOption(Schema.Array(Question))
 
 /** Another plugin's query answer, or none when that plugin is off or the call fails: the board reads without it. */
 const readOptional = Effect.fn('workstream board read')(function* (operation: string, payload: { readonly [key: string]: Schema.Json }) {
@@ -1682,11 +1682,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
            * (`plugins/agent-loop/README.md`). Read as the Questions plugin's own query so
            * the record stays the single source of truth and the plugin is replaceable; off, an item waits on nothing.
            */
-          const linkedQuestions = Option.getOrElse(
-            Option.flatMap(yield* readOptional('questions.list', { status: 'all', limit: 200 }), decodeOpenQuestions),
-            (): ReadonlyArray<Question> => [],
-          )
-          const openQuestions = linkedQuestions.filter(question => question.status === 'open')
+          const questionsIn = (status: 'open' | 'all') =>
+            Effect.map(readOptional('questions.list', { status, limit: 200 }), read =>
+              Option.getOrElse(Option.flatMap(read, decodeQuestions), (): ReadonlyArray<Question> => []),
+            )
+          // Read on their own: among all of them, 200 newer questions would push an old open one out, and its item would read as freed.
+          const openQuestions = yield* questionsIn('open')
+          const linkedQuestions = [...openQuestions, ...(yield* questionsIn('all')).filter(question => question.status !== 'open')]
           // A tick claims the work done: enough to free what waits on it, whose agent checks the work before it starts.
           const stages = new Map(rows.map(row => [row.id, row.state === 'claimed' || row.state === 'done' ? 'closed' : row.stage]))
           const stageOf = (id: string) => stages.get(id)

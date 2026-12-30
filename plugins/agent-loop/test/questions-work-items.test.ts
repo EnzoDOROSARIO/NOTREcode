@@ -203,4 +203,34 @@ describe('workstream items: the questions they wait on', () => {
       }),
     ),
   )
+
+  it.live('an open question still holds its item after 200 newer ones were answered', () =>
+    withKernel((kernel, root) =>
+      Effect.gen(function* () {
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'An old decision', project: root }).pipe(withInvocation(alice))
+        const ask = (question: string, links: ReadonlyArray<{ readonly kind: 'check'; readonly value: string }>) =>
+          kernel
+            .invoke(questionsAsk, { wait: false, questions: [{ question, options: [{ label: 'yes' }, { label: 'no' }], links }] })
+            .pipe(withInvocation(agentIn(thread.id, 'run-old')))
+        const old = yield* ask('Ship on Friday?', [{ kind: 'check', value: 'aaaa0001' }])
+        // As many as one read of `questions.list` answers, so the open one is no longer among the newest.
+        yield* Effect.forEach(
+          Array.from({ length: 200 }, (_, index) => `Newer ${index}?`),
+          question =>
+            Effect.flatMap(ask(question, []), newer =>
+              kernel.invoke(questionsAnswer, { id: newer.questionId, selected: ['yes'] }).pipe(withInvocation(alice)),
+            ),
+          { discard: true },
+        )
+
+        const row = yield* rowOf(kernel, root, 'aaaa0001')
+        assert.deepStrictEqual(
+          row.waitingQuestions.map(each => each.id),
+          [old.questionId],
+          'the open question still holds it',
+        )
+        assert.strictEqual(row.freed, undefined, 'and nothing says it was freed')
+      }),
+    ),
+  )
 })
