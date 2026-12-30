@@ -217,9 +217,7 @@ describe('workstream items: the questions they wait on', () => {
         yield* Effect.forEach(
           Array.from({ length: 200 }, (_, index) => `Newer ${index}?`),
           question =>
-            Effect.flatMap(ask(question, []), newer =>
-              kernel.invoke(questionsAnswer, { id: newer.questionId, selected: ['yes'] }).pipe(withInvocation(alice)),
-            ),
+            Effect.flatMap(ask(question, []), newer => kernel.invoke(questionsAnswer, { id: newer.questionId, selected: ['yes'] }).pipe(withInvocation(alice))),
           { discard: true },
         )
 

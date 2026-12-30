@@ -269,7 +269,6 @@ const AnswerProposal = Schema.Struct({
 })
 type AnswerProposal = typeof AnswerProposal.Type
 
-
 export const Question = Schema.Struct({
   id: Schema.String,
   /** Who asked (an agent's participant id) and on behalf of whom: the person whose inbox shows it. */
