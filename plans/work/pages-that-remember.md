@@ -713,12 +713,31 @@ followed view leaving or hiding.
 
 **Resume here (slice 4):** 4a waits for slices 2 and 3 and then the landing queue; 4b (`^pgface4b`) starts on top of `rrxovyst`.
 
-**Slice 5, a page that prepares a message.** `notre.compose(text)` after a press puts the text in the thread's composer, where the person
-reads, changes and sends it. A text already there is kept. It works for a person only, in the composer of the thread the card is in, is limited in length and
-how often, and says that the page wrote it. The council decides what happens while several people write that draft. The page is never told whether it was sent. This is the orchestrator's line of
-2026-12-27 until the owner says otherwise.
+**Slice 5, as its council left it (2026-12-30).** Seats Opus 7/10 and DeepSeek Flash 5/10, read-only on the design
+alone; the round is in `.tmp/shared-panels/2026-12-30/council-s5/`. Both put the same weak point first: text from people
+and pages reaching the agent, or the composer, with nobody pressing anything.
 
-**Slice 5, what the agent hears.** The server keeps, per agent, the last revision it was told, or it would repeat or miss changes.
+1. **What the agent hears.** A notice per shared panel of the turn's own thread that somebody else changed: its title
+   (marked as written by its author), the keys, who changed them and the revision of the last change by somebody else,
+   so the agent's own write posts nothing. No value is inlined: values come through `sharedPanels.get`, as a tool's
+   answer. A per-person key is a count ("2 choices changed"), so nobody reads when a person voted. Notices of one panel are
+   bounded per window, so an agent and its page, or two agents, never keep waking each other. On by default
+   (`sharedPanels.agentHears: thread | off`): a names-only notice comes only after somebody else's change, like a message.
+   Flash wanted it off; the setting turns it off.
+2. **The agent changes values.** An agent tool `sharedPanels.change`, on the same write path as `set`, recorded as the
+   agent. A kind whose writers are `anyone` takes it; a page takes it under `agent/` only, never people's keys or `me/`.
+   A conflict answers only the keys that conflict, with their values. A page's own write is recorded as the page open in
+   that person's browser, not as the person.
+3. **A page's errors.** The frame document (ours, not the page's) reports errors, rejections and blocked loads, each cut
+   short, counted per page per day on the server (not per load). A person sees "The page reported 3 errors" under the
+   card, and its **Tell the agent** sends them to the agent that wrote the page, marked as the page's text. Sending them
+   on their own is a setting, off.
+4. **A page prepares a message.** `notre.compose(text)` only after a press in the frame; the host then shows the text
+   under the card with **Put in the composer**, a button the page cannot draw over. That press puts it, as plain text
+   (commands and mentions escaped, control and direction characters removed), after any text already there, in the
+   composer of the card's thread; with the shared composer on, in the one shared draft, marked with the page and the
+   person who pressed, and the mark stays until it is sent. It never sends, and the page is never told what happened.
+5. Deferred to plans/31: values a kind types as small closed forms (a choice, a number) inlined in the notice.
 
 ## Refused, and why
 
