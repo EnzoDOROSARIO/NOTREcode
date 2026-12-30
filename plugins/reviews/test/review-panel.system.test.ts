@@ -610,6 +610,9 @@ describe('web: review island', () => {
             yield* clickSelector(page, longText)
             yield* clickSelector(page, `[data-review-comment="${chunkPath}"]`)
             yield* seeAttached(page, '[data-review-editor]')
+            // Measured again here: the dragged splitter widens the pane a frame or two after the mouse is up, so the box read
+            // right after the drag can still start too far right.
+            const settled = yield* boxOf(page, '[data-review-panel]')
             const editor = yield* boxOf(page, '[data-review-editor]')
             const add = yield* boxOf(page, '#review-line-comment-add')
             const cancel = yield* boxOf(page, '#review-line-comment-cancel')
@@ -617,11 +620,11 @@ describe('web: review island', () => {
               ['Comment', add],
               ['Cancel', cancel],
             ] as const) {
-              assert.isAtLeast(control.x, pane.x - 1, `${name} starts inside the pane`)
-              assert.isAtMost(control.x + control.width, pane.x + pane.width + 1, `${name} ends inside the pane`)
+              assert.isAtLeast(control.x, settled.x - 1, `${name} starts inside the pane`)
+              assert.isAtMost(control.x + control.width, settled.x + settled.width + 1, `${name} ends inside the pane`)
               assert.isAtLeast(control.height, 24, `${name} stays a control, not a word in the row`)
             }
-            assert.isAtMost(editor.x + editor.width, pane.x + pane.width + 1, 'the comment editor stays inside the pane')
+            assert.isAtMost(editor.x + editor.width, settled.x + settled.width + 1, 'the comment editor stays inside the pane')
             if (phone(viewport)) {
               yield* seeTouchTarget(page, '#review-line-comment-add')
               yield* seeTouchTarget(page, '#review-line-comment-cancel')
