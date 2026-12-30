@@ -2295,6 +2295,12 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime-contracts
+      '@notrecode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../agent-runtimes
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
