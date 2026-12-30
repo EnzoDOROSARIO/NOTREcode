@@ -577,5 +577,5 @@ stale; a lockfile change. Each must turn red or force a run.
 - [x] The tests of `evals`, `inspect` and `swarm` start only the built-ins each uses: `plugins/evals/test/evals-session.ts` and `plugins/swarm/test/harness.ts` name theirs, `plugins/inspect/test/provenance.test.ts` already did ^s3tb8m5q
   - The whole app on purpose: `evals-panel.system.test.ts` and `inspect.system.test.ts` open the served web app, `swarm-channels.system.test.ts` the real command line.
   - Passed on m1: the two swarm files in 5b88ebbce60e969d, the two evals files in 0bbf582c0e9f41ec. With usage recording broken on purpose, the swarm status case fails (3faab8a973cc36e3).
-- [ ] Shrink G20's list: plugin files that still reach outside their plugin by path ^g2zr6x9d
+- [ ] Shrink G20's list (79 left on 2026-12-30, of 86): plugin files that still reach outside their plugin by path ^g2zr6x9d
 - [ ] Pack `goals` and `activity` and run their tests outside the repository again once the recorded boots of the test-boot line are on main, and drop the hand-written plugin lists a record then covers ^w8pc5n3h

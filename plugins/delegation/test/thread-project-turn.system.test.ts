@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { fakeProgram } from '@notrecode/agent-runtimes-test/fake-programs'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
-import { checkout } from '@notrecode/cli-testing/checkout'
 import { scratch } from '@notrecode/cli-testing/scratch'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { ModelsConfig, modelsPlugin, scriptedModels } from '@notrecode/models'
@@ -27,7 +27,7 @@ describe('thread projects before a turn', () => {
               const dirs = yield* scratch
               const path = yield* Path.Path
               const fs = yield* FileSystem.FileSystem
-              const cli = path.join((yield* checkout).plugin('agent-runtimes'), 'test', 'fixtures', 'fake-cli.mjs')
+              const cli = fakeProgram('fake-cli.mjs')
               yield* fs.writeFileString(path.join(dirs.project, 'marker'), 'only-parent')
               const services = Layer.mergeAll(
                 NodeServices.layer,

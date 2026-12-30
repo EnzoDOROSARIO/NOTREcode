@@ -4,6 +4,11 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./fake-programs": "./fake-programs.ts",
+    "./one-spent-program": "./one-spent-program.ts",
+    "./thread-settings": "./thread-settings.ts"
+  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",

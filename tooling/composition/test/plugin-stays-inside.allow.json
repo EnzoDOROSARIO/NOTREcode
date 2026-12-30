@@ -6,7 +6,6 @@
     "plugins/agent-plan/test/smoke.ts → apps/cli",
     "plugins/agent-runtimes/test/chaos.system.test.ts → .",
     "plugins/agent-runtimes/test/chaos.system.test.ts → plans",
-    "plugins/backlog/test/bound-executor.system.test.ts → plugins/agent-runtimes",
     "plugins/bubblify/test/bubbles.system.test.ts → .",
     "plugins/bubblify/test/new-thread-folder.system.test.ts → .",
     "plugins/codemode/test/declarations.system.test.ts → .",
@@ -15,7 +14,6 @@
     "plugins/config/test/compose.test.ts → docs",
     "plugins/config/test/screen-config-scene.test.ts → .",
     "plugins/decide/test/decide.test.ts → .",
-    "plugins/delegation/test/turn-subagents-claude.system.test.ts → plugins/agent-runtimes",
     "plugins/docklayout/test/ui-html-scripts.test.ts → .",
     "plugins/fleet/bench/wire.ts → plugins",
     "plugins/fleet/test/drain-command.test.ts → apps/cli",
@@ -66,15 +64,11 @@
     "plugins/project-checks/test/selection-scenarios.test.ts → plans/ledger.md",
     "plugins/ai-accounts/test/account-status.system.test.ts → apps/web",
     "plugins/secret-vaults/test/host-vaults.test.ts → tooling/vitest",
-    "plugins/evals/test/evals.system.test.ts → plugins/agent-runtimes",
     "plugins/project-checks/test/test-select-recording.test.ts → .",
     "plugins/skill-bench/test/bench-session.ts → apps/cli",
     "plugins/agent-loop/test/only-reads-dock.system.test.ts → plugins/agent-runtimes",
     "plugins/agent-loop/test/questions-routing.test.ts → plugins/mcp",
     "plugins/config/test/settings-form-reconnect.effect.test.ts → plugins/docklayout",
-    "plugins/delegation/test/row-subagents-job.system.test.ts → plugins/agent-runtimes",
-    "plugins/delegation/test/spent-children.system.test.ts → plugins/agent-runtimes",
-    "plugins/delegation/test/spent-children.system.test.ts → plugins/handoff",
     "plugins/members/test/sync-divergence.property.test.ts → plugins/threads",
     "plugins/paired-servers/test/sync-divergence-paired.property.test.ts → plugins/threads",
     "plugins/threads/test/claude-command-makes-way.system.test.ts → plugins/agent-runtimes",
@@ -85,7 +79,6 @@
     "plugins/artifacts/test/page-port.test.ts → plugins/shared-panels",
     "plugins/artifacts/test/render-card-reads.effect.test.ts → plugins/shared-panels",
     "plugins/codex-resets/test/hold.test.ts → plugins/ai-accounts",
-    "plugins/shared-panels/test/counter.system.test.ts → apps/cli",
-    "plugins/thread-titles/test/title-generate.test.ts → plugins/agent-runtimes"
+    "plugins/shared-panels/test/counter.system.test.ts → apps/cli"
   ]
 }

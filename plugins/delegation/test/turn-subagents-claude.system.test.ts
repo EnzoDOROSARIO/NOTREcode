@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { fakeProgram } from '@notrecode/agent-runtimes-test/fake-programs'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { closeStatus, openSession, openStatus, platform, type Viewport } from '@notrecode/web-plugin/testing'
@@ -91,7 +92,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
           const project = path.join(scratch, 'project')
           const gate = path.join(scratch, 'gate')
           for (const directory of [shims, path.join(loginHome, '.claude'), project]) yield* fs.makeDirectory(directory, { recursive: true })
-          const fixtures = path.join(import.meta.dirname, '..', '..', 'agent-runtimes', 'test', 'fixtures', 'claude-live')
+          const fixtures = fakeProgram('claude-live')
           const replay = [
             `FAKE_CLAUDE_CAPTURE='${path.join(fixtures, 'real-nested-agent.ndjson')}'`,
             `FAKE_CLAUDE_HOLD_AFTER=${heldAfter},10000`,

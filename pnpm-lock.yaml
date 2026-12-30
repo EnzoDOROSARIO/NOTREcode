@@ -3701,6 +3701,9 @@ importers:
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../agent-runtimes
+      '@notrecode/agent-runtimes-test':
+        specifier: workspace:*
+        version: link:../../agent-runtimes/test
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:..
@@ -5777,6 +5780,9 @@ importers:
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../agent-runtimes
+      '@notrecode/agent-runtimes-test':
+        specifier: workspace:*
+        version: link:../../agent-runtimes/test
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:../../backlog
@@ -5798,6 +5804,9 @@ importers:
       '@notrecode/handoff':
         specifier: workspace:*
         version: link:../../handoff
+      '@notrecode/handoff-test':
+        specifier: workspace:*
+        version: link:../../handoff/test
       '@notrecode/host-monitor':
         specifier: workspace:*
         version: link:../../host-monitor
@@ -6374,6 +6383,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/agent-runtimes-test':
+        specifier: workspace:*
+        version: link:../../agent-runtimes/test
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../../ai-accounts
@@ -11919,6 +11931,9 @@ importers:
       '@notrecode/agent-runtimes':
         specifier: workspace:*
         version: link:../../agent-runtimes
+      '@notrecode/agent-runtimes-test':
+        specifier: workspace:*
+        version: link:../../agent-runtimes/test
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../../packages/events-bus
