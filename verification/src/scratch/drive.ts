@@ -4,7 +4,7 @@ import { Effect, Exit, FileSystem, Option, Path, Result, Schema, Stream } from '
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Scratch, ScratchFailure, type ScratchState } from './instance.ts'
 import { PageMeta, type PageConnection } from './page-meta.ts'
-import { writeScreenshotReported } from '@notrecode/web-testing'
+import { unfoldSettingsTo, writeScreenshotReported } from '@notrecode/web-testing'
 
 /** What a recorded `notre` call printed; the transcript keeps it verbatim after `$ notre …`. */
 export interface Recording {
@@ -380,12 +380,11 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
           break
         case 'role': {
           const role = roleOf(step.role)
-          await clickAndAwaitDialog(
-            page,
-            await onlyVisible(
-              dialog === undefined ? page.getByRole(role, { name: step.name, exact: true }) : dialog.getByRole(role, { name: step.name, exact: true }),
-            ),
-          )
+          const target =
+            dialog === undefined ? page.getByRole(role, { name: step.name, exact: true }) : dialog.getByRole(role, { name: step.name, exact: true })
+          // A phone folds Settings' groups: a row in a folded one is reached the way a person does, by opening its heading.
+          if (dialog !== undefined) await unfoldSettingsTo(page, target.first())
+          await clickAndAwaitDialog(page, await onlyVisible(target))
           break
         }
       }
