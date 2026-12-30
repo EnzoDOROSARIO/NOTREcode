@@ -429,7 +429,8 @@ describe('both status bar popovers', () => {
           yield* Effect.promise(() => page.locator('#status-items-menu').tap())
           yield* wait(page.locator('[data-status-items] [data-status-items-row]'))
           yield* paths.shoot(page, 'status-popovers/after/items-390.png')
-          yield* wait(page.locator('#threads:not([aria-busy="true"])'), 'attached')
+          // The phone's start screen is the composer and draws no thread list (#threads is absent there): wait for the composer.
+          yield* wait(page.locator('#message-draft').first(), 'attached')
           yield* scrollItemsToWatchtower(page)
           yield* paths.shoot(page, 'status-popovers/after/items-end-390.png')
           yield* scrollItemsTop(page)
