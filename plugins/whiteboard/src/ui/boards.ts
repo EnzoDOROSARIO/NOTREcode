@@ -9,7 +9,6 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
-import { Notice } from '@notrecode/web-plugin/notice'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { sharedIdAttribute, sharedPanelAttribute } from '@notrecode/web-plugin/page-focus'
@@ -300,15 +299,6 @@ const listView = BoardsDef.fragment((h, model: BoardsModel) =>
     ),
 )
 
-/** The look-only notice's text: the ask's own line once it is sent, the reason the board is look-only before that. */
-const noticeText = (model: BoardsModel): string => (model.askStatus === 'asked' ? AskToEdit.asked : model.notice)
-
-/** The one step the notice offers: Ask to edit, busy while it is sent; none for a board no thread owns, or once asked. */
-const noticeActions = (model: BoardsModel) =>
-  model.openThread === '' || model.askStatus === 'asked'
-    ? []
-    : [{ label: AskToEdit.label, onPress: BoardsMessage.ClickedAskEdit(), primary: true, busyLabel: AskToEdit.busy }]
-
 const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
   h.section
     .attr('data-board-open', model.openId)
@@ -334,13 +324,11 @@ const boardView = BoardsDef.fragment((h, model: BoardsModel) =>
       model.askMessage === '' ? [] : h.div.attr('data-board-ask-error', '').children(PanelParts.error(h, { message: model.askMessage })),
       model.notice === ''
         ? []
-        : Notice.view(h, {
-            tone: 'warning',
+        : AskToEdit.notice(h, {
             marker: 'board-look-only',
-            layout: 'line',
-            text: noticeText(model),
-            actions: noticeActions(model),
-            busy: model.askStatus === 'asking',
+            text: model.notice,
+            status: model.askStatus,
+            onAsk: model.openThread === '' ? null : BoardsMessage.ClickedAskEdit(),
           }),
       h.div
         .key(`${model.openId}:${String(model.generation)}`)

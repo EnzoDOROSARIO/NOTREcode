@@ -165,12 +165,12 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
-  it.effect('a page the person may only look at offers Ask to edit under its notice, which only a press sends', () =>
+  it.effect('a page the person may only look at offers Ask to edit on its notice line, which only a press sends', () =>
     Effect.gen(function* () {
       const source = '<head><meta name="notre-page" content="trip"></head><p>Checklist</p>'
       const port: PageStatePort = { attach: () => ({ receive: () => undefined, detach: () => undefined }), withoutScripts: () => undefined }
       const notice = Locator.attr('data-artifact-notice')
-      const ask = Locator.attr('data-artifact-ask-edit')
+      const ask = Locator.attr('data-notice-action', 'Ask to edit')
       const readOnly = 'Changes here are not saved: you can read this thread, but not write in it.'
       const s = yield* HtmlScene.make(RenderCardNoDeps, {})
       s.resolve(LoadCard, RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false, state: port } })).expectMount(
@@ -182,6 +182,11 @@ describe('the page and diagram card on Effect UI', () => {
       s.subscription('look-only', RenderCardMessage.LookOnly({ lookOnly: true }))
         .expect(ask)
         .toHaveText('Ask to edit')
+        // One line in the quiet tone, the kit's own piece the board and the card draw too.
+        .expect(Locator.attr('data-notice', 'artifact-look-only'))
+        .toHaveAttribute('data-notice-layout', 'line')
+        .expect(Locator.attr('data-notice', 'artifact-look-only'))
+        .toHaveAttribute('data-notice-tone', 'warning')
       s.click(ask).expect(ask).toHaveText('Asking…')
       s.resolve(AskEdit, RenderCardMessage.AskedEdit({ error: 'You can ask again from 2026-12-31 09:00 UTC.' }))
         .expect(Locator.attr('data-artifact-ask-error'))

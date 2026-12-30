@@ -184,7 +184,7 @@ describe('a look-only notreui card', () => {
       yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `<!--notreui\n${plan}\n-->` }] }).pipe(withInvocation(bot))
 
       const planCard = yield* mount(kernel, { threadId: thread.id, text: plan })
-      yield* settled(planCard, 'Ask to edit', () => planCard.querySelector('[data-notreui-ask-edit]') !== null)
+      yield* settled(planCard, 'Ask to edit', () => planCard.querySelector('[data-notice="notreui-look-only"] [data-notice-action="Ask to edit"]') !== null)
       assert.isTrue(buttonNamed(planCard, 'Team').disabled, 'a look-only card takes no answer')
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-look-only.db')), Effect.provide(NodeServices.layer)),
   )

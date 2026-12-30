@@ -358,23 +358,28 @@ const body = RenderCardDef.fragment((h, card: RenderCard, full: boolean) =>
  * for each command it names, which the app runs.
  */
 const noticeLine = RenderCardDef.fragment((h, model: RenderCardModel) => {
-  const notice = model.lookOnly && model.asked === 'asked' ? AskToEdit.asked : model.notice
-  if (notice === null) return []
-  const mayAsk = model.lookOnly && model.asked !== 'asked'
+  if (model.notice === null) return []
+  // A page the person may only look at: the kit's one-line notice, its words and Ask to edit side by side, never a bar.
+  if (model.lookOnly)
+    return h.div
+      .attr('data-artifact-notice', '')
+      .class(styles.notice)
+      .children(
+        model.asked === 'failed' ? h.p.attr('role', 'alert').attr('data-artifact-ask-error', '').class(inlineError).children(model.askError) : [],
+        AskToEdit.notice(h, {
+          marker: 'artifact-look-only',
+          text: model.notice,
+          status: model.asked === 'no' ? 'idle' : model.asked,
+          onAsk: RenderCardMessage.AskEdit(),
+        }),
+      )
   return h.div.class(styles.notice).children(
     h.p
       .attr('role', 'status')
       .attr('data-artifact-notice', '')
       .class(styles.noticeText)
-      .children(...PanelParts.inlineCode(h, notice)),
-    HintActions.buttons(h, notice),
-    model.asked === 'failed' ? h.p.attr('role', 'alert').attr('data-artifact-ask-error', '').class(inlineError).children(model.askError) : [],
-    mayAsk
-      ? Button(h, { props: { type: 'button', disabled: model.asked === 'asking' }, onPress: RenderCardMessage.AskEdit() })
-          .attr('data-artifact-ask-edit', '')
-          .class(buttonClasses.secondarySm)
-          .children(model.asked === 'asking' ? AskToEdit.busy : AskToEdit.label)
-      : [],
+      .children(...PanelParts.inlineCode(h, model.notice)),
+    HintActions.buttons(h, model.notice),
   )
 })
 

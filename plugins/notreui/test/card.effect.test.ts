@@ -304,11 +304,15 @@ describe('the notreui card island', () => {
       asks.length = 0
 
       const element = yield* mount(kernel, { threadId: thread, text: choice })
-      yield* settled(element, () => element.querySelector('[data-notreui-ask-edit]') !== null)
+      const notice = () => element.querySelector('[data-notice="notreui-look-only"]')
+      yield* settled(element, () => notice()?.querySelector('[data-notice-action="Ask to edit"]') != null)
+      assert.strictEqual(notice()?.getAttribute('data-notice-tone'), 'warning', 'looking is not an error: the quiet tone, never red')
+      assert.strictEqual(notice()?.getAttribute('data-notice-layout'), 'line', 'the words and Ask to edit share one line')
+      assert.include(notice()?.textContent ?? '', 'You may look at this card, not change it.')
       buttonNamed(element, 'Ask to edit').click()
-      yield* settled(element, () => element.querySelector('[data-notreui-asked]') !== null)
-      assert.strictEqual(element.querySelector('[data-notreui-asked]')?.textContent, 'Asked to edit. Those who may share this thread are told.')
-      assert.isNull(element.querySelector('[data-notreui-ask-edit]'), 'once asked, the button is gone')
+      yield* settled(element, () => (notice()?.textContent ?? '').includes('Asked to edit.'))
+      assert.strictEqual(notice()?.textContent, 'Asked to edit. Those who may share this thread are told.')
+      assert.isNull(notice()?.querySelector('[data-notice-action]') ?? null, 'once asked, the button is gone')
       assert.deepStrictEqual(asks, [{ thread, kind: 'write' }], 'one ask to edit, for the card’s thread')
     }).pipe(Effect.ensuring(Effect.sync(() => (refuseOpen = false))), Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )

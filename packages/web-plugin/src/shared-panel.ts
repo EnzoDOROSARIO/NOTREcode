@@ -1,3 +1,4 @@
+import type { Html } from '@effect/ui/html'
 import {
   type PanelPlace as PlaceInPanel,
   type PanelWatcher,
@@ -10,6 +11,7 @@ import { Disconnected, type TransportClient } from '@notrecode/transport/client'
 import { Effect, Equal, Option, Queue, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Connection, Intent, KernelClient } from './client.ts'
 import { describeError } from './errors.ts'
+import { Notice } from './notice.ts'
 import { followingAttribute, followingSharedAttribute } from './page-focus.ts'
 import {
   answered,
@@ -313,6 +315,26 @@ export class AskToEdit {
   static readonly busy = 'Asking…'
   /** The line that replaces the notice once the ask was sent. */
   static readonly asked = 'Asked to edit. Those who may share this thread are told.'
+  /**
+   * The one notice a look-only board, card or page draws: its text and Ask to edit on one short row in the quiet
+   * warning tone, wrapping below only when the text cannot fit (orchestrator, 30 Dec: "one shared piece for this notice
+   * everywhere"). Once asked it says so and offers nothing; `onAsk: null` (nothing owns the panel) offers nothing either.
+   */
+  static readonly notice = <M>(
+    h: Html.H<M>,
+    options: { readonly marker: string; readonly text: string; readonly status: 'idle' | 'asking' | 'asked' | 'failed'; readonly onAsk: M | null },
+  ) =>
+    Notice.view(h, {
+      tone: 'warning',
+      marker: options.marker,
+      layout: 'line',
+      text: options.status === 'asked' ? AskToEdit.asked : options.text,
+      actions:
+        options.onAsk === null || options.status === 'asked'
+          ? []
+          : [{ label: AskToEdit.label, onPress: options.onAsk, primary: true, busyLabel: AskToEdit.busy }],
+      busy: options.status === 'asking',
+    })
   /**
    * Asks those who may share `thread` to let this person edit it: the view passes members' request operation
    * (`threads.request`), called by id with kind `write` so a view does not import members. Fails with the refusal in

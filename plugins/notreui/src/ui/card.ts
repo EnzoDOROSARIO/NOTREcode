@@ -1,8 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { inlineError } from '@notrecode/web-plugin/design'
@@ -510,17 +508,24 @@ const followPanels = ([threadId, cardKey]: readonly [string, string]) =>
     }),
   )
 
-/** On a card this person may only look at: Ask to edit, busy while it is sent, then the line that says it was asked. */
+/** What a card this person may only look at says, in the board's quiet words: looking is not an error. */
+const lookOnlyText = 'You may look at this card, not change it.'
+
+/**
+ * On a card this person may only look at: the kit's one-line notice with Ask to edit, busy while it is sent, then the
+ * line that says it was asked; a refused ask keeps its reason above it.
+ */
 const askLine = CardDef.fragment((h, model: CardModel) => {
-  if (!model.lookOnly || model.threadId === '') return []
-  if (model.asked === 'asked') return h.p.attr('role', 'status').attr('data-notreui-asked', '').class(chromeClasses.note).children(AskToEdit.asked)
-  return h.div.children(
-    model.asked === 'failed' ? h.p.attr('role', 'alert').attr('data-notreui-ask-error', '').class(inlineError).children(model.askError) : [],
-    Button(h, { props: { type: 'button', disabled: model.asked === 'asking' }, onPress: CardMessage.AskEdit() })
-      .attr('data-notreui-ask-edit', '')
-      .class(buttonClasses.secondarySm)
-      .children(model.asked === 'asking' ? AskToEdit.busy : AskToEdit.label),
-  )
+  if (!model.lookOnly) return []
+  return [
+    ...(model.asked === 'failed' ? [h.p.attr('role', 'alert').attr('data-notreui-ask-error', '').class(inlineError).children(model.askError)] : []),
+    AskToEdit.notice(h, {
+      marker: 'notreui-look-only',
+      text: lookOnlyText,
+      status: model.asked === 'no' ? 'idle' : model.asked,
+      onAsk: model.threadId === '' ? null : CardMessage.AskEdit(),
+    }),
+  ]
 })
 
 const titleOf = (root: Value): string => {
@@ -664,7 +669,8 @@ export const NotreUiCard = CardDef.make({
         h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, program, path: 'root' }) : [codeFallback(h, model.source)])),
         answered(),
         diagnosticsDisclosure(h, evaluation.diagnostics),
-        errorLine(h, model.error === '' ? model.notice : model.error),
+        // A look-only card says so in its own quiet line below; the read-only notice is not drawn as an error.
+        errorLine(h, model.error === '' && !model.lookOnly ? model.notice : model.error),
         askLine(h, model),
         actionsRow(h, {
           expand: draws ? CardMessage.Expand() : null,
