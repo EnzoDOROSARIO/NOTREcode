@@ -633,9 +633,10 @@ export const threadsApprovalsSet = defineOperation({
 })
 
 /**
- * What a pending request asks for, on one thread, for a number of minutes. `steer` asks for `queue` and `steer`. `write`
- * is an ask to edit: `queue` alone, so the person may change the thread's shared panels and whiteboards but not steer
- * its agents.
+ * What a pending request asks for, on one thread, for a number of minutes. `steer` asks for `read`, `queue` and `steer`.
+ * `write` is an ask to edit: `read` and `edit`, so the person may change the thread's shared panels and whiteboards but
+ * neither send to nor steer its agents. Allowing either lends those rights beside the person's own share, each ask until
+ * its own time: changing or removing the share, or keeping the thread private, ends the asks still running.
  */
 export const ShareRequestKind = Schema.Literals(['steer', 'write'])
 export type ShareRequestKind = typeof ShareRequestKind.Type

@@ -30,7 +30,6 @@ import {
   membersList,
   threadsDecide,
   requestMinutes,
-  ShareRequestKind,
   type ShareRequest,
   membersMe,
   membersRemove,
@@ -112,12 +111,6 @@ const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
 })
 
 const failure = (reason: MembersFailure['reason'], message: string, hint: string) => new MembersFailure({ reason, message, hint })
-
-/** What allowing a request grants: an ask to edit is read and edit, the shared panels alone, never queue or steer. */
-const grantedBy = {
-  steer: ['read', 'queue', 'steer'],
-  write: ['read', 'edit'],
-} satisfies Record<ShareRequestKind, ReadonlyArray<Right>>
 
 /** The one field of `threads.get` an edit notification names the thread by. */
 const ThreadTitle = Schema.Struct({ title: Schema.String })
@@ -602,6 +595,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         readonly granted: ReadonlyArray<Right>
         readonly until: number | undefined
         readonly at: number
+        /** An allowed ask: its capability stands beside the share's and ends on its own time, so nothing is revoked. */
+        readonly beside?: boolean
       }) =>
         Effect.gen(function* () {
           const operations = peerOperationsOf(options.granted)
@@ -610,7 +605,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           if (Option.isNone(yield* Effect.option(kernel.operation('capabilities.grant')))) return
           // Renewing or narrowing a share revokes the capability it replaces first, so the wider one never outlives it;
           // it names the grantee, because the other peers' capabilities on the same thread stay live.
-          yield* unsignShare({ thread: options.thread, participant: options.participant })
+          if (options.beside !== true) yield* unsignShare({ thread: options.thread, participant: options.participant })
           yield* Participants.asPartOf('members')(
             kernel.invokeEncoded('capabilities.grant', {
               resource: options.thread,
@@ -632,7 +627,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       /**
        * One explicit grant on one thread, with the deadline that ends it when it has one: the grant row, the deadline
        * beside it, and the capability that carries it to another installation. A grant without a deadline forgets the
-       * one an earlier share set, so sharing again never inherits an expiry nobody asked for.
+       * one an earlier share set, so sharing again never inherits an expiry nobody asked for. A share a person sets this
+       * way is the one that stands: the person's asks still running end with it.
        */
       const putShare = (options: {
         readonly thread: string
@@ -648,18 +644,34 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             thread: options.facts.id,
             grant: { participant: options.participant, rights: [...options.granted], grantedBy: options.by, at: options.at, until: options.until ?? null },
           })
-          if (options.until === undefined) yield* shares.forget({ thread: options.facts.id, participant: options.participant })
-          else {
+          yield* shares.forget({ thread: options.facts.id, participant: options.participant, at: options.at })
+          if (options.until !== undefined) {
             yield* shares.remember([{ thread: options.facts.id, participant: options.participant, until: options.until }])
             yield* startSweep
           }
-          yield* signShare({
-            thread: options.thread,
-            participant: options.participant,
-            granted: options.granted,
-            until: options.until,
-            at: options.at,
-          })
+          yield* signShare({ thread: options.thread, participant: options.participant, granted: options.granted, until: options.until, at: options.at })
+        })
+
+      /**
+       * Ends the asks still running on a thread made private: private means nobody keeps what an ask lent. A person on
+       * another installation gets their own share's capability again, without the asks'.
+       */
+      const endAsksOn = (options: { readonly thread: string; readonly facts: ThreadFacts; readonly at: number }) =>
+        Effect.gen(function* () {
+          const ended = yield* shares.endAsks({ thread: options.facts.id, at: options.at })
+          if (ended.length === 0 || !options.thread.startsWith('notre://')) return
+          const grants = (yield* fresh).threads.get(options.facts.id)?.grants ?? []
+          yield* Effect.forEach(
+            ended,
+            participant =>
+              Effect.gen(function* () {
+                yield* unsignShare({ thread: options.thread, participant })
+                const own = grants.find(grant => grant.participant === participant)
+                if (own !== undefined)
+                  yield* signShare({ thread: options.thread, participant, granted: own.rights, until: own.until ?? undefined, at: options.at })
+              }),
+            { discard: true },
+          )
         })
 
       /** What the caller may do on one thread, decided on the snapshot the deadlines already pruned. */
@@ -1366,11 +1378,11 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
                   // Private revokes every capability this installation signed for the thread, not only one grantee's.
                   yield* unsignShare({ thread: input.thread })
-                  yield* shares.forget({ thread: facts.id })
+                  yield* shares.forget({ thread: facts.id, at })
                 } else {
                   yield* store.removeGrant({ thread: facts.id, participant: input.with })
                   yield* unsignShare({ thread: input.thread, participant: input.with })
-                  yield* shares.forget({ thread: facts.id, participant: input.with })
+                  yield* shares.forget({ thread: facts.id, participant: input.with, at })
                 }
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
@@ -1509,19 +1521,20 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   yield* closeEditRequest(request, at)
                   return denied
                 }
+                // The allowed request is the loan: its rights stand beside the person's own share until its own time.
                 const until = ShareUntil.deadline({ now: at, minutes: ShareUntil.minutes(input.minutes ?? request.minutes) })
-                yield* putShare({
-                  thread: request.thread,
-                  facts,
-                  participant: request.createdBy,
-                  granted: grantedBy[request.kind],
-                  until,
-                  by: who.subject.id,
-                  at,
-                })
                 const allowed = yield* shares.requests.decide({ id: request.id, by: who.subject.id, at, until })
                 if (allowed === undefined)
                   return yield* failure('conflict', `request ${request.id} was decided meanwhile`, 'Read it again with `notre threads requests`.')
+                yield* startSweep
+                yield* signShare({
+                  thread: request.thread,
+                  participant: request.createdBy,
+                  granted: ShareUntil.rights[request.kind],
+                  until,
+                  at,
+                  beside: true,
+                })
                 yield* closeEditRequest(request, at)
 
                 return allowed
@@ -1690,6 +1703,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           requireHuman,
           decidesShares,
           threadAccess,
+          endAsksOn,
         }),
         whenLoaded(exposures),
         // Asking to join any organization, teams included: its own tables, and one writer shared with every membership change.

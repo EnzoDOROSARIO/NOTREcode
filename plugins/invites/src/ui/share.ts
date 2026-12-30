@@ -775,6 +775,12 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
   )
 }
 
+/** When a person's access next changes: their share's own end or the end of a right an allowed ask lends, the sooner. */
+const endOf = (grant: { readonly until?: number | null; readonly lent?: ReadonlyArray<{ readonly until: number }> }) => {
+  const ends = [...(grant.until === undefined || grant.until === null ? [] : [grant.until]), ...(grant.lent ?? []).map(each => each.until)]
+  return ends.length === 0 ? undefined : Math.min(...ends)
+}
+
 /** How long until a moment, in a row's words: "18 h", "3 d". */
 const until = (now: number, at: number): string => {
   const hours = Math.max(0, Math.round((at - now) / 3_600_000))
@@ -1716,13 +1722,14 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           ...people.map(grant => {
             const label = model.names[grant.participant] ?? grant.participant
             const managing = grant.rights.includes('manage')
+            const end = endOf(grant)
             return personRow(h, {
               key: grant.participant,
               attr: 'data-share-person',
               label,
               photo: model.pictures[grant.participant],
               agent: model.agents[grant.participant],
-              facts: grant.until === undefined || grant.until === null ? '' : `Until ${until(model.now, grant.until)} from now`,
+              facts: end === undefined ? '' : `Until ${until(model.now, end)} from now`,
               needsApproval: needsApproval(grant.rights, access.approvals),
               role: managing ? 'owner' : choiceOf(grant.rights),
               control: managing

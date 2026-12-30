@@ -34,6 +34,11 @@ export const ThreadGrant = Schema.Struct({
   until: Schema.optionalKey(Schema.NullOr(Millis)),
   /** `project-rule`: added once, when the thread was created in a project with a rule (`orgs.rules.set`); absent: given by a person. */
   via: Schema.optionalKey(Schema.Literal('project-rule')),
+  /**
+   * What each allowed ask still running lends beside the share, until its own time; `rights` above already holds it.
+   * Read only: `until` stays the share's own end, and a share written again carries none of it.
+   */
+  lent: Schema.optionalKey(Schema.Array(Schema.Struct({ rights: Schema.Array(Right), until: Millis }))),
 })
 export type ThreadGrant = typeof ThreadGrant.Type
 
